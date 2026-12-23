@@ -1,0 +1,70 @@
+name: Speaky Engineering
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '24 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speaky-engineering-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Speaky Verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: speaky
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: speaky/core/go.mod
+          cache: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.7.8'
+          enable-cache: true
+          cache-dependency-glob: speaky/agent/uv.lock
+      - name: Verify
+        shell: bash
+        run: |
+          echo "Head: ${{ github.event.pull_request.head.sha || github.sha }}. Checkout: $GITHUB_SHA." | tee speaky-verify.log
+          uname -sm | tee -a speaky-verify.log
+          go version | tee -a speaky-verify.log
+          uv --version | tee -a speaky-verify.log
+          make -C speaky verify 2>&1 | tee -a speaky-verify.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speaky-verify
+          path: speaky-verify.log
+          if-no-files-found: warn
+
+  audit:
+    name: Speaky Dependency Audit
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: speaky
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: speaky/core/go.mod
+          cache: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.7.8'
+      - name: Audit
+        working-directory: speaky
+        run: make audit

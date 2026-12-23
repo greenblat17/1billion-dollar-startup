@@ -1,0 +1,23 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - errcheck
+    - govet
+    - staticcheck
+  settings:
+    depguard:
+      rules:
+        service-boundaries:
+          list-mode: lax
+          deny:
+            - pkg: github.com/greenblat17/1billion-dollar-startup/legacy
+              desc: Core cannot depend on Legacy. Implement the capability in Speaky.
+            - pkg: github.com/greenblat17/sber500xdisrupt-speaking-coach-application/legacy
+              desc: Core cannot depend on Legacy. Implement the capability in Speaky.
+            - pkg: github.com/greenblat17/1billion-dollar-startup/speaky/agent
+              desc: Use the public Agent service contract.
+            - pkg: github.com/greenblat17/sber500xdisrupt-speaking-coach-application/speaky/agent
+              desc: Use the public Agent service contract.
