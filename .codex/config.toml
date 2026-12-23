@@ -1,10 +1,10 @@
-# Compose Hot Reload MCP. Gradle root is cmp/ (not the git root).
+# Compose Hot Reload MCP. Gradle root is legacy/cmp/.
 # First start downloads JBR and can exceed the default MCP startup timeout.
 
 [mcp_servers.compose-hot-reload]
 command = "./gradlew"
 args = ["--no-daemon", "--quiet", "--console=plain", ":app:desktopApp:hotMcpServer"]
-cwd = "cmp"
+cwd = "legacy/cmp"
 startup_timeout_sec = 180
 tool_timeout_sec = 120
 

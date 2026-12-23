@@ -2,6 +2,10 @@ name: Setup CMP
 description: Zulu JDK 21 and Gradle for the cmp project
 
 inputs:
+  gradle-root:
+    description: Path to the CMP Gradle project in the runner workspace
+    required: false
+    default: 'legacy/cmp'
   cache-read-only:
     description: Restore the Gradle cache without writing a new entry
     required: false
@@ -21,7 +25,7 @@ runs:
       uses: actions/cache@v5
       with:
         path: ~/.konan
-        key: konan-${{ runner.os }}-${{ hashFiles('cmp/gradle/libs.versions.toml', 'cmp/gradle/wrapper/gradle-wrapper.properties') }}
+        key: konan-${{ runner.os }}-${{ hashFiles(format('{0}/gradle/libs.versions.toml', inputs.gradle-root), format('{0}/gradle/wrapper/gradle-wrapper.properties', inputs.gradle-root)) }}
         restore-keys: |
           konan-${{ runner.os }}-
 

@@ -34,7 +34,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: cmp
+        working-directory: legacy/cmp
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -52,7 +52,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: server-all
-          path: cmp/server/build/libs/server-all.jar
+          path: legacy/cmp/server/build/libs/server-all.jar
           if-no-files-found: error
           retention-days: 1
 
@@ -64,7 +64,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ai-service
+        working-directory: legacy/ai-service
     steps:
       - name: Checkout
         uses: actions/checkout@v5

@@ -46,11 +46,11 @@ jobs:
       - name: Stage runtime files
         run: |
           set -euo pipefail
-          cp infra/server/Dockerfile.runtime vps-upload/Dockerfile.runtime
-          cp infra/server/deploy-remote.sh vps-upload/deploy-remote.sh
-          cp infra/postgres/deploy-remote.sh vps-upload/deploy-postgres.sh
+          cp legacy/infra/server/Dockerfile.runtime vps-upload/Dockerfile.runtime
+          cp legacy/infra/server/deploy-remote.sh vps-upload/deploy-remote.sh
+          cp legacy/infra/postgres/deploy-remote.sh vps-upload/deploy-postgres.sh
           mkdir -p vps-upload/monitoring
-          cp -a infra/monitoring/. vps-upload/monitoring/
+          cp -a legacy/infra/monitoring/. vps-upload/monitoring/
           chmod +x vps-upload/deploy-remote.sh vps-upload/deploy-postgres.sh vps-upload/monitoring/deploy-remote.sh
           umask 077
           if [ "$DESTINATION" = prod ]; then

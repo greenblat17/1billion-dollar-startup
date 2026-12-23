@@ -7,15 +7,15 @@ on:
       - main
       - master
     paths:
-      - 'ai-service/**'
-      - 'infra/ai-service/**'
-      - 'infra/redis/**'
+      - 'legacy/ai-service/**'
+      - 'legacy/infra/ai-service/**'
+      - 'legacy/infra/redis/**'
       - '.github/workflows/ai-service.yml'
   pull_request:
     paths:
-      - 'ai-service/**'
-      - 'infra/ai-service/**'
-      - 'infra/redis/**'
+      - 'legacy/ai-service/**'
+      - 'legacy/infra/ai-service/**'
+      - 'legacy/infra/redis/**'
       - '.github/workflows/ai-service.yml'
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ai-service
+        working-directory: legacy/ai-service
     steps:
       - name: Checkout
         uses: actions/checkout@v5

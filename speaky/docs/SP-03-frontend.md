@@ -1,0 +1,633 @@
+# SP-03 — Speaky Frontend Architecture & UI Specification v1.1
+
+**Дата:** 10 декабря 2026 · **Статус:** согласованный архитектурный baseline с интегрированными техническими уточнениями Cross-Specification Review. Точные wire schemas, технические эксперименты и приёмка реализации открыты.
+
+**Источники:** [«Планирование архитектуры Frontend»](https://chatgpt.com/c/6b182754-9404-83eb-b64b-56f6647c57f2), SP-01 *Speaky AI Agent Service Architecture* v2.2, SP-02 *Speaky Core Architecture* v1.3 и SP-04 *Speaky Testing & Evaluation Architecture* v1.1. Сохранены FE-ADR-001–095 и ранее согласованные R-001–006 Core. Эта редакция конкретизирует текущие подключение, восстановление и завершение урока, синхронизирует диагностику и ссылки на verification. История межсервисных изменений — §10.
+
+**Как читать.** **MUST** обозначает согласованное правило. **BASELINE** обозначает согласованную отправную точку для проверки или конкретизации. **TBD** обозначает вопрос, ожидающий решения. **SPIKE** обозначает проверяемую гипотезу. **DEFERRED** обозначает перенос в другую спецификацию. Диаграммы и логические поля показывают согласованную семантику. Протоколы readiness и End определены в §§5–6; точное wire-оформление OpenAPI и механизмы SDK требуют реализации и проверки.
+
+## 1. Product scope и границы
+
+Speaky открывает Telegram Mini App, когда ученику нужно поговорить с Сашей на конкретном пробном или регулярном уроке. Вход осуществляется из подтверждения записи, сообщения о переносе или напоминания за 24 часа или 5 минут. URL содержит `lesson_id`. Постоянной точки входа в меню бота нет. Устаревшая ссылка сохраняет привязку к исходному уроку. Открытие страницы запрашивает контекст и оставляет микрофон выключенным до явного действия. Знакомство, бронирование, расписание, подписка, оплата, Roadmap, домашние задания и текстовый диалог остаются в Telegram.
+
+**MUST.** Frontend ведёт интерфейс и локальный голосовой lifecycle. Core определяет допуск, статус, исход и права на Join/Resume. Agent Service владеет учебным Workflow, состоянием агента и учебным таймером. LiveKit передаёт аудио и управляет техническим соединением. Trial и Regular имеют общий голосовой интерфейс, а тип и плановая продолжительность берутся из Core. Этапы, оценки, задачи, субтитры, транскрипция и учебный прогресс во время разговора скрыты.
+
+Целевые платформы MVP — Telegram на iOS, Android, macOS, Windows и Linux. Реальная совместимость подлежит проверке. Telegram Web вне обязательного scope, самостоятельный браузер используется в development и testing.
+
+## 2. UI/UX Specification
+
+### 2.1. Навигация и экраны
+
+Одна точка входа для конкретного урока. React выбирает экран по подтверждённому снимку и клиентскому lifecycle. Маршрутизатор, отдельные URL для экранов и Telegram BackButton не требуются. Перезагрузка заново читает Core. Действие «Вернуться в чат» закрывает Mini App.
+
+| Экран | Композиция и действия | Состояния |
+|---|---|---|
+| Preparation | Вертикальный центр. Статичный портрет, «Саша», указание «ИИ-репетитор», тип и плановая длительность текстом, статус доступности. Основная кнопка внизу | Начало и продолжение доступны по `can_join` и `can_resume`. Для слишком раннего входа показывается countdown с отключённой кнопкой. На `00:00` запрашивается снимок. Кнопку разрешает актуальный ответ Core. Отдельной аудиопроверки, выбора устройств и настроек нет. |
+| Call | Постоянные зоны Lesson Header, Tutor Area и Call Controls. Вверху тип и elapsed timer. В центре крупный портрет, имя, текстовый статус и кольцо. Внизу круглые кнопки микрофона и завершения | Connecting и Reconnecting сохраняют композицию и заменяют устаревший статус агента. В Active показывается актуальный Agent State. Mute сохраняет приём звука и ход урока. Управление устройствами остаётся у ОС. |
+| Completion | Символ исхода, крупный заголовок, подтверждённая фактическая длительность, следующий шаг и нижняя кнопка «Вернуться в чат» | Различает нормальное завершение, досрочное завершение и техническое прерывание. Если итог неизвестен, отображается состояние остановленного звонка без подтверждённого результата. Возврат доступен без ожидания постурочного анализа. |
+
+Preparation показывает причину недоступности до допуска, в том числе отмену и закрытое окно. Completion показывает подтверждённый итог завершённого или окончательно технически прерванного урока. Серверный терминальный статус блокирует подключение и переводит lifecycle в `Ended`. Вид экрана для отмены и закрытого окна сохраняет согласованную UX-семантику недоступности. Таким образом, клиентский `Ended` и оформление Completion не образуют соответствие один к одному. Точная привязка кодов Core и результата к presentation остаётся предметом OpenAPI и Error Registry.
+
+Ручной End требует подтверждения. Пока диалог открыт, звонок продолжается. После подтверждения микрофон и воспроизведение останавливаются сразу, включая End во время Connecting/Recovery. End означает завершение указанного Lesson. Если Core ещё не подтвердил фактический старт, это отмена до начала с итогом Cancelled без расхода Trial; применяется существующее отображение недоступности, новый экран не вводится. Естественное завершение агентом показывается по Core Snapshot без диалога. Системное предупреждение о закрытии включается во время звонка там, где Telegram его поддерживает. Подтверждённое закрытие звонка выражает Stop Intent. Возможность зафиксировать его при закрытии зависит от WebView. Потеря WebView сама по себе служит сигналом для серверного восстановления, поскольку доставка End при закрытии может быть неизвестна. При открытом диалоге подтверждения отмена сохраняет звонок. Закрытие Preparation до попытки Join не меняет урок.
+
+**BASELINE для сообщения об исходе.** После завершённого Trial сообщаем о дальнейших шагах по подготовке Roadmap в Telegram. После завершённого Regular сообщаем об обработке результатов и возможности продолжить общение в чате. При досрочном завершении явно обозначаем исход, при техническом прерывании объясняем причину и направляем в чат. Конкретные формулировки зависят от подтверждённого Core результата и финального UI copy.
+
+### 2.2. Визуальная система
+
+**MUST.** Premium Minimalism, единая тёмная тема независимо от Telegram, преимущественно монохромная палитра и функциональный цвет. Саша представлен одним реалистичным статичным портретом во всех каналах. Анимация лица, видео, lip-sync и выбор персонажа вне MVP. Сан-Франциско используется как системный шрифт на iOS/macOS. На Android/Windows/Linux используется поставляемый с приложением Inter. Файлы SF Pro и внешний font CDN в сборку не входят. Для таймера используются табличные цифры. Иконки — Lucide.
+
+| Design tokens | BASELINE |
+|---|---|
+| Цвет | Background `#111111`, Surface `#242424`, Border `#404040`, Primary Text `#F5F5F5`, Secondary Text `#A3A3A3`, Destructive `#DC3838`, Success `#22C55E`, Warning `#F59E0B` |
+| Типографика, размер × вес | Таймер 40 × 500, имя 28 × 600, заголовок 24 × 600, кнопка 16 × 600, основной текст 16 × 400, вторичный 14 × 400, вспомогательный 12 × 400 |
+| Отступы | Шаг 4 px. Шкала 4, 8, 12, 16, 24, 32, 48, 64 px. Горизонтальные поля 24 px |
+| Радиусы | 8 px для вторичных элементов, 16 px для основных кнопок, 24 px для диалогов, full (999 px) для круглых элементов |
+| Размеры | Аватар 120 px на Preparation и 160 px на Call. Символ результата 96 px. Call control 64 × 64 px, иконка 28 px, высота основной кнопки 56 px. Любая интерактивная зона минимум 44 × 44 px |
+| Motion | Нажатие 100 мс, цвет микрофона и fade текста 150 мс, fade экрана и fade/scale диалога 200 мс, цикл подключения/восстановления 1 500 мс |
+
+Токены централизованы в CSS Custom Properties. Анимации реализуются CSS и не задерживают действия или остановку аудио. Listening — статичное кольцо, Thinking — плавный цикл, Speaking — пульсация по уровню удалённого трека Саши, Connecting/Reconnecting — индикатор соответствующей операции. Без достоверного Agent State кольцо нейтральное. При отсутствии уровня аудио используется нейтральное кольцо с подтверждённым текстовым статусом. В Ending анимация прекращается. **BASELINE** для кольца — до 30 FPS, масштаб 1.00–1.16, прозрачность 40–100%, сглаживание 100 мс. Таймер статичен между обновлениями. Для `prefers-reduced-motion` предусмотрена статичная индикация.
+
+Адаптивность — одна мобильная вертикальная композиция до 480 px шириной, portrait и landscape. Учитываются safe areas и доступная высота. При недостатке места уменьшаются отступы и портрет, сохраняя зоны нажатия. При запуске запрашивается fullscreen, при отсутствии поддержки используется Expanded Mode. Оболочка Telegram тёмная, ориентация свободная. Во время звонка вертикальные жесты сворачивания отключаются там, где это возможно. Размер окна и fullscreen не перезапускают Room или таймер. Базовая доступность включает текстовые статусы, разборчивые размеры, контраст и поддержку reduced motion. Проверка цветов, шрифтов, устройств, финального портрета, символов и текстов остаётся открытой.
+
+### 2.3. Ошибки и пользовательское восстановление
+
+Используются Inline Error, Recovery State и Blocking Error. Ошибки остаются в контексте экрана. Toast, отдельный маршрут ошибки, HTTP-код и stack trace не используются для объяснения результата ученику.
+
+| Сценарий | BASELINE отображения и действие |
+|---|---|
+| Отсутствует или невалиден ID | «Не удалось открыть урок» → вернуться в чат |
+| Недействительная или истёкшая авторизация | Открыть урок заново из чата с Сашей |
+| Нет доступа или запись отсутствует | Одинаковое «Этот урок недоступен» → вернуться в чат |
+| Ошибка сети, таймаут, Core недоступен, некорректный ответ при входе | «Не удалось загрузить урок» → ручной повтор |
+| Рано, Join, Resume | Countdown, «Начать урок» или «Продолжить урок» по данным Core |
+| Закрытое окно, отмена, нет подписки, недоступен Trial или Resume | Причина на Preparation → вернуться в чат |
+| Временная недоступность | «Сейчас не удаётся подключиться» → повторить, если допустимо |
+| Микрофон отклонён, заблокирован, не найден или недоступен | Указать причину и предложить повтор. При подтверждённой блокировке указать настройки устройства или Telegram. Если причина неразличима, использовать нейтральный текст |
+| Ошибка Join, LiveKit, публикации, запуска агента, readiness или autoplay | Указать этап или причину на Preparation, освободить ресурсы, после отправленного Join свериться с Core. Повтор только вручную и по разрешению Core |
+| Потеря связи в Active | Recovery State на Call для штатного LiveKit Reconnect. Невосстановимая существенная ошибка → остановка локального аудио, cleanup и сверка |
+| End выполняется, принят, не подтверждён | «Завершаем урок…» при ожидании. При неизвестном результате — «Звонок остановлен» и возможность повторить допустимый End с прежним ключом. После подтверждённого принятия — возможность выйти без повторного End |
+| Критическое падение приложения | Общий аварийный экран, Emergency Cleanup и диагностика. Бизнес-End из-за исключения не инициируется |
+
+## 3. Архитектура компонентов
+
+```mermaid
+flowchart LR
+    TG["Telegram"] --> TA["Telegram adapter"]
+    UI["React screens and components"] --> H["Application hooks and selectors"]
+    H --> LC["Lesson Coordinator"]
+    H --> LS["LessonStore · Zustand"]
+    LC --> SM["Typed State Machine"]
+    SM -->|transition result| LC
+    LC --> LS
+    LC --> TA
+    LC --> API["Core API adapter"]
+    LC --> VC["VoiceClient"]
+    VC -->|existing Room| RP["RoomContext.Provider · RoomAudioRenderer"]
+    RP --> H
+    VC <-->|media and SDK signals| LK["LiveKit"]
+    API <-->|public HTTPS| CORE["Core"]
+    CORE <-->|internal orchestration| AG["Agent Service"]
+    CORE -->|Room and dispatch| LK
+    AG <-->|voice pipeline| LK
+    LC --> TEL["Telemetry adapter"]
+    TEL --> IN["Protected Telemetry Ingress"]
+    IN --> OO["OpenTelemetry · OpenObserve"]
+```
+
+| Область | Ответственность и контракт |
+|---|---|
+| `app/`, `config/env.ts` | Bootstrap, провайдеры, глобальная аварийная граница. Типизированная build-time Vite конфигурация проверяется при старте. Development, Testing, Production. |
+| `screens/`, `components/` и `components/ui/`, `styles/` | Три экрана, компоненты звонка и базовые UI primitives. Компоненты получают props и callbacks, локальные состояния диалогов остаются в React. Прямых HTTP-запросов и владения Room в UI нет. |
+| `lesson/` | Один независимый от React Lesson Coordinator на экземпляр приложения. Он выполняет initialization, join, resume, recovery, end и cleanup через адаптеры. Чистая State Machine принимает типизированные события, Zustand LessonStore хранит результат и валидный серверный снимок, hooks и selectors вычисляют представление. |
+| `integrations/telegram/` | Однократная инициализация `@tma.js/sdk` и `@tma.js/sdk-react`, launch context, raw initData, feature detection и события оболочки. Эмуляция только в dev/test. |
+| `integrations/core/` | OpenAPI в Git, `openapi-typescript` для генерации типов и `openapi-fetch` для транспорта. Нормализация ошибок и runtime validation на границе. Сгенерированные типы обновляются генератором, их актуальность проверяет CI. |
+| `integrations/livekit/` | VoiceClient один владеет Room и локальным треком. `livekit-client` ведёт соединение и медиа. `@livekit/components-react` использует тот же Room через Provider, hooks и RoomAudioRenderer. Компоненты не меняют lifecycle Room при монтировании. |
+| `observability/` | Типизированное структурированное логирование, best-effort доставка и read-only диагностика в dev/test. Отказ телеметрии не влияет на lesson lifecycle. |
+
+Стек — React, strict TypeScript, Vite, Node.js LTS и pnpm. Client-side SPA, shadcn/ui + Base UI + Tailwind CSS, только нужные исходники UI в проекте. Согласованные границы и лёгкая модульная организация допускают развитие по мере появления функциональности. Не нужны Redux, XState, TanStack Query, Axios, отдельный BFF, Event Bus, универсальный orchestration framework или отдельная библиотека дизайн-системы. Версии фиксируются в `pnpm-lock.yaml` после проверки совместимости. CI устанавливает зависимости воспроизводимо. Существенные runtime-зависимости требуют согласования и проверки коммерческих лицензий.
+
+## 4. State Machine и синхронизация
+
+| Домен | Источник истины | Примеры |
+|---|---|---|
+| Server State | Core | Lesson Status, availability, актуальная Voice Session, revision, подтверждённый результат |
+| Media State | LiveKit SDK | соединение, опубликованный трек, фактическое состояние mute/playback |
+| Agent State | Agent Runtime через LiveKit | Listening, Thinking, Speaking |
+| Client Application State | Frontend | восемь состояний lifecycle, текущая операция и снимок |
+| Local UI State | React | диалог, локальное состояние компонента |
+
+Selectors чистые, без эффектов и отдельного сохранения производных данных. Приоритет представления **BASELINE** — подтверждённый итог Core, Ending, критическая ошибка, Reconnecting, Connecting, Active, Preparing, Initializing. Ограничения доступа могут показаться в Preparation. Актуальный Agent State показывается только при готовом Active. Громкость, mute и UI ticks не дают глобальных переходов. Высокочастотные обновления кольца и таймера локальны.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Initializing
+    Initializing --> Preparing: valid nonterminal snapshot without stop intent
+    Initializing --> Ending: accepted stop intent without terminal outcome
+    Initializing --> Ended: terminal Core snapshot
+    Initializing --> Error: initialization failed
+    Preparing --> Connecting: allowed explicit Join or Resume
+    Connecting --> Active: combined readiness confirmed
+    Connecting --> Preparing: recoverable connection failure
+    Connecting --> Error: blocking connection failure
+    Active --> Reconnecting: connection or current readiness lost
+    Reconnecting --> Active: readiness restored and snapshot reconciled
+    Reconnecting --> Error: recovery exhausted or fatal error
+    Connecting --> Ending: End confirmed
+    Active --> Ending: End confirmed
+    Reconnecting --> Ending: End confirmed
+    Ending --> Ending: accepted pending or unknown
+    Ending --> Ended: terminal Core snapshot
+    Error --> Initializing: retry initialization where allowed
+    note right of Ended
+        Current terminal Core outcome has priority.
+        Accepted Stop Intent restores Ending.
+        Late events cannot reactivate the lesson.
+    end note
+```
+
+| Из | Событие | В / guard |
+|---|---|---|
+| Initializing | `INITIALIZATION_SUCCEEDED` / `INITIALIZATION_FAILED` | Сначала Ended по терминальному snapshot, иначе Ending при принятом Stop Intent, иначе Preparing по валидному снимку; Error при сбое |
+| Preparing | `JOIN_REQUESTED` / `RESUME_REQUESTED` | Connecting по соответствующему разрешению Core и явному действию |
+| Connecting | `CALL_READY` / `JOIN_FAILED` | Active при готовности актуального подключения без End. При сбое cleanup и Preparing либо Error по контексту |
+| Active | `CONNECTION_LOST` / потеря текущей readiness | Reconnecting в рамках LiveKit policy и повторного барьера |
+| Reconnecting | `RECOVERY_SUCCEEDED` / `RECOVERY_FAILED` | Active при восстановленной готовности и актуальном снимке. При исчерпанной или критической ошибке Error со сверкой, пока LiveKit восстанавливается — Reconnecting |
+| Connecting, Active, Reconnecting | `END_CONFIRMED` | Ending с немедленной локальной остановкой |
+| Ending | `END_OUTCOME_UNKNOWN`, принятие Stop Intent или допустимый ручной повтор | Ending. Отличаем accepted от unknown без нового глобального состояния |
+| Любое нетерминальное | Принятый Stop Intent в актуальном snapshot | Ending с local cleanup; терминальный исход имеет приоритет. Новый End для уже принятого намерения не отправляется |
+| Error | `RETRY_REQUESTED` | Контекстный вход в соответствующую допустимую операцию после сверки, например повтор инициализации |
+| Любое нетерминальное | `LESSON_TERMINATED` | Ended только по актуальному подтверждению Core, с cleanup |
+| Ended | Запоздалое событие | Ended |
+
+Функция перехода чистая, не вызывает HTTP и SDK. Coordinator обеспечивает single flight, отмену ненужных запросов через AbortController, Operation Generation для устаревших результатов и guards. End опережает Join/Recovery/Ready, подтверждённый терминальный снимок имеет наивысший приоритет. Отмена запроса не отменяет серверную мутацию. Невалидный или устаревший ответ не заменяет последний валидный снимок. Серверную revision, `connection_epoch` и актуальность Timer Snapshot проверяем отдельно от поколения локальной операции: revision упорядочивает снимки, epoch привязывает readiness к подключению, Operation Generation защищает локальные эффекты.
+
+Память приложения эфемерна. Снимок, ключи мутаций, initData и LiveKit JWT остаются в оперативной памяти. Room и SDK-объекты находятся у интеграции, вне Zustand. Нет offline mode и browser persistence. На новом запуске восстанавливаем понимание предыдущих операций из Core: терминальный результат ведёт в Ended, принятый `stop_intent` без результата — в Ending; отсутствие локального ключа не разрешает Resume или повтор принятого End.
+
+**BASELINE polling** одного Lesson Snapshot под управлением Coordinator. Preparing — 15 с, Connecting — 1 с, Active — 15 с, Reconnecting — 3 с, Ending — 1 с, Ended — выключен. Первичное чтение выполняется при запуске. Дополнительная синхронизация следует за значимыми событиями, включая `00:00` countdown, возврат на передний план, reconnect и события завершения. Дублирующие GET выполняются single flight. В фоне polling приостанавливается. Ending ограничен окном ожидания из §5. Механика фонового перехода и возврата уточняется по SPIKE.
+
+## 5. Public API, авторизация и контракты
+
+**MUST.** Core предоставляет четыре защищённых lesson endpoints. GET read-only. Мутации идемпотентны. Публичный Telemetry Ingress является отдельной технической точкой приёма.
+
+| Endpoint | Вход и смысл результата |
+|---|---|
+| `GET /lessons/{id}` | Unified Lesson Snapshot для разрешённого ученика. Бизнес-данные, capabilities и причина недоступности, актуальные Voice Session/`connection_epoch`/readiness, `started_at`, принятый `stop_intent`, Timer Snapshot, итог, серверное время и revision. |
+| `POST /lessons/{id}/join` | Явный `intent: "join" \| "resume"`. Core проверяет право и оркестрирует сессию. Ответ содержит `voice_session_id`, `connection_epoch`, параметры LiveKit и Lesson Snapshot. Повтор логической операции не создаёт ещё одну попытку. Выдача токена не подтверждает начало. |
+| `POST /lessons/{id}/ready` | `{voice_session_id, connection_epoch, ready: true \| false}` сообщает готовность или её потерю. Core принимает сигнал только для актуальной попытки и объединяет его с readiness агента. Успешный HTTP-ответ сам по себе не подтверждает начало урока. |
+| `POST /lessons/{id}/end` | Намерение завершить указанный Lesson. `202 Accepted` означает, что Stop Intent сохранён в Core. Завершение асинхронно и независимо от приложения. После принятия блокируются Join, Resume и Ready; итог читается из Snapshot. Session reference, если передан для диагностики, не ограничивает намерение прежней технической сессией. |
+
+**Логические поля.** Snapshot включает `lesson_id`, `type`, `status`, `scheduled_at`, `duration_minutes`, `availability` с `can_join`, `can_resume`, кодом причины и серверными моментами окна. `voice_session` содержит актуальные `voice_session_id`, `connection_epoch`, `client_ready`, `agent_ready`; связанные данные — `timer`, `completion`, `revision`, `server_time`. `started_at` устанавливает Core один раз при подтверждённом старте; до него значение `null`. `stop_intent` имеет форму `null` либо `{id, accepted_at}` с каноническими данными принятого намерения, доступными и после перезапуска клиента. Принятое намерение запрещает новые попытки независимо от ещё нетерминального Lesson Status. Stop Intent не добавляет бизнес-статус Lesson.
+
+**BASELINE wire-оформления.** Timer Snapshot — `elapsed_ms`, `running`, `as_of` для актуальной сессии с сохранённым временем всего Lesson. Join Response — `voice_session_id`, `connection_epoch`, `connection.server_url`, `connection.participant_token`, `lesson`. End Response — `stop_intent_id` и снимок. Точные схемы остальных nullable-полей, status codes помимо `202`, HTTP-префикс, auth header и форма передачи idempotency key фиксируются в OpenAPI. Они не меняют определённую здесь семантику.
+
+**Текущая попытка readiness.** `connection_epoch` — монотонный номер Core в рамках Lesson. Он связывает публичный `/ready`, агентский сигнал и разрешение исполнения с одной попыткой подключения; это не ownership/fencing серверного worker. Новая разрешённая попытка получает следующий epoch. Повтор Join/Resume с тем же ключом сохраняет идентичность операции, а актуальность полученной попытки проверяется по Snapshot. При первой потере readiness текущий epoch отзывается, оба флага сбрасываются, Core публикует следующий epoch для восстановления. Повторные сигналы той же потери и запоздалые сигналы прежнего epoch ничего не активируют и не создают новую попытку. Agent получает актуальный epoch через существующие prepare/control операции. Новая readiness после восстановления относится к новому epoch даже при сохранении той же Room/Voice Session.
+
+Core открывает барьер только для двух актуальных сигналов при отсутствии Stop Intent. При первом старте Agent передаёт `lesson_started`; Core атомарно фиксирует `started_at` и возвращает подтверждение. Только после этого Agent запускает учебный таймер и приветствие. При восстановлении уже начавшегося Lesson барьер разрешает продолжение сохранённого Workflow и времени: новый факт старта и повторное приветствие не создаются. Старое разрешение или callback не возрождают отозванную попытку либо терминальный урок.
+
+**End и исход урока.** Намерение относится ко всему указанному Lesson, включая его актуальное восстановленное исполнение. Повтор End при уже принятом намерении возвращает тот же канонический Stop Intent; терминальный урок сохраняет подтверждённый итог. Изменение payload под тем же idempotency key остаётся конфликтом. Для завершения Core использует собственный факт старта и детерминированные факты Agent Workflow, а не текст ответа LLM.
+
+| Подтверждённые факты | Бизнес-исход Core |
+|---|---|
+| Явный End принят до `started_at` | Cancelled: отмена до начала, Trial не использован; pending preparation останавливается |
+| Окончательная техническая ошибка запуска до `started_at` | Interrupted до начала; Trial не использован |
+| Явный End после старта до завершения обязательных этапов | Ended Early |
+| Явный End во время прощальной части Trial или Regular после обязательных этапов | Completed; доставленное прощание для этого исключения не требуется |
+| Естественное завершение Workflow с подтверждённым прощанием | Completed |
+| Окончательный технический отказ начавшегося урока | Interrupted по существующим правилам Core |
+
+Agent передаёт в итоговом envelope `end_stage`, `required_stages_completed` и `farewell_delivered` вместе с существующими reason, workflow status, duration, completed stages и immutable transcript cutoff. `end_stage` — нормализованная фаза финализации: прощальная часть Regular может находиться внутри Wrap-up, без отдельного Workflow Stage. `required_stages_completed` означает обязательную часть до прощания; `farewell_delivered` — подтверждённый actual playout. Факты происходят из исполнения, а Frontend их не классифицирует. Core сам выбирает исход; `workflow_status=aborted` не означает автоматически Ended Early. Принятый Core `started_at` не заменяется другим значением из позднего result. Итог доставляет существующий durable job после остановки исполнения; он не требует активного worker fence. Если техническое исполнение было создано, окончательный исход публикуется после подтверждённой остановки/финализации; до этого Snapshot показывает принятое намерение. Frontend получает только подтверждённый результат из Snapshot. Численные grace/absolute cap и их техническая проверка остаются в существующих spikes.
+
+Core проверяет оригинальный Telegram initData в каждом запросе, его подлинность и срок действия, ownership и право на операцию. Launch URL несёт идентификатор, предоставленный Core, без credentials. Собственная frontend auth-сессия, access/refresh tokens и регистрация ученика при открытии Mini App не предусмотрены. HTTPS/WSS, токен LiveKit с минимальными правами на выданную Room, секреты на сервере. Telegram initData и LiveKit JWT независимы. Freshness и replay policy должны сохранять возможность закончить начатый урок. Точный механизм, clock skew, session binding и TTL остаются TBD. Списки origin, CSP и Permissions Policy из обсуждения требуют конкретизации на уровне deployment.
+
+**Ошибки.** Типизированная граница использует категорию HTTP и машинный Error Code, нормализует сетевые, Telegram и LiveKit ошибки в Application Error Model. Пример минимального ответа — `code` и `request_id`. Кандидаты включают `AUTH_INVALID`, `AUTH_EXPIRED`, `LESSON_NOT_FOUND`, `JOIN_TOO_EARLY`, `JOIN_WINDOW_EXPIRED`, `SESSION_ALREADY_ACTIVE`, `RESUME_UNAVAILABLE`, `STALE_VOICE_SESSION`, `LESSON_ENDING`, `LESSON_TERMINATED`, `RATE_LIMIT_EXCEEDED`, `SERVICE_UNAVAILABLE`. Окончательный реестр с Core остаётся TBD. Неизвестный код получает безопасное нейтральное представление. Проверяются вход запуска и критичные внешние ответы, включая snapshot и параметры подключения. UI использует локальные тексты по машинной причине.
+
+**Повторы и неизвестный исход.** Каждый HTTP-вызов выполняется однократно. Тот же логический повтор использует прежний ключ в рамках текущего приложения. При неизвестном результате перед новой мутацией выполняется reconciliation с Core. После перезагрузки клиент читает Core без локального журнала. Polling создаёт отдельные read-only запросы. LiveKit Reconnect восстанавливает медиа через SDK. End по **BASELINE** имеет HTTP timeout 5 с, ожидание терминального статуса после принятия 15 с и polling 1 с. При таймауте намерение может быть принято. Допустимый повтор возможен только при неподтверждённом Stop Intent. Принятое намерение не отправляется повторно, пользователь всегда может выйти. Аудио после подтверждённого пользователем End не возобновляется.
+
+## 6. Voice lifecycle и Mermaid execution flows
+
+### 6.1. Открытие и доступность
+
+```mermaid
+flowchart TD
+    Open["Контекстная кнопка Telegram"] --> Init["Инициализация SDK, lesson_id и raw initData"]
+    Init -->|valid| Fetch["GET Lesson Snapshot"]
+    Init -->|invalid launch| Error["Ошибка открытия"]
+    Fetch -->|unavailable or not yet open| Prepare["Preparation с причиной или countdown"]
+    Prepare -->|countdown 00:00 or foreground polling| Fetch
+    Fetch -->|can_join or can_resume| Action["Явный Join или Resume"]
+    Fetch -->|confirmed outcome presented as Completion| Completion["Completion"]
+    Fetch -->|accepted stop intent without outcome| Ending["Ending и ожидание итога"]
+    Fetch -->|technical or auth error| Error
+    Error -->|manual retry where allowed| Fetch
+```
+
+Preparation использует серверное время для отсчёта до окна. Повторный запуск всегда читает состояние исходного урока. Подтверждённый итог имеет приоритет; при принятом Stop Intent без итога клиент восстанавливает Ending и не предлагает Resume. При допустимом Resume кнопка запускает явное восстановление. Core может выбрать допустимое техническое исполнение в рамках того же Lesson и Conversation. Frontend не выбирает новый урок и не подменяет Join и Resume.
+
+### 6.2. Media First → Core Readiness Barrier → Active
+
+```mermaid
+sequenceDiagram
+    actor U as Ученик
+    participant F as Mini App
+    participant C as Core
+    participant L as LiveKit
+    participant A as Agent Service
+    U->>F: Явно начать или продолжить урок
+    F->>F: Запросить микрофон и захватить трек
+    alt Микрофон недоступен
+        F->>F: Cleanup и контекстная ошибка
+    else Микрофон доступен
+        F->>C: POST join с явным intent
+        C->>C: Проверить identity, ownership, admission и intent
+        C->>A: Prepare voice execution with current connection_epoch
+        A-->>C: Reservation и room
+        C->>L: Room и explicit dispatch
+        C-->>F: Scoped token, session ID, connection_epoch и snapshot
+        par Готовность клиента
+            F->>L: Подключиться и опубликовать имеющийся трек
+            F->>F: Проверить доступность autoplay
+            F->>C: POST ready true для текущих session и epoch
+        and Готовность агента
+            L->>A: Dispatch
+            A->>C: Подтвердить готовность voice pipeline для epoch
+        end
+        C->>C: Проверить оба сигнала текущего epoch и отсутствие Stop Intent
+        C-->>A: Разрешить исполнение текущего epoch
+        A->>C: lesson_started для первого фактического старта
+        C->>C: Однократно сохранить started_at
+        C-->>A: Подтвердить сохранённый старт
+        par Аудио нового урока
+            A->>A: Запустить учебный таймер
+            A->>L: Воспроизвести приветствие
+            L-->>F: Аудио
+        and Синхронизация интерфейса
+            F->>C: GET Lesson Snapshot
+            C-->>F: Подтверждённое начало и readiness
+            F->>F: Active по актуальным локальным и серверным сигналам
+        end
+    end
+```
+
+VoiceClient использует `createLocalAudioTrack()` и публикует уже захваченный трек. Baseline аудиозахвата — системный input по умолчанию, mono, echo cancellation, noise suppression и automatic gain control. При отказе микрофона Join не отправляется. После захвата любой отказ или отмена освобождает аудиоресурсы. RoomAudioRenderer воспроизводит удалённый голос автоматически. Заблокированный autoplay означает сбой подключения без дополнительной кнопки активации звука. Поддержка такого поведения проверяется на Telegram WebView.
+
+Active требует подключённой Room, опубликованного микрофона при первичном подключении, доступного playback, подтверждённого Core старта и обоих readiness-сигналов текущих session/`connection_epoch`, а также отсутствия End. Неудача до фактического старта не расходует Trial. При отзыве readiness Coordinator перестаёт считать соединение Active. Схема показывает новый старт; повторный барьер после reconnect разрешает продолжение без нового `lesson_started`, сброса учебного прогресса или приветствия. Захват микрофона до публичного Join не меняет серверный порядок admission → Agent prepare → Room/dispatch → scoped token. Конкретные SDK hooks и обработка отказов проверяются существующими spikes.
+
+### 6.3. Active, reconnect и возвращение из фона
+
+```mermaid
+flowchart TD
+    Active["Active"] -->|connection lost| Reconnect["LiveKit reconnect в текущей Room"]
+    Reconnect -->|technical connection restored| Sync["Сверка текущего epoch, статуса и таймера с Core"]
+    Reconnect -->|exhausted or fatal error| Fail["Остановить локальное аудио, cleanup, сверка с Core"]
+    Active -->|background| Background["Прекратить локальное аудио и polling"]
+    Background -->|foreground| Sync
+    Sync -->|current connection can recover| Ready["Восстановить медиа и readiness текущего epoch"]
+    Ready -->|Core barrier confirmed without Stop Intent| Active
+    Ready -->|local recovery failed| Fail
+    Sync -->|confirmed terminal outcome| Done["Ended"]
+    Sync -->|accepted stop intent without outcome| Ending["Ending и local cleanup"]
+    Sync -->|cannot continue current connection| Fail
+    Fail -->|eligible manual re-entry| Resume["Preparation и явный Resume по данным Core"]
+    Fail -->|confirmed terminal outcome| Done
+```
+
+Штатный SDK reconnect использует существующую Room и сохраняет mute. Потеря readiness отзывает текущий epoch по §5. После восстановления клиент читает Snapshot, подтверждает фактически восстановленное медиа для актуального epoch и ждёт повторного барьера. Это новый сигнал готовности, а не автоматический повтор неизвестной HTTP-мутации. После исчерпания восстановления клиент останавливает локальное аудио, сверяется с Core и не присваивает `Interrupted` самостоятельно. Ручной Resume после перезагрузки или повторного открытия получает новый локальный микрофон во включённом состоянии. Автоматическая замена Voice Session клиентом вне MVP; допустимую серверную замену в том же Lesson/Conversation определяют Core и Agent.
+
+**Foreground Only.** При уходе в фон VoiceClient немедленно прекращает playback и захват, снимает публикацию микрофона, Coordinator приостанавливает polling и однократно best-effort сообщает `ready:false` для текущих session/epoch. Остановка аудио не ждёт HTTP-ответа. Agent наблюдает потерю требуемого трека/participant через существующий LiveKit lifecycle, приостанавливает генерацию и учебные таймеры по наблюдаемой потере readiness и сообщает её Core. Обычный mute оставляет трек опубликованным и не отзывает readiness. При недоставленном клиентском сообщении остаются существующие bounded reconnect/startup/lease timeout и reconciliation; надёжная доставка события из закрывающегося WebView не предполагается. Новый heartbeat или канал событий не вводится.
+
+При foreground клиент сначала читает Core. Если существующее соединение можно восстановить, он восстанавливает медиа с сохранённым mute и подтверждает актуальный epoch. Если соединение восстановить нельзя, используется Preparation и явный Resume по `can_resume`; при Stop Intent либо terminal outcome действуют их приоритеты. Конкретные платформенные hooks, переиспользование/повторный захват трека и bounded grace подтверждаются FE-SPIKE-003/007/008/009. Дополнительного экрана или нового глобального состояния нет.
+
+Agent State приходит через штатный механизм LiveKit. Уровень удалённого аудио используется только в UI кольца. LiveKit SDK владеет фактическим mute/unmute опубликованного трека. Mute сохраняет публикацию, приём аудио, ход Workflow и таймера. Авторитетное elapsed time принадлежит Agent: при наблюдаемой потере readiness учебные таймеры приостанавливаются, после разрешённого восстановления продолжаются с сохранённого значения. Core проецирует это время в Snapshot. Во foreground фронтенд интерполирует отображение по `performance.now()` и обновляет его раз в секунду, сверяя snapshot каждые 15 с в Active. При reconnect интерполяция замораживается до актуального snapshot; локальная заморозка не подменяет серверную паузу. Окончание урока по клиентскому таймеру не инициируется. Свежесть snapshot, численные grace и absolute cap проверяются отдельно.
+
+### 6.4. Ручное и естественное завершение
+
+```mermaid
+sequenceDiagram
+    actor U as Ученик
+    participant F as Mini App
+    participant C as Core
+    participant A as Agent Service
+    alt Явное завершение
+        U->>F: Подтвердить End
+        F->>F: Остановить mic и playback, отменить Join и Recovery, cleanup
+        F->>C: POST end для Lesson со стабильным ключом
+        alt Core сохранил намерение
+            C-->>F: 202 и canonical stop_intent
+            C->>A: Асинхронно завершить актуальное исполнение
+        else Результат запроса неизвестен
+            F->>C: GET и reconciliation
+            Note over F,C: Ручной повтор с прежним ключом только если допустим и принятие не подтверждено
+        end
+    else Естественное завершение
+        A->>A: Завершить Workflow
+    end
+    opt Сервер подтвердил остановку или отсутствие исполнения
+        opt Исполнение Agent было создано
+            A->>C: Доставить durable результат и факты Workflow/farewell
+        end
+        C->>C: Зафиксировать итог и при применимости отдельно поставить анализ
+        F->>C: GET Lesson Snapshot
+        C-->>F: Подтверждённый итог и длительность
+        F->>F: Cleanup и отображение исхода по правилам экрана
+    end
+    U->>F: Вернуться в чат
+```
+
+Технический disconnect, Stop Intent и терминальный результат — три отдельные операции. Cleanup останавливает захват и playback, освобождает трек, Room и связанные подписки. Core упорядочивает принятие Stop Intent и первого `lesson_started`: если намерение принято до старта, новый старт не подтверждается и применяется Cancelled без расхода Trial; если старт уже подтверждён, действует матрица §5. End относится к Lesson и после допустимой серверной смены технической сессии. Поздние prepare/ready/start не могут обойти принятое намерение. При неизвестном результате клиент сначала сверяется; принятый `stop_intent` в Snapshot восстанавливает Ending, в том числе после reload, без повторного End.
+
+Onboarding и постурочный Learning Engine остаются вне этого flow. Истечение ожидания даёт возможность вернуться в чат, а сохранённый сервером Stop Intent доводится до результата без Mini App. Если WebView закрылся до надёжного подтверждения, действуют существующие recovery-правила. Глобальный React Error Boundary и обработчики `error` / `unhandledrejection` обеспечивают диагностику критических сбоев. Emergency Cleanup работает независимо от React, без автоперезапуска или бизнес-End.
+
+## 7. Observability
+
+Frontend пишет типизированные события и базовые метрики в общую платформу OpenTelemetry + OpenObserve. Поздний FE-ADR-082 уточняет FE-ADR-080. Для Frontend предусмотрена корреляция по `lesson_id`, `voice_session_id`, `operation_id`, `request_id`. Клиентские traces/spans, trace headers в Core, Span Links и клиентский sampling исключены. SP-02 §13.3 сохраняет серверные traces и создаёт собственный trace на публичной недоверенной границе.
+
+Event Registry — единый интерфейс структурированных событий со стабильными типизированными атрибутами. Уровни DEBUG, INFO, WARN, ERROR. Default в development — DEBUG, в production — INFO. **BASELINE** реестра FE-ADR-081 приведён в приложении B. Имена и общие поля подлежат синхронизации с Core и Agent. В OpenObserve из событий вычисляются прикладные метрики и перцентили P50/P95 для измерений времени. **BASELINE** для активного урока — Voice Quality Snapshot каждые 15 с. Поля включают Connection Quality, RTT, Packet Loss, Jitter, Reconnect Count и Reconnect Duration при наличии. Реестр не хранит необработанные WebRTC stats, значения чувствительных атрибутов и высокочастотный Audio Level.
+
+Immediate best effort. Клиент отправляет только разрешённые атрибуты через защищённый публичный Ingress. Ошибка доставки ведёт к отбрасыванию события. Буферизация, batch, browser storage и retry не предусмотрены. Ingress принимает клиентские данные как недоверенные, не блокирует урок. Авторизационные данные, raw audio, текст диалогов и транскрипты не попадают в клиентскую телеметрию. Конкретный SDK/exporter и защита ingress проверяются отдельно. Sentry, session replay, сторонняя аналитика и отдельный observability backend вне baseline.
+
+В development/test предусмотрены Mock Telegram Adapter, детерминированные Core fixtures, read-only snapshot и ограниченная история переходов и локальная диагностика через OpenObserve. Доступ к credentials из debug interface исключён. Debug и mocks отсутствуют в production build. Контракт интерфейса и тестовая авторизация остаются TBD.
+
+## 8. Testing baseline, deployment и реализация
+
+### 8.1. Согласованный testing baseline и связь с SP-04
+
+FE-ADR-086–090 сохраняют обязательства уровня архитектуры. Четыре слоя — Unit, Integration, Contract и E2E. Покрытие ориентировано на сценарии, инварианты и регрессии. Vitest для unit/integration, React Testing Library + jsdom для компонентов, OpenAPI tooling для контрактов, Playwright для браузерных E2E. Unit рядом с кодом, Integration/Contract/E2E в `tests/`. Стандартизированные команды запуска. Tests подменяют только внешние интеграции через FakeCoreApi, FakeVoiceClient, Mock Telegram Adapter и управляемое время, сохраняя реальные Coordinator, State Machine, Store и Selectors. Переиспользуемые fixtures сверяются с OpenAPI. Выбор HTTP mocking остаётся открытым.
+
+**BASELINE Testing Registry (29 сценариев):**
+
+| Область | Сценарии |
+|---|---|
+| Initialization / Preparation (5) | Открытие урока, невалидный Lesson ID, ошибка auth, ожидание Join Window, изменение доступности |
+| Voice Connection (6) | Trial Join, Regular Join, mic denied, Join Request failure, Readiness Timeout, Autoplay Blocked |
+| Active Lesson (6) | Mute/unmute, timer sync, reconnect, failed reconnect, background, manual Resume |
+| Termination (6) | Manual End, natural End, End во время Connecting, End во время Reconnecting, Unknown End Outcome, повтор End с тем же ключом |
+| Reliability (6) | Двойной Join, stale response, гонка Join/End, невалидный ответ, аварийный cleanup, отказ Observability |
+
+Voice E2E использует Playwright и реальные Core, Agent Service и LiveKit с синтетическим аудиовходом и изоляцией test Student/Lesson/Voice Session. Проверяется реальный двусторонний сигнал с детерминированными assertions без оценки формулировок LLM. **BASELINE VE2E-001–007** по порядку — полный Trial, полный Regular, mute/unmute с медиа-проверкой, естественное завершение (все P0), LiveKit Reconnect, ручной Resume и остановка до readiness (все P1). Способ подачи синтетики и измерения сигнала требует эксперимента в SP-04.
+
+Visual Regression — screenshot assertions. **BASELINE** viewport 320×568, 390×844, 430×932, 768×1024, 1280×800 и 844×390. Real Telegram Smoke до первого production release и после существенных изменений voice integration, P0 iOS/Android, P1 macOS/Windows/Linux. Smoke проходит контекстный запуск и launch data, fullscreen/expand и safe areas, активацию mic после действия, звук в обе стороны без отдельного включения playback, mute, background и foreground, поддерживаемое предупреждение закрытия, ручной End, освобождение микрофона и возврат в чат. Автоматизация нативного Telegram и отдельная Device Farm вне MVP.
+
+**FE-ADR-091 — раскрыт в SP-04.** Автономная verification coding-агентов, программные text/voice drivers, браузерный media path, evidence и тестовые эксперименты определены в SP-04 v1.1. Отдельная глобальная политика Quality Gates и отдельный workflow coding-агентов вне её scope. Это не отменяет FE-ADR-086–090, существующий CI, Feature DoD и Frontend Release DoD. Общий Verification Harness работает только в изолированных development/testing окружениях.
+
+### 8.2. Deployment и Definition of Done
+
+Multi-stage Docker Build использует Node.js/pnpm/Vite для сборки. Production — статические файлы на Nginx в отдельном Docker Compose контейнере за существующим TLS reverse proxy. CI проверяет код и контракт, строит и публикует image с Git SHA. Разработчик инициирует автоматизированное production deployment без сборки на production. Coding-агенты не получают credentials для production deployment, изменения конфигурации, перезапуска сервисов или записи/удаления production-данных. Отдельно разрешённая read-only диагностика с ограниченными правами подчиняется SP-02 R-006.7/§13.9; она не даёт прав управления production и не переносит Verification Harness в production. Rollback на предыдущий совместимый image. Версия frontend развёртывается независимо в пределах совместимого API. Kubernetes, SSR и постоянный Node.js runtime вне MVP.
+
+**Foundation First + Vertical Slices.** Минимальный фундамент включает стек, tokens, границы интеграций, State Machine/Coordinator, API types и observability interface. Затем идут Preparation (auth и snapshot), Voice Connection (join, dispatch, readiness), Active (agent state и timer), Termination (durable intent и итог), Recovery (reconnect и availability), Production Readiness (телеметрия, deployment, платформенная совместимость и release checks). P0 SPIKE блокирует только зависимую функциональность. Независимые задачи можно вести параллельно с согласованными fixtures. Декомпозиция и зависимости задач переходят в Rewrite Backlog.
+
+**Feature DoD.** Сценарий и ADR соблюдены, границы сохранены, пограничные ситуации отработаны, медиа освобождается, нужные события добавлены, typecheck/lint/build и профильные проверки выполнены. Документация отражает изменения контрактов и использования.
+
+**Frontend Release DoD.** Покрыт согласованный scope, разрешены критичные SPIKES, API совместим, Trial и Regular проходят полный голосовой цикл, подтверждены cleanup и платформы, работает observability, production build исключает dev-only инструменты, rollout и rollback воспроизводимы, применимые проверки SP-04 выполнены. Это действующий frontend DoD, а не новая глобальная политика Quality Gates. Coding-агенты привязывают задачи к ADR и выносят обнаруженные коллизии на согласование.
+
+## 9. Technical Spike Registry
+
+Все записи имеют статус **Pending**, Evidence и Conclusion ожидаются. Гипотезы и связи взяты из FE-ADR-094. Эксперименты и критерии ниже операционализируют их для проверки. P0 выполняются до зависимой реализации, P1 при реализации модуля. Основная зависимость — 001 перед 002 и 003, результаты 002 и 003 важны для 004. По каждому эксперименту фиксируются платформы и версии, наблюдения, вывод и Architecture Impact. Итог может быть Validated, Conditional или потребовать пересмотра ADR. Изменения архитектуры согласуются. Тестовые инфраструктурные spikes SP-04 в эти 12 записей не входят.
+
+| Spike / приоритет | Название и связанные FE-ADR | Гипотеза, эксперимент и критерий |
+|---|---|---|
+| FE-SPIKE-001 / P0 | Telegram WebView & LiveKit · 007, 038, 039, 053 | Минимальная Telegram Mini App с реальной Room на целевых клиентах. Оба участника передают и получают аудио, запуск и mic работают в WebView. |
+| FE-SPIKE-002 / P0 | Autoplay Only · 054, 056 | Тот же реальный media path после одного явного Join, включая асинхронное подключение. На целевых клиентах удалённое аудио стартует без дополнительного действия. При неуспехе вынести на решение autoplay или поддержку платформы. |
+| FE-SPIKE-003 / P0 | Foreground Only · 061 | Свернуть, переключить и вернуть Mini App на целевых клиентах. Локальные захват/playback останавливаются, mic снимается с публикации, best-effort ready=false не задерживает local stop. Проверить наблюдение потери readiness Agent и возврат через Core Snapshot без обещания доставки события из закрывающегося WebView. |
+| FE-SPIKE-004 / P0 | Combined Readiness Handshake · 054, 068 | Скоординированный эксперимент Frontend/Core/Agent для текущих session/connection_epoch, отзыва готовности, End и reconnect. Старый/одиночный сигнал не открывает барьер; Core start ack предшествует таймеру/приветствию; восстановление не создаёт новый факт старта; End имеет приоритет. |
+| FE-SPIKE-005 / P0 | Telegram initData Authentication · 063, 073 | Проверить валидность, давность, повторное использование, чужой урок и начатый урок при истечении данных. Политика отвергает недопустимые операции и сохраняет согласованную возможность завершения. |
+| FE-SPIKE-006 / P1 | LiveKit Room Ownership · 039, 048 | Ручной VoiceClient плюс Provider/hooks/renderer. Все используют одну Room, пересоздание UI не меняет соединение, cleanup повторяем. |
+| FE-SPIKE-007 / P1 | Microphone Lifecycle · 053, 055, 062 | Захват до Join, публикация того же трека, mute/unmute, отказ, отмена и повторная очистка. Проверить состояние соединения и реальные индикаторы микрофона. |
+| FE-SPIKE-008 / P1 | LiveKit Reconnect · 060 | Краткий и окончательный разрыв в реальной Room. Успешный reconnect сохраняет Room и mute, readiness и timer синхронизируются, повтора старта нет, исчерпание ведёт к сверке. |
+| FE-SPIKE-009 / P1 | Telegram Lifecycle & Fullscreen · 012, 030 | Fullscreen/Expand, safe areas, закрытие, системные предупреждения, жесты. Проверить сохранение media при resize и наблюдаемые ограничения фиксации намерения при закрытии. |
+| FE-SPIKE-010 / P1 | Agent State & Audio Visualization · 057, 058 | Получить нативный state и уровень удалённого трека в текущих SDK. Проверить корректность отображения и освобождение подписок, включая пропажу или устаревание сигнала. |
+| FE-SPIKE-011 / P1 | Frontend Observability · 080–085 | Доставить разрешённые события до OpenObserve, сверить корреляцию, измерить доступность voice quality и отсутствие влияния отказа доставки на урок. |
+| FE-SPIKE-012 / P1 | Emergency Resource Cleanup · 079 | Индуцировать критический сбой при активном аудио. Cleanup освобождает микрофон и playback независимо от React. Диагностика и аварийный экран доступны без автоматического End. |
+
+## 10. Compatibility Change Register
+
+В v1.0 реестр описывал изменения к SP-01 v2.1 и SP-02 v1.2. В v1.1 их семантика интегрирована в согласованный комплект SP-01 v2.2 / SP-02 v1.3 / SP-03 v1.1 / SP-04 v1.1. Таблица сохраняет происхождение изменений и отдельно указывает оставшуюся реализацию/проверку; Pending spikes не объявляются закрытыми.
+
+| Область | Связанные разделы | Интегрированная семантика и остаточная проверка |
+|---|---|---|
+| Media First | SP-01 EF-003 (§10.3), SP-02 §4.3 / CF-004 | Захват микрофона до публичного Join. Серверный порядок admission → Agent prepare → Room/dispatch → scoped token сохраняется; публикация после допуска и подключения. |
+| Combined Readiness | SP-01 EF-003/O-03, SP-02 §§4.1, 4.3 / CF-004 | Client Ready через `POST /ready` и Agent Ready относятся к актуальным session/connection_epoch. Потеря отзывает попытку один раз; старые сигналы не активируют её. Неподтверждённый старт не расходует Trial. |
+| Readiness Barrier | SP-01 EF-003 и §5.6, SP-02 §4.3 / CF-004 | Core gate разрешает исполнение; первый lesson_started подтверждается до таймера/приветствия. Приоритет Stop Intent, после recovery — продолжение без нового бизнес-старта. SDK-механизм проверяется существующими spikes. |
+| Lesson Snapshot | SP-02 §§4, 7, 10 и CF-004 | Единый публичный read-only контракт содержит started_at, readiness текущей попытки и принятый stop_intent; reload восстанавливает Ending либо подтверждённый исход. Wire schema фиксируется в OpenAPI. |
+| Computed Availability | SP-02 §§4, 6, 7 | Join/Resume capabilities, причины и время вычисляет Core. Принятый Stop Intent запрещает обе возможности независимо от нетерминального Lesson Status. |
+| Explicit Join Intent | SP-02 §4.3 / CF-004 | Единый Join endpoint с раздельными intent; при допустимом ручном Resume сервер может сменить Voice Session, сохраняя Lesson/Conversation и учебный прогресс. |
+| Timer Snapshot | SP-01 §5.6, EF-003/004/005; SP-02 §4.3 / CF-004 | Проекция авторитетного Agent timer. Наблюдаемая потеря readiness приостанавливает учебное время; mute его сохраняет; восстановление продолжает elapsed time. Checkpoint/freshness и численные пределы проверяются отдельно. |
+| Server Revision | SP-02 §4.1, CF-004, §10.1 | Revision упорядочивает публичные снимки; connection_epoch связывает readiness; локальная Operation Generation защищает frontend effects. Независимая свежесть Timer Snapshot входит в OpenAPI/реализацию. |
+| Durable Stop Intent | SP-01 EF-005/§12.2, SP-02 §§4.3, 10.1 и CF-004 | `202` после записи в Core, блокировка новых попыток и итог через Snapshot. End относится к Lesson; pre-start End → Cancelled без расхода Trial. Имеющаяся асинхронная финализация сохраняется, факты farewell уточняют классификацию. |
+| Foreground Only | SP-01 EF-003/005 и O-03, SP-02 §4.3 / CF-004 | Local stop и unpublish в фоне, один best-effort ready=false, reconciliation при возврате. Agent паузит время по наблюдаемой потере readiness; конкретные hooks/grace и пределы доставки WebView требуют платформенного evidence. |
+| Idempotency | SP-02 §11 и CF-004, SP-01 §11.2 | Ключи относятся к логическим Join/Ready/End. Принятый End восстанавливается из Snapshot, повтор возвращает canonical intent. Frontend без automatic HTTP retry совместим с внутренней durable доставкой Core/Agent. |
+| Authentication | SP-02 §7.2 и §11.4 | Raw initData на запрос сохраняется; freshness/replay/TTL/clock skew конкретизируются с сохранением допустимого окончания начатого урока. Это остаётся O-05 и FE-SPIKE-005. |
+| Observability и доступ | SP-02 §§13.2–13.4, 13.7 и 13.9, SP-01 §13 | Защищённый клиентский Ingress и корреляция четырьмя IDs без client traces; внутренний W3C Trace Context сохраняется. Read-only диагностика по R-006.7 отделена от запрещённых production deploy/config/restart/data-write credentials. |
+| Verification scope | SP-04 §§5, 12; FE-ADR-086–095 | Автономная часть FE-ADR-091 раскрыта единым test-only Harness. Отдельная глобальная Quality Gates policy вне scope; existing frontend CI/DoD и 29/VE2E/screenshot baseline сохранены. |
+
+## 11. Open Questions и отложенные решения
+
+| ID | Открытый вопрос | Связь |
+|---|---|---|
+| O-01 | Зафиксировать публичный OpenAPI: wire shapes и enum Snapshot/Completion/Availability/Error, префикс маршрутов, runtime validation и типизацию незнакомых значений. Семантика start/stop/readiness определена в §§5–6; Cancelled использует существующее presentation недоступности. | FE-ADR-016, 040, 065–072 |
+| O-02 | Конкретизировать оформление и срок хранения idempotency keys, HTTP mapping canonical/conflict/unknown результатов и численные request/startup timeouts. Lesson-scoped End, pre-start Cancelled и восстановление accepted Stop Intent после reload определены в §5. | FE-ADR-049, 068–072, 078, SP-02 §10.1 |
+| O-03 | Реализовать и подтвердить на SDK барьер текущего connection_epoch, однократный отзыв, Core start ack, recovery без нового старта, приоритет End и cleanup. Определить конкретные hooks и bounded deadlines, сохраняя протокол §§5–6. | FE-SPIKE-001–004, 007–009, SP-01 EF-003/O-03/S03, SP-02 §4.3 |
+| O-04 | Подтвердить сохранение elapsed time, Timer Snapshot freshness/revision, платформенные foreground/reconnect hooks, численные grace/absolute cap и порог недоступности Core для Fail Fast. Пауза по наблюдаемой потере readiness и продолжение после барьера определены; это не открытый выбор владельца часов. | FE-ADR-054, 059–061, 069, 077 |
+| O-05 | Утвердить initData freshness, replay, clock skew/session binding, auth header и LiveKit token TTL, сохранив допустимый End после начала. | FE-ADR-063, 073, FE-SPIKE-005 |
+| O-06 | Проверить SDK и платформы, fullscreen/safe areas/закрытие, причины ошибок микрофона, hooks Agent State и Audio Level, воспроизведение и освобождение ресурсов. Закрепить версии и ограничения по итогам. | FE-SPIKE-001–003, 006–010, 012 |
+| O-07 | Финализировать портрет Саши, иконки исходов, copy, контраст, компоновку и шрифты на реальных клиентах. | FE-ADR-017–031, 075–076, 090 |
+| O-08 | Согласовать Ingress и экспортёр, безопасные атрибуты, сопоставление имён событий с Core/Agent, доступность voice diagnostics, debug interface и dev/test auth. | FE-ADR-080–085, FE-SPIKE-011 |
+| O-09 | Конкретизировать конфигурацию Nginx, домены, кэширование, Vite параметры, CI/CD provider и registry. Сформировать Rewrite Backlog. | FE-ADR-041, 092–095 |
+| O-10 · раскрыт в SP-04 | Автономная verification и synthetic media path определены SP-04; их реализация и spikes открыты. Отдельная глобальная политика Quality Gates вне scope, FE-ADR-086–090 и действующие CI/Feature/Release DoD сохраняются. | FE-ADR-086–091, 093, 095; SP-04 §§5, 12 |
+
+## 12. Проверка полноты и непротиворечивости
+
+| Проверка | Результат |
+|---|---|
+| Полнота ADR | Сохранены 95 уникальных записей в десяти блоках и исходные выбранные варианты. FE-ADR-091, ранее Deferred, раскрыт ссылкой на SP-04 без новой глобальной Quality Gates policy. |
+| Полнота зависимостей | 12 оригинальных FE-SPIKE, 5 P0 и 7 P1, все Pending. 14 строк Compatibility Change Register сохраняют происхождение изменений и связь с комплектом SP-01 v2.2/SP-02 v1.3/SP-04 v1.1. Feature/Release DoD, testing baseline, четыре endpoints и восемь клиентских состояний сохранены. |
+| Закрытие, фон и recovery | FE-ADR-061 уточняет FE-ADR-012. Фон прекращает локальное аудио/unpublish и отзывает readiness, не выражая End. FE-ADR-060 сохраняет SDK reconnect, повторный барьер текущего epoch и ручной Resume при невозможности восстановить соединение. |
+| Факт начала и время | Media First относится к захвату микрофона до Join; серверный prepare остаётся до token. Core один раз подтверждает started_at до таймера/приветствия. Agent паузит учебное время по наблюдаемой потере readiness и продолжает его после восстановления; FE лишь отображает Snapshot. |
+| Остановка и гонки | End относится к Lesson; pre-start End даёт Cancelled без расхода Trial. Accepted Stop Intent хранится в Snapshot и восстанавливает Ending после reload; stale Ready не открывает барьер, terminal outcome имеет приоритет. HTTP retry, polling и LiveKit reconnect имеют независимые условия. |
+| Ошибка и итог | FE-ADR-051/075/077 сохраняют приоритет актуального терминального факта Core и различают штатное восстановление, существенный отказ и некритичный сбой визуализации или наблюдаемости. |
+| Observability и Testing | FE-ADR-082 исключает frontend traces при сохранении структурированных событий и серверной трассировки. Разрешённая read-only диагностика отделена от production management credentials. FE-ADR-086–090/093/095 сохраняются; FE-ADR-091 раскрыт test-only Harness SP-04. |
+
+Редакция синхронизирует архитектурную семантику и собственные таблицы/диаграммы; она не подтверждает работоспособность SDK или платформ. Результаты экспериментов, зафиксированный OpenAPI и фактическая приёмка требуются отдельно. Новые production-сервисы, экраны и продуктовые состояния не добавлены.
+
+## Приложение A. ADR Registry
+
+Диапазон FE-ADR-001–095 закрыт решениями по десяти блокам. Статус Approved относится к архитектурному выбору. Уточнения и проверки отмечены в соответствующих разделах. Номера вариантов сохранены из исходного обсуждения.
+
+
+### Блок 01 — Product Scope & Frontend Boundaries
+
+Подробности: §1, §2.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-001 · Product Scope | Approved | A — Voice Call Only | Голосовые Trial и Regular в Mini App. Остальные сценарии в Telegram. |
+| FE-ADR-002 · Lesson Entry Point | Approved | B — Manual Join | Join только после действия ученика. |
+| FE-ADR-003 · Lesson Identification | Approved | A — Explicit Lesson ID | Ссылка на конкретный Lesson, ownership проверяет Core. |
+| FE-ADR-004 · Telegram Entry Points | Approved | A — Contextual Entry Points Only | Кнопки в подтверждениях, переносах и напоминаниях. |
+| FE-ADR-005 · Frontend Responsibility & State Ownership | Approved | A — Thin Client | Границы Frontend, Core, Agent Service и LiveKit. |
+| FE-ADR-006 · Trial & Regular Lesson Interface | Approved | A — Unified Interface | Один voice-first интерфейс для Trial и Regular. |
+| FE-ADR-007 · Supported Platforms | Approved | B — Mobile First, Cross-Platform | iOS, Android, macOS, Windows, Linux. Mobile First. |
+
+### Блок 02 — User Flows & Navigation
+
+Подробности: §2, §4, §6.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-008 · Screen Architecture | Approved | B — Separate Screens, Single Flow | Preparation, Call, Completion в едином flow. |
+| FE-ADR-009 · Preparation Screen Functionality | Approved | A — Minimal Preparation | Аватар, данные урока, доступность и CTA. |
+| FE-ADR-010 · Lesson Availability UX | Approved | B — Dynamic Availability | Countdown и серверное подтверждение допуска. |
+| FE-ADR-011 · Call Termination UX | Approved | B — Always Confirm | Подтверждение ручного End, немедленный local stop. |
+| FE-ADR-012 · Mini App Closing & Minimization | Approved | A — Closing Ends Lesson | Подтверждённое закрытие выражает Stop Intent. Фон уточнён ADR-061. |
+| FE-ADR-013 · Completion Screen Functionality | Approved | B — Contextual Completion | Итог из Core, длительность и следующий шаг. |
+| FE-ADR-014 · Re-entry & Session Resumption | Approved | B — Manual Resume | Локальный SDK reconnect, явный Resume при повторном входе. |
+| FE-ADR-015 · Navigation Architecture | Approved | A — State-Driven Navigation | Экран определяется lifecycle. Возврат закрывает Mini App. |
+| FE-ADR-016 · Entry State Resolution | Approved | B — Preparation Screen with Availability States | Причины недоступности в Preparation. Lesson outcome в Completion. |
+
+### Блок 03 — UI/UX & Visual Design System
+
+Подробности: §2, §6.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-017 · Visual Identity | Approved | A — Premium Minimalism | Премиальный минимализм и личность Саши. |
+| FE-ADR-018 · Color System & Theme | Approved | A — Dark Only | Единая тёмная тема. |
+| FE-ADR-019 · Tutor Representation | Approved | A — Photorealistic Human Avatar | Общий статичный реалистичный портрет ИИ-репетитора. |
+| FE-ADR-020 · Preparation Screen Design | Approved | A — Centered Minimalism | Центральная композиция и нижний CTA. |
+| FE-ADR-021 · Call Screen Design | Approved | A — Classic Voice Call | Lesson Header, Tutor Area и Call Controls. |
+| FE-ADR-022 · Call Controls | Approved | A — Essential Controls | Mute/unmute и End. |
+| FE-ADR-023 · Voice Activity Visualization | Approved | B — Animated Avatar Ring | Кольцо и текстовый статус агента. |
+| FE-ADR-024 · Lesson Timer | Approved | A — Elapsed Time | Прошедшее учебное время, подтверждённая итоговая длительность. |
+| FE-ADR-025 · Completion Screen Design | Approved | B — Result-Centered Completion | Символ, итог, фактическое время, возврат в чат. |
+| FE-ADR-026 · Typography | Approved | D — San Francisco + Inter | Системный SF на Apple, локальный Inter на других платформах. |
+| FE-ADR-027 · Spacing, Shapes & Design Tokens | Approved | A — Soft Minimalism + Design Tokens | CSS tokens, шкала 4 px и мягкие скругления. |
+| FE-ADR-028 · Animations & Transitions | Approved | B — Subtle Motion Design | Нативный CSS motion и reduced motion. |
+| FE-ADR-029 · Responsive Design | Approved | A — Constrained Layout | Один layout до 480 px, safe areas, portrait/landscape. |
+| FE-ADR-030 · Telegram Viewport & Fullscreen | Approved | B — Fullscreen Always + Fallback | Fullscreen с Expand fallback и безопасным закрытием. |
+| FE-ADR-031 · Accessibility | Approved | A — Basic Accessibility | Базовый контраст, текстовые статусы и цели 44 × 44. |
+
+### Блок 04 — Frontend Technical Architecture
+
+Подробности: §3, §5.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-032 · Frontend Framework | Approved | A — React + TypeScript | React UI, строгая типизация. |
+| FE-ADR-033 · Build Tool & Package Management | Approved | A — Vite + Node.js + pnpm | Vite, Node LTS и pnpm, статическая SPA. |
+| FE-ADR-034 · Styling Architecture | Approved | C — UI Component Library | Адаптированные primitives и собственный call UI. |
+| FE-ADR-035 · UI Component Library | Approved | A — shadcn/ui + Base UI + Tailwind CSS | shadcn/ui, Base UI и Tailwind CSS. |
+| FE-ADR-036 · Code Organization & Module Boundaries | Approved | B — Lightweight Modular Architecture | Границы UI, lesson и integrations. |
+| FE-ADR-037 · Component Architecture | Approved | B — Presentational Components + Application Hooks | Props и application hooks. Room вне жизненного цикла UI. |
+| FE-ADR-038 · Telegram SDK Integration | Approved | B — @tma.js/sdk + React Bindings | Однократная интеграция SDK и dev/test mock. |
+| FE-ADR-039 · LiveKit SDK Integration | Approved | C — Hybrid Integration | LiveKit client, React hooks/renderer, одна Room. |
+| FE-ADR-040 · API Client Architecture | Approved | B — openapi-typescript + openapi-fetch | OpenAPI, openapi-typescript и openapi-fetch. |
+| FE-ADR-041 · Configuration & Environment | Approved | A — Build-Time Configuration | Типизированный build-time env, секреты на сервере. |
+| FE-ADR-042 · Dependency Policy | Approved | B — Pragmatic Dependencies | Lockfile и согласование значимых зависимостей. |
+
+### Блок 05 — Frontend State Management
+
+Подробности: §3, §4.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-043 · State Model & Ownership | Approved | B — Independent State Domains + Derived Presentation State | Пять независимых доменов, производный UI. |
+| FE-ADR-044 · State Management Library | Approved | B — Zustand + детерминированная State Machine | Один LessonStore и чистая State Machine. |
+| FE-ADR-045 · Lesson Lifecycle State Machine | Approved | B — Explicit Lifecycle State Machine | Восемь lifecycle-состояний. |
+| FE-ADR-046 · State Transitions & Events | Approved | B — Typed Events + Deterministic Transitions + Guards | Типизированные события, guards и терминальный приоритет. |
+| FE-ADR-047 · Side Effects & Lifecycle Coordination | Approved | B — Lesson Coordinator | Один независимый от React Lesson Coordinator. |
+| FE-ADR-048 · LiveKit Room Ownership | Approved | C — Dedicated VoiceClient Ownership | VoiceClient владеет Room, React получает её через Provider. |
+| FE-ADR-049 · Concurrency & Race Conditions | Approved | B — Controlled Concurrency | Single flight, AbortController, Operation Generation; readiness текущего connection_epoch и приоритет End. |
+| FE-ADR-050 · State Persistence & Restoration | Approved | A — Stateless Frontend | Только RAM; новый запуск читает Core, принятый Stop Intent восстанавливает Ending. |
+| FE-ADR-051 · Derived State & UI Synchronization | Approved | B — Centralized Presentation Selectors | Чистые selectors и приоритеты представления. |
+
+### Блок 06 — LiveKit & Voice Interaction
+
+Подробности: §5, §6, §10.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-052 · Voice Connection Flow | Approved | B — Media First | Микрофон до Join, публикация после допуска. |
+| FE-ADR-053 · Microphone Permission & Audio Initialization | Approved | B — LiveKit Native Audio Initialization | LiveKit capture, системный input и жизненный цикл трека. |
+| FE-ADR-054 · Audio Readiness | Approved | C — Combined Readiness | Client+Agent Ready текущего epoch в Core Barrier; Core start ack до таймера/приветствия. |
+| FE-ADR-055 · Microphone Management | Approved | A — Track Mute / Unmute | Mute опубликованного трека и сохранение при reconnect. |
+| FE-ADR-056 · Audio Playback & Autoplay | Approved | A — Autoplay Only | Только autoplay, блокировка означает ошибку подключения. |
+| FE-ADR-057 · Agent State Synchronization | Approved | A — Native LiveKit Agent State | Нативный Agent State в LiveKit. |
+| FE-ADR-058 · Audio Activity Visualization | Approved | B — LiveKit Audio Level + CSS | Уровень трека Саши и локальное CSS-кольцо. |
+| FE-ADR-059 · Lesson Timer Synchronization | Approved | C — Server-Authoritative Timer + Local Interpolation | Agent timer с паузой по наблюдаемой потере readiness, Core Snapshot и локальная интерполяция. |
+| FE-ADR-060 · Reconnect & Session Recovery | Approved | A — LiveKit Reconnect Only | SDK reconnect в той же Room, повторный барьер без нового старта; ручной Resume по допуску. |
+| FE-ADR-061 · Background & Foreground Behavior | Approved | B — Foreground Only | Local stop/unpublish и один best-effort ready=false в фоне, сверка и актуальная readiness при возврате. |
+| FE-ADR-062 · Voice Termination & Resource Cleanup | Approved | B — Local Stop First + Server Reconciliation | Local stop, идемпотентный cleanup, подтверждение Core. |
+
+### Блок 07 — Core API Integration & Security
+
+Подробности: §4, §5, §10.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-063 · Authentication Architecture | Approved | A — Direct Telegram initData Authentication | Raw Telegram initData в запросах Core. |
+| FE-ADR-064 · Lesson ID & Launch Parameters | Approved | A — URL Query Parameter | lesson_id в URL, initData через SDK. |
+| FE-ADR-065 · Public API Surface | Approved | A — Minimal Resource-Oriented API | Четыре публичных lesson endpoints. |
+| FE-ADR-066 · Lesson Context & Availability Contract | Approved | B — Business Data + Computed Capabilities | Core вычисляет can_join, can_resume и причину. |
+| FE-ADR-067 · Join & Resume Contract | Approved | B — Explicit Join Intent | Явные join/resume intent, ответ с сессией и токеном. |
+| FE-ADR-068 · Audio Readiness Handshake | Approved | B — Core-Coordinated Readiness | Client/Agent Ready текущих session/connection_epoch сходятся в Core Barrier; потеря отзывает попытку. |
+| FE-ADR-069 · Lesson Status & Timer Synchronization | Approved | B — Lifecycle-Aware Polling | Polling по фазам, revision и защита от stale responses. |
+| FE-ADR-070 · End & Stop Intent Contract | Approved | B — Asynchronous Durable Stop Intent | Lesson-scoped durable Stop Intent, 202 и асинхронный исход; pre-start End → Cancelled без расхода Trial. |
+| FE-ADR-071 · Idempotency, Retry & Timeouts | Approved | A — No Automatic Retry | Повтор вручную с тем же ключом после сверки. |
+| FE-ADR-072 · API Error Contract & Runtime Validation | Approved | B — Typed Error Contract + Boundary Validation | Типизированные ошибки и проверка критичных ответов. |
+| FE-ADR-073 · Security & Privacy | Approved | A — Basic Security | HTTPS/WSS, ownership и scoped LiveKit credentials. |
+
+### Блок 08 — Error Handling & Recovery UX
+
+Подробности: §2.3, §5, §6.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-074 · Error Presentation Architecture | Approved | B — Contextual Error Presentation | Inline, Recovery и Blocking ошибки. |
+| FE-ADR-075 · Initialization & Availability Errors | Approved | B — Reason-Specific Presentation & Recovery | Отдельные бизнес-причины и техническое восстановление. |
+| FE-ADR-076 · Microphone & Connection Errors | Approved | B — Reason-Specific Error + Manual Recovery | Причина аудиосбоя, cleanup и явный повтор. |
+| FE-ADR-077 · Active Lesson & Recovery Errors | Approved | A — Fail Fast | Локальная остановка при существенной ошибке, штатный SDK reconnect сохраняется. |
+| FE-ADR-078 · Termination & Unknown Outcome | Approved | B — Bounded Waiting + Manual Recovery | Ограниченное ожидание и допустимый ручной повтор End. |
+| FE-ADR-079 · Global Error Boundary | Approved | A — Single Global Error Boundary | Одна аварийная граница и Emergency Cleanup. |
+
+### Блок 09 — Frontend Observability
+
+Подробности: §7, §10, B.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-080 · Frontend Observability Architecture | Approved | B — Unified OpenTelemetry Integration | Unified OTel/OpenObserve. Клиентские traces исключены ADR-082. |
+| FE-ADR-081 · Structured Logging & Event Registry | Approved | B — Typed Event Registry | Централизованный типизированный Event Registry. |
+| FE-ADR-082 · Distributed Tracing & Correlation | Approved | A — Business Identifiers Only | Корреляция по четырём IDs без client traces. |
+| FE-ADR-083 · Metrics & Voice Quality Diagnostics | Approved | B — Event-Derived Metrics + Basic Voice Diagnostics | Метрики из событий и базовая диагностика связи. |
+| FE-ADR-084 · Telemetry Privacy & Reliability | Approved | A — Immediate Best-Effort Delivery | Немедленная best-effort доставка разрешённых событий. |
+| FE-ADR-085 · Local Development & Agent Debugging | Approved | B — Agent-Friendly Development Environment | Dev/test debug snapshot, mocks и fixtures. |
+
+### Блок 10 — Testing, Deployment & Implementation
+
+Подробности: §8, §9, §11.
+
+| ADR | Статус | Выбранный вариант | Семантика |
+|---|---|---|---|
+| FE-ADR-086 · Testing Architecture | Approved | B — Layered Testing Architecture | Unit, Integration, Contract, E2E, 29 сценариев. |
+| FE-ADR-087 · Testing Tools & Frameworks | Approved | A — Vitest + React Testing Library + Playwright | Vitest, RTL/jsdom, Playwright и OpenAPI tooling. |
+| FE-ADR-088 · Mocking & Test Fixtures | Approved | B — Integration Boundary Mocking + Shared Fixtures | Подмены внешних зависимостей и общие fixtures. |
+| FE-ADR-089 · End-to-End Voice Testing | Approved | B — Full Voice E2E with Synthetic Audio | Реальные сервисы и синтетический двусторонний аудиоцикл. |
+| FE-ADR-090 · UI & Platform Compatibility Testing | Approved | B — Automated Browser Testing + Manual Platform Smoke Tests | Playwright, visual regression и реальный Telegram smoke. |
+| FE-ADR-091 · Autonomous Coding-Agent Testing | Раскрыт в SP-04 | DEFERRED → SP-04 | Автономная verification раскрыта единым test-only Harness. Отдельная глобальная Quality Gates policy вне scope; existing frontend CI/DoD сохранены. |
+| FE-ADR-092 · Build & Deployment Architecture | Approved | A — Docker + Nginx | Статический образ Nginx через Docker Compose. |
+| FE-ADR-093 · CI/CD & Quality Gates | Approved | B — Automated CI + Manual Production Deployment | Автоматический CI и ручной запуск production deployment. Coding-агентам запрещены prod deploy/config/restart/data-write credentials; разрешённая read-only диагностика — по R-006.7. |
+| FE-ADR-094 · Technical Spike Registry | Approved | B — Risk-Based Technical Spikes | 12 spikes, 5 P0 и 7 P1, все Pending. |
+| FE-ADR-095 · Implementation Strategy & Definition of Done | Approved | C — Foundation First + Vertical Slices | Минимальный фундамент, вертикальные сценарии и два уровня DoD. |
+
+## Приложение B. Event Registry baseline
+
+42 исходных события FE-ADR-081. Уровни и имена приведены для синхронизации с Core и Agent Service. События описывают наблюдаемые этапы. Бизнес-состояние поступает из Core.
+
+| Группа | События и уровни |
+|---|---|
+| Application & Telegram | `app.initialized` (INFO), `app.initialization.failed` (ERROR), `app.foreground.entered` (INFO), `app.background.entered` (INFO), `telegram.initialization.failed` (ERROR), `app.unhandled_error` (ERROR) |
+| Core API | `api.request.started` (DEBUG), `api.request.completed` (DEBUG), `api.request.failed` (WARN), `api.request.timeout` (WARN), `api.response.invalid` (ERROR) |
+| Lesson Lifecycle | `lesson.context.loaded` (INFO), `lesson.state.changed` (INFO), `lesson.join.requested` (INFO), `lesson.join.succeeded` (INFO), `lesson.join.failed` (ERROR), `lesson.resume.requested` (INFO) |
+| Microphone | `microphone.capture.requested` (INFO), `microphone.capture.succeeded` (INFO), `microphone.capture.failed` (WARN), `microphone.track.published` (INFO), `microphone.mute.changed` (INFO), `microphone.mute.failed` (WARN) |
+| LiveKit & Readiness | `voice.room.connecting` (INFO), `voice.room.connected` (INFO), `voice.room.connection_failed` (ERROR), `voice.room.disconnected` (INFO), `audio.playback.blocked` (WARN), `voice.readiness.requested` (INFO), `voice.readiness.confirmed` (INFO), `voice.readiness.timeout` (ERROR) |
+| Reconnect & Timer | `voice.reconnect.started` (WARN), `voice.reconnect.succeeded` (INFO), `voice.reconnect.failed` (ERROR), `lesson.timer.synchronized` (DEBUG), `lesson.timer.sync_failed` (WARN) |
+| Termination & Cleanup | `lesson.end.requested` (INFO), `lesson.end.accepted` (INFO), `lesson.end.outcome_unknown` (WARN), `lesson.terminal.confirmed` (INFO), `voice.cleanup.completed` (INFO), `voice.cleanup.failed` (ERROR) |

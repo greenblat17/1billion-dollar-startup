@@ -18,13 +18,14 @@ jobs:
     timeout-minutes: 10
     outputs:
       runtime_family: ${{ steps.family.outputs.value }}
+      runtime_root: ${{ steps.family.outputs.root }}
     steps:
       - name: Check out pipeline tools
         uses: actions/checkout@v5
         with:
           ref: ${{ github.workflow_sha }}
           path: pipeline
-          sparse-checkout: infra/release/release.py
+          sparse-checkout: legacy/infra/release/release.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Check out runtime source
@@ -39,7 +40,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
-          family=$(python3 pipeline/infra/release/release.py family source)
+          family=$(python3 pipeline/legacy/infra/release/release.py family source)
           case "$family" in
             foundation)
               test -x source/scripts/test-foundation.sh
@@ -51,6 +52,8 @@ jobs:
             *) exit 1 ;;
           esac
           echo "value=$family" >> "$GITHUB_OUTPUT"
+          root=$(python3 pipeline/legacy/infra/release/release.py runtime-root source)
+          echo "root=$root" >> "$GITHUB_OUTPUT"
       - name: Check GitHub Actions workflow configuration
         run: |
           # actionlint 1.7.12 predates concurrency queues and the 25-input limit.
@@ -60,7 +63,7 @@ jobs:
             -ignore '^unexpected key "queue" for "concurrency" section\.' \
             -ignore '^maximum number of inputs for "workflow_dispatch" event is 10 but (1[1-9]|2[0-5]) inputs are provided\.'
       - name: Check reviewed catalog release validation
-        working-directory: source
+        working-directory: source/${{ steps.family.outputs.root }}
         run: |
           if [[ -f infra/dev/test_catalog_release_remote.py ]]; then
             python3 -m unittest discover -s infra/dev -p test_catalog_release_remote.py
@@ -68,6 +71,7 @@ jobs:
 
   ktor:
     name: Ktor tests and detekt
+    needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -87,34 +91,37 @@ jobs:
       - uses: ./pipeline/.github/actions/setup-cmp
         with:
           cache-read-only: 'true'
+          gradle-root: source/${{ needs.source.outputs.runtime_root }}/cmp
       - name: Test Ktor and analyze server and core
-        working-directory: source/cmp
+        working-directory: source/${{ needs.source.outputs.runtime_root }}/cmp
         run: ./gradlew :server:test :server:detekt :core:detekt
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: ktor-checks-${{ github.run_attempt }}
           path: |
-            source/cmp/server/build/reports/tests/test
-            source/cmp/server/build/reports/detekt
-            source/cmp/core/build/reports/detekt
+            source/${{ needs.source.outputs.runtime_root }}/cmp/server/build/reports/tests/test
+            source/${{ needs.source.outputs.runtime_root }}/cmp/server/build/reports/detekt
+            source/${{ needs.source.outputs.runtime_root }}/cmp/core/build/reports/detekt
           if-no-files-found: ignore
           retention-days: 1
 
   python:
     name: Python tests
+    needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_sha }}
+          path: source
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Test Python runtime
-        working-directory: ai-service
+        working-directory: source/${{ needs.source.outputs.runtime_root }}/ai-service
         run: |
           python -m pip install -r requirements-dev.txt
           python -m pytest
@@ -186,10 +193,11 @@ jobs:
       - uses: ./pipeline/.github/actions/setup-cmp
         with:
           cache-read-only: 'true'
+          gradle-root: source/${{ needs.source.outputs.runtime_root }}/cmp
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r source/ai-service/requirements-dev.txt
+      - run: python -m pip install -r source/${{ needs.source.outputs.runtime_root }}/ai-service/requirements-dev.txt
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16
       - name: Check Foundation runtime
         run: source/scripts/test-foundation.sh
@@ -201,7 +209,7 @@ jobs:
         if: always()
         with:
           name: foundation-integration-tests-${{ github.run_attempt }}
-          path: source/cmp/server/build/reports/tests/foundationIntegrationTest
+          path: source/${{ needs.source.outputs.runtime_root }}/cmp/server/build/reports/tests/foundationIntegrationTest
           if-no-files-found: error
 
   result:

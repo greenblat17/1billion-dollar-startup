@@ -5,7 +5,7 @@
       "args": [
         "${workspaceFolder}/.agents/skills/compose-hot-reload/scripts/hot-mcp-server.sh"
       ],
-      "cwd": "${workspaceFolder}/cmp",
+      "cwd": "${workspaceFolder}/legacy/cmp",
       "env": {
         "HOME": "${userHome}",
         "GRADLE_USER_HOME": "${userHome}/.gradle",

@@ -24,17 +24,17 @@ on:
       - main
       - master
     paths:
-      - 'cmp/**'
-      - 'infra/server/**'
-      - 'infra/postgres/**'
+      - 'legacy/cmp/**'
+      - 'legacy/infra/server/**'
+      - 'legacy/infra/postgres/**'
       - '.github/workflows/cmp.yml'
       - '.github/actions/setup-cmp/**'
       - '.github/actions/bake-client-api-url/**'
   pull_request:
     paths:
-      - 'cmp/**'
-      - 'infra/server/**'
-      - 'infra/postgres/**'
+      - 'legacy/cmp/**'
+      - 'legacy/infra/server/**'
+      - 'legacy/infra/postgres/**'
       - '.github/workflows/cmp.yml'
       - '.github/actions/setup-cmp/**'
       - '.github/actions/bake-client-api-url/**'
@@ -53,7 +53,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: cmp
+        working-directory: legacy/cmp
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -69,7 +69,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: detekt-reports
-          path: cmp/**/build/reports/detekt/**
+          path: legacy/cmp/**/build/reports/detekt/**
           if-no-files-found: ignore
           retention-days: 1
 
@@ -81,7 +81,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: cmp
+        working-directory: legacy/cmp
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -105,7 +105,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: android-debug-apk
-          path: cmp/app/androidApp/build/outputs/apk/debug/*.apk
+          path: legacy/cmp/app/androidApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 1
 
@@ -117,7 +117,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: cmp
+        working-directory: legacy/cmp
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -140,25 +140,25 @@ jobs:
             label: linux
             task: packageDeb
             artifact: desktop-deb
-            path: cmp/app/desktopApp/build/compose/binaries/main/deb/**
+            path: legacy/cmp/app/desktopApp/build/compose/binaries/main/deb/**
             cache-read-only: 'true'
           - os: macos-14
             label: macos
             task: packageDmg
             artifact: desktop-dmg
-            path: cmp/app/desktopApp/build/compose/binaries/main/dmg/**
+            path: legacy/cmp/app/desktopApp/build/compose/binaries/main/dmg/**
             cache-read-only: 'false'
           - os: windows-latest
             label: windows
             task: packageMsi
             artifact: desktop-msi
-            path: cmp/app/desktopApp/build/compose/binaries/main/msi/**
+            path: legacy/cmp/app/desktopApp/build/compose/binaries/main/msi/**
             cache-read-only: 'false'
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
-        working-directory: cmp
+        working-directory: legacy/cmp
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -193,7 +193,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: cmp
+        working-directory: legacy/cmp
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -246,7 +246,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: cmp
+        working-directory: legacy/cmp
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -264,7 +264,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: server-all
-          path: cmp/server/build/libs/server-all.jar
+          path: legacy/cmp/server/build/libs/server-all.jar
           if-no-files-found: error
           retention-days: 1
 
