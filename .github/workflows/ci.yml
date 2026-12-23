@@ -32,7 +32,7 @@ jobs:
         run: |
           docker pull "$SPEAKY_HOST_DOCKER_TEST_IMAGE"
           docker pull "$SPEAKY_HOST_DOCKER_POSTGRES_IMAGE"
-          python3 -m unittest discover -s infra/release -p 'test_*.py'
+          python3 -m unittest discover -s legacy/infra/release -p 'test_*.py'
 
   ci:
     name: CI

@@ -44,12 +44,12 @@ jobs:
       - name: Stage runtime files
         run: |
           set -euo pipefail
-          cp infra/ai-service/deploy-remote.sh vps-upload/deploy-remote.sh
-          cp infra/ai-service/ai-service-port.sh vps-upload/ai-service-port.sh
-          cp infra/ai-service/restrict-8090.sh vps-upload/restrict-8090.sh
-          cp infra/ai-service/restrict-8090.service vps-upload/restrict-8090.service
-          cp infra/ai-service/deploy-alloy.sh vps-upload/deploy-alloy.sh
-          cp infra/redis/deploy-remote.sh vps-upload/deploy-redis.sh
+          cp legacy/infra/ai-service/deploy-remote.sh vps-upload/deploy-remote.sh
+          cp legacy/infra/ai-service/ai-service-port.sh vps-upload/ai-service-port.sh
+          cp legacy/infra/ai-service/restrict-8090.sh vps-upload/restrict-8090.sh
+          cp legacy/infra/ai-service/restrict-8090.service vps-upload/restrict-8090.service
+          cp legacy/infra/ai-service/deploy-alloy.sh vps-upload/deploy-alloy.sh
+          cp legacy/infra/redis/deploy-remote.sh vps-upload/deploy-redis.sh
           chmod +x vps-upload/deploy-remote.sh vps-upload/deploy-redis.sh vps-upload/deploy-alloy.sh vps-upload/restrict-8090.sh
           umask 077
           if [ "$DESTINATION" = prod ]; then

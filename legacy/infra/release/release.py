@@ -63,7 +63,16 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
+def runtime_root(source):
+    for relative_root in (Path("legacy"), Path(".")):
+        root = source / relative_root
+        if (root / "cmp/gradlew").is_file() and (root / "ai-service/Dockerfile").is_file():
+            return relative_root
+    raise ValueError("Cannot locate the Ktor and AI runtime in the source checkout")
+
+
 def runtime_family(source):
+    source = source / runtime_root(source)
     dockerfile = (source / "ai-service/Dockerfile").read_text()
     kt = list((source / "cmp/server/src/main").rglob("Application.kt"))
     require(len(kt) == 1, "Cannot identify the Ktor entrypoint")
@@ -266,6 +275,9 @@ def main():
     profile = sub.add_parser("family")
     profile.add_argument("source", type=Path)
     profile.set_defaults(invoke=lambda args: print(runtime_family(args.source)))
+    layout = sub.add_parser("runtime-root")
+    layout.add_argument("source", type=Path)
+    layout.set_defaults(invoke=lambda args: print(runtime_root(args.source)))
     package = sub.add_parser("pack")
     package.add_argument("image")
     package.add_argument("directory", type=Path)

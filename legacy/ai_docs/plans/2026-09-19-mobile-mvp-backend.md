@@ -333,7 +333,7 @@ Apple private key для MVP не нужен (только JWKS identity token).
 
 ## CI: тесты авто, выкат Redeploy
 
-[`cmp.yml`](../../.github/workflows/cmp.yml) и [`ai-service.yml`](../../.github/workflows/ai-service.yml) на push/PR только package/test. Деплой: [`redeploy.yml`](../../.github/workflows/redeploy.yml) (DEV) и [`redeploy-prod.yml`](../../.github/workflows/redeploy-prod.yml) (PROD).
+[`cmp.yml`](../../../.github/workflows/cmp.yml) и [`ai-service.yml`](../../../.github/workflows/ai-service.yml) на push/PR только package/test. Деплой: [`redeploy.yml`](../../../.github/workflows/redeploy.yml) (DEV) и [`redeploy-prod.yml`](../../../.github/workflows/redeploy-prod.yml) (PROD).
 
 ```mermaid
 flowchart LR

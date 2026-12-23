@@ -38,7 +38,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: cmp
+        working-directory: legacy/cmp
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -56,7 +56,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: server-all
-          path: cmp/server/build/libs/server-all.jar
+          path: legacy/cmp/server/build/libs/server-all.jar
           if-no-files-found: error
           retention-days: 1
 
@@ -68,7 +68,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ai-service
+        working-directory: legacy/ai-service
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -143,7 +143,7 @@ jobs:
           : "${DEV_AI_SERVER_USER:?}"
           : "${DEV_AI_SERVER_SSH_KEY:?}"
           archive="$RUNNER_TEMP/speech-time-benchmark.tgz"
-          tar -czf "$archive" ai-service/app load/speech-time-dev-benchmark.py load/fixtures/librispeech-test-clean
+          tar -C legacy -czf "$archive" ai-service/app load/speech-time-dev-benchmark.py load/fixtures/librispeech-test-clean
           key="$RUNNER_TEMP/dev-ai-key"
           install -m 600 /dev/null "$key"
           printf '%s\n' "$DEV_AI_SERVER_SSH_KEY" > "$key"

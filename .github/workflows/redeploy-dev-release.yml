@@ -44,7 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 infra/release/release.py fetch "$GITHUB_REPOSITORY" "$DESTINATION" \
+          python3 legacy/infra/release/release.py fetch "$GITHUB_REPOSITORY" "$DESTINATION" \
             "$RELEASE_RUN_ID" "$COMPONENTS" "$RUNNER_TEMP/release"
       - name: Stage, activate and verify selected components
         env:
@@ -58,7 +58,7 @@ jobs:
           SPEAKY_RELEASE_AI_HOST: ${{ secrets.SPEAKY_RELEASE_AI_HOST || secrets.DEV_AI_SERVER_HOST }}
           SPEAKY_RELEASE_AI_USER: ${{ secrets.SPEAKY_RELEASE_AI_USER || secrets.DEV_AI_SERVER_USER }}
           SPEAKY_RELEASE_AI_SSH_KEY: ${{ secrets.SPEAKY_RELEASE_AI_SSH_KEY || secrets.DEV_AI_SERVER_SSH_KEY }}
-        run: python3 infra/release/rollout.py "$DESTINATION" "$COMPONENTS" "$RUNNER_TEMP/release"
+        run: python3 legacy/infra/release/rollout.py "$DESTINATION" "$COMPONENTS" "$RUNNER_TEMP/release"
       - name: Publish rollout summary
         if: always()
         run: |

@@ -10,7 +10,7 @@
         "--console=plain",
         ":app:desktopApp:hotMcpServer"
       ],
-      "cwd": "cmp",
+      "cwd": "legacy/cmp",
       "timeout": 180000
     },
     "klibs": {
