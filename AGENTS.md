@@ -1,3 +1,9 @@
+# Навигация по проекту
+
+Новый Speaky находится в `speaky/`. Для работы над ним начни с [speaky/AGENTS.md](speaky/AGENTS.md).
+
+Инструкции ниже относятся к действующему проекту в его текущих каталогах.
+
 # speaking-coach-application
 
 Git root is this directory. **Gradle root is `cmp/`**. Run `./gradlew` from `cmp/`, not from the repo root.
