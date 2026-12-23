@@ -11,7 +11,7 @@ Skip: no desktop/JVM app window; user asked for emulator/iOS/web. Do not invent 
 
 CMP 1.12 already applies Hot Reload 1.2 (`hotMcpServer`). Do not add `org.jetbrains.compose.hot-reload` to the catalog.
 
-Gradle root = directory with `settings.gradle.kts` (this repo: `cmp/`). Pick the desktop app module from `include(...)`.
+The Gradle root is `legacy/cmp/` from the repository root. Read its `settings.gradle.kts` to find the desktop app module in `include(...)`.
 
 | Module | App | MCP |
 | --- | --- | --- |
