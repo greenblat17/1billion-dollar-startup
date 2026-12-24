@@ -9,6 +9,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "editables==0.6",
     "hatchling==1.29.0",
     "import-linter==2.9",
     "pip-audit==2.9.0",

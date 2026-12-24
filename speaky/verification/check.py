@@ -24,7 +24,7 @@ GO_LINT = [
     "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0",
     "run", "--config", ".golangci.yml",
 ]
-UV = ["uv", "run", "--locked"]
+UV = ["uv", "run", "--no-sync"]
 IGNORED = {".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".import_linter_cache"}
 
 
@@ -55,7 +55,7 @@ def run(root, command, *, expected=None, capture=False, check=True):
 
 def copy_service(name, context):
     def ignore(directory, names):
-        ignored = IGNORED | ({"dist"} if Path(directory) == SPEAKY / name else set())
+        ignored = IGNORED | ({"dist"} if Path(directory) == SPEAKY / "agent" else set())
         for entry in set(names) - ignored:
             path = Path(directory) / entry
             if path.is_symlink():
@@ -101,9 +101,13 @@ def core_checks(root):
     run(root, ["go", "test", "-mod=readonly", "-json", "./..."])
 
 
-def agent_checks(root):
+def prepare_agent(root):
     agent_dependencies(root)
-    run(root, ["uv", "sync", "--locked"])
+    run(root, ["uv", "sync", "--locked", "--no-install-project"])
+    run(root, ["uv", "sync", "--locked", "--no-build-isolation-package", "speaky-agent"])
+
+
+def agent_checks(root):
     run(root, ["uv", "build", "--no-build-isolation", "--wheel"])
     run(root, UV + ["ruff", "format", "--check", "."])
     run(root, UV + ["ruff", "check", "."])
@@ -159,6 +163,7 @@ def audit(core, agent):
     go_result = run(core, ["go", "run", "golang.org/x/vuln/cmd/govulncheck@v1.11.0", "-test", "./..."], check=False)
     run(agent, ["uv", "export", "--locked", "--format", "requirements-txt",
                 "--no-emit-project", "--output-file", "audit-requirements.txt"])
+    run(agent, ["uv", "sync", "--locked", "--no-install-project"])
     python_result = run(
         agent, UV + ["pip-audit", "--disable-pip", "--require-hashes", "-r", "audit-requirements.txt"],
         check=False,
@@ -179,6 +184,7 @@ def main():
             core_checks(copy_service("core", context))
         if target in {"verify", "verify-agent", "verify-fixtures"}:
             agent = copy_service("agent", context)
+            prepare_agent(agent)
             if target != "verify-fixtures":
                 agent_checks(agent)
             if target != "verify-agent":
