@@ -1,0 +1,11 @@
+# The repository owner reviews changes to the Speaky engineering checks.
+/.github/CODEOWNERS @greenblat17
+/.github/workflows/speaky-verify.yml @greenblat17
+/speaky/Makefile @greenblat17
+/speaky/verification/ @greenblat17
+/speaky/core/.golangci.yml @greenblat17
+/speaky/core/go.mod @greenblat17
+/speaky/core/go.sum @greenblat17
+/speaky/agent/.python-version @greenblat17
+/speaky/agent/pyproject.toml @greenblat17
+/speaky/agent/uv.lock @greenblat17

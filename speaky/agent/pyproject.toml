@@ -1,0 +1,52 @@
+[project]
+name = "speaky-agent"
+version = "0.0.0"
+requires-python = ">=3.12,<3.13"
+
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "editables==0.6",
+    "hatchling==1.29.0",
+    "import-linter==2.9",
+    "pip-audit==2.9.0",
+    "pyright[nodejs]==1.1.407",
+    "pytest==9.0.3",
+    "ruff==0.14.14",
+    "vulture==2.14",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/speaky_agent"]
+
+[tool.ruff]
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+legacy.msg = "Agent cannot depend on Legacy. Implement the capability in Speaky."
+app.msg = "Agent cannot import the legacy app package."
+ai_service.msg = "Agent cannot depend on Legacy. Implement the capability in Speaky."
+core.msg = "Use the public Core service contract."
+speaky_core.msg = "Use the public Core service contract."
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+
+[tool.importlinter]
+root_package = "speaky_agent"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Agent uses public service contracts and no Legacy code"
+type = "forbidden"
+source_modules = ["speaky_agent"]
+forbidden_modules = ["legacy", "app", "ai_service", "core", "speaky_core"]

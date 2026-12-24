@@ -1,0 +1,200 @@
+"""Run native checks against independent service build contexts."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import tempfile
+import tomllib
+
+SPEAKY = Path(__file__).resolve().parents[1]
+GO_VERSION = next(
+    line.split()[1] for line in (SPEAKY / "core/go.mod").read_text().splitlines()
+    if line.startswith("go ")
+)
+REPOSITORIES = (
+    "github.com/greenblat17/1billion-dollar-startup",
+    "github.com/greenblat17/sber500xdisrupt-speaking-coach-application",
+)
+GO_LINT = [
+    "go", "run",
+    "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0",
+    "run", "--config", ".golangci.yml",
+]
+UV = ["uv", "run", "--no-sync"]
+IGNORED = {".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".import_linter_cache"}
+
+
+def run(root, command, *, expected=None, capture=False, check=True):
+    print(f"[{root.name}] $ {shlex.join(command)}", flush=True)
+    env = os.environ.copy()
+    for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT",
+                 "UV_WORKING_DIR", "UV_PROJECT", "GOFLAGS"):
+        env.pop(name, None)
+    env.update(GOWORK="off", GOENV="off", GOTOOLCHAIN=f"go{GO_VERSION}")
+    collect = capture or expected is not None
+    result = subprocess.run(
+        command, cwd=root, env=env, text=True,
+        stdout=subprocess.PIPE if collect else None,
+        stderr=subprocess.STDOUT if collect else None,
+    )
+    if expected is not None:
+        print(result.stdout, end="")
+        if result.returncode == 0 or expected not in result.stdout:
+            raise SystemExit(f"Expected nonzero exit with diagnostic {expected!r}, got {result.returncode}")
+        print(f"PASS fixture: exit {result.returncode} with {expected!r}", flush=True)
+    elif check and result.returncode:
+        if collect:
+            print(result.stdout, end="")
+        raise SystemExit(result.returncode)
+    return result
+
+
+def copy_service(name, context):
+    def ignore(directory, names):
+        ignored = IGNORED | ({"dist"} if Path(directory) == SPEAKY / "agent" else set())
+        for entry in set(names) - ignored:
+            path = Path(directory) / entry
+            if path.is_symlink():
+                raise SystemExit(f"Use a self-contained build context. Replace symlink: {path}")
+        return ignored & set(names)
+
+    root = context / name
+    shutil.copytree(SPEAKY / name, root, ignore=ignore)
+    return root
+
+
+def core_dependencies(root):
+    module = json.loads(run(root, ["go", "mod", "edit", "-json"], capture=True).stdout)
+    replacements = [item["New"] for item in module.get("Replace") or []]
+    if any(not item.get("Version") for item in replacements):
+        raise SystemExit("Core local Go replacement is forbidden. Use a versioned dependency within the Core boundary.")
+    forbidden = tuple(
+        f"{repo}/{component}" for repo in REPOSITORIES for component in ("legacy", "speaky/agent")
+    )
+    for dependency in (module.get("Require") or []) + replacements:
+        path = dependency["Path"]
+        if any(path == prefix or path.startswith(prefix + "/") for prefix in forbidden):
+            raise SystemExit(f"Core dependency {path} violates the service boundary. Use the public service contract.")
+
+
+def agent_dependencies(root):
+    lock = tomllib.loads((root / "uv.lock").read_text())
+    for package in lock["package"]:
+        source = package["source"]
+        if "registry" in source or source == {"editable": "."}:
+            continue
+        raise SystemExit(f"Agent dependency {package['name']} must use the package registry. Remove the external source.")
+
+
+def core_checks(root):
+    core_dependencies(root)
+    go_root = run(root, ["go", "env", "GOROOT"], capture=True).stdout.strip()
+    unformatted = run(root, [f"{go_root}/bin/gofmt", "-l", "."], capture=True).stdout
+    if unformatted:
+        raise SystemExit(f"Run gofmt -w on these files in speaky/core:\n{unformatted}")
+    run(root, ["go", "build", "-mod=readonly", "./..."])
+    run(root, GO_LINT)
+    run(root, ["go", "test", "-mod=readonly", "-json", "./..."])
+
+
+def prepare_agent(root):
+    agent_dependencies(root)
+    run(root, ["uv", "sync", "--locked", "--no-install-project"])
+    run(root, ["uv", "sync", "--locked", "--no-build-isolation-package", "speaky-agent"])
+
+
+def agent_checks(root):
+    run(root, ["uv", "build", "--no-build-isolation", "--wheel"])
+    run(root, UV + ["ruff", "format", "--check", "."])
+    run(root, UV + ["ruff", "check", "."])
+    run(root, UV + ["pyright"])
+    run(root, UV + ["lint-imports", "--no-cache"])
+    run(root, UV + ["pytest", "-q"])
+
+
+def fixtures(context, agent):
+    # A synthetic module makes these imports resolvable so depguard must reject them.
+    core = context / "go-fixtures"
+    core.mkdir()
+    shutil.copyfile(SPEAKY / "core/.golangci.yml", core / ".golangci.yml")
+    (core / "go.mod").write_text(f"module {REPOSITORIES[0]}\n\ngo {GO_VERSION}\n")
+    for package in ("legacy", "speaky/agent"):
+        directory = core / package
+        directory.mkdir(parents=True)
+        (directory / "fixture.go").write_text("package fixture\n")
+
+    go_fixture = core / "guardrail_fixture_test.go"
+    go_fixture.write_text('package foundation\n\nimport "fmt"\n\nvar _ = fmt.Sprint\n')
+    run(core, ["go", "build", "-mod=readonly", "./..."])
+    run(core, GO_LINT)
+    for package, diagnostic in (
+        ("legacy", "Core cannot depend on Legacy"),
+        ("speaky/agent", "Use the public Agent service contract"),
+    ):
+        go_fixture.write_text(
+            'package foundation\n\n'
+            f'import _ "{REPOSITORIES[0]}/{package}"\n'
+        )
+        run(core, GO_LINT, expected=diagnostic)
+    go_fixture.write_text(
+        'package foundation\n\nimport "regexp"\n\nvar _ = regexp.MustCompile("[")\n'
+    )
+    run(core, GO_LINT, expected="SA1000")
+
+    py_fixture = agent / "src/speaky_agent/guardrail_fixture.py"
+    py_fixture.write_text("value: int = 1\n")
+    run(agent, UV + ["pyright"])
+    run(agent, UV + ["lint-imports", "--no-cache"])
+    for package in ("legacy", "speaky_core"):
+        py_fixture.write_text(f"import {package} as {package}\n")
+        run(agent, UV + ["lint-imports", "--no-cache"], expected=f"not allowed to import {package}")
+        run(agent, UV + ["ruff", "check", "src"], expected="TID251")
+    py_fixture.write_text('value: int = "wrong"\n')
+    run(agent, UV + ["pyright"], expected="reportAssignmentType")
+
+
+def audit(core, agent):
+    core_dependencies(core)
+    agent_dependencies(agent)
+    go_result = run(core, ["go", "run", "golang.org/x/vuln/cmd/govulncheck@v1.11.0", "-test", "./..."], check=False)
+    run(agent, ["uv", "export", "--locked", "--format", "requirements-txt",
+                "--no-emit-project", "--output-file", "audit-requirements.txt"])
+    run(agent, ["uv", "sync", "--locked", "--no-install-project"])
+    python_result = run(
+        agent, UV + ["pip-audit", "--disable-pip", "--require-hashes", "-r", "audit-requirements.txt"],
+        check=False,
+    )
+    if go_result.returncode or python_result.returncode:
+        raise SystemExit("Security audit reported findings or could not complete. Review both scanner results.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=("verify", "verify-core", "verify-agent", "verify-fixtures", "audit"))
+    target = parser.parse_args().target
+    with tempfile.TemporaryDirectory(prefix="speaky-check-") as directory:
+        context = Path(directory)
+        if target == "audit":
+            audit(copy_service("core", context), copy_service("agent", context))
+        if target in {"verify", "verify-core"}:
+            core_checks(copy_service("core", context))
+        if target in {"verify", "verify-agent", "verify-fixtures"}:
+            agent = copy_service("agent", context)
+            prepare_agent(agent)
+            if target != "verify-fixtures":
+                agent_checks(agent)
+            if target != "verify-agent":
+                fixtures(context, agent)
+        if target == "verify":
+            if any(path.name != ".gitkeep" for path in (SPEAKY / "mini-app").iterdir()):
+                raise SystemExit("Mini App changed. Connect its build, lint, type and test checks before merging.")
+            print("NOT APPLICABLE: Mini App/TypeScript (first Mini App change); runtime/PostgreSQL (TG-02); OpenAPI (TG-06).")
+        print(f"PASS {target}")
+
+
+if __name__ == "__main__":
+    main()
