@@ -65,7 +65,7 @@ GUARD_CONFIG = re.compile(
     r"|(?:compose|docker-compose)(?:\..+)?\.ya?ml"
     r"|requirements(?:[-_.].+)?\.txt"
     r"|tsconfig(?:\..+)?\.json"
-    r"|\.?(?:babel|eslint|prettier|stylelint|golangci|ruff|mypy|pyright|"
+    r"|\.?(?:babel|eslint|prettier|stylelint|golangci|detekt|ruff|mypy|pyright|"
     r"pytest|jest|vitest|playwright|cypress|knip)(?:rc)?(?:\..+)?"
     r"|\.?(?:.+\.)?(?:lint|test)[-_.]config\..+"
     r")",
