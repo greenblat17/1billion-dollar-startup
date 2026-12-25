@@ -1,0 +1,59 @@
+name: speaky-local
+
+x-core: &core
+  build: ./core
+  environment:
+    DATABASE_URL: postgresql://core:${CORE_PASSWORD:?run make env}@postgres:5432/speaky?sslmode=disable
+  networks: [backend]
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_DB: speaky
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make env}
+      CORE_PASSWORD: ${CORE_PASSWORD:?run make env}
+      AGENT_PASSWORD: ${AGENT_PASSWORD:?run make env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "speaky"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  migrate:
+    <<: *core
+    command: ["migrate"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  core:
+    <<: *core
+    networks: [backend, default]
+    ports: ["127.0.0.1:${CORE_PORT:-18080}:8080"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  agent:
+    build: ./agent
+    environment:
+      DATABASE_URL: postgresql://agent:${AGENT_PASSWORD:?run make env}@postgres:5432/speaky?sslmode=disable
+    networks: [backend, default]
+    ports: ["127.0.0.1:${AGENT_PORT:-18000}:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  livekit:
+    image: livekit/livekit-server:v1.9.9
+    environment:
+      LIVEKIT_KEYS: "local: ${LIVEKIT_SECRET:?run make env}"
+    ports: ["127.0.0.1:${LIVEKIT_PORT:-17880}:7880"]
+
+networks:
+  backend:
+    internal: true
+volumes:
+  pgdata:
