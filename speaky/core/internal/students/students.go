@@ -22,6 +22,8 @@ type TelegramUpdate struct {
 	IsStart        bool
 }
 
+var ErrNotFound = errors.New("student not found")
+
 var ErrUntrustedIdentity = errors.New("unverified or mismatched Telegram identity")
 
 func (s Store) ResolveStudent(ctx context.Context, update TelegramUpdate) (StudentID, error) {
@@ -30,7 +32,7 @@ func (s Store) ResolveStudent(ctx context.Context, update TelegramUpdate) (Stude
 		return "", ErrUntrustedIdentity
 	}
 	if !update.IsStart {
-		id, err := studentdb.New(s.DB).FindStudent(ctx, userID)
+		id, err := findStudent(ctx, studentdb.New(s.DB), userID)
 		return StudentID(id), err
 	}
 
@@ -45,7 +47,7 @@ func (s Store) ResolveStudent(ctx context.Context, update TelegramUpdate) (Stude
 		return "", fmt.Errorf("register student: %w", err)
 	}
 	// A separate statement sees the winner of a concurrent insert under READ COMMITTED.
-	id, err := q.FindStudent(ctx, userID)
+	id, err := findStudent(ctx, q, userID)
 	if err != nil {
 		return "", fmt.Errorf("find registered student: %w", err)
 	}
@@ -53,6 +55,14 @@ func (s Store) ResolveStudent(ctx context.Context, update TelegramUpdate) (Stude
 		return "", fmt.Errorf("commit registration: %w", err)
 	}
 	return StudentID(id), nil
+}
+
+func findStudent(ctx context.Context, q *studentdb.Queries, userID int64) (string, error) {
+	id, err := q.FindStudent(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return id, err
 }
 
 type Context struct {
@@ -69,6 +79,9 @@ type Goal struct {
 
 func (s Store) Context(ctx context.Context, id StudentID) (Context, error) {
 	row, err := studentdb.New(s.DB).ReadContext(ctx, string(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Context{}, ErrNotFound
+	}
 	if err != nil {
 		return Context{}, fmt.Errorf("read student context: %w", err)
 	}

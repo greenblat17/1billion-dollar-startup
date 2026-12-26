@@ -138,7 +138,7 @@ func TestResolveRejectsUntrustedOrUnregisteredMessages(t *testing.T) {
 		update students.TelegramUpdate
 		want   error
 	}{
-		{"ordinary message", students.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: unknown.SenderID}, sql.ErrNoRows},
+		{"ordinary message", students.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: unknown.SenderID}, students.ErrNotFound},
 		{"unverified start", students.TelegramUpdate{SenderID: unknown.SenderID, IsStart: true}, students.ErrUntrustedIdentity},
 		{"spoofed start", students.TelegramUpdate{VerifiedUserID: known.SenderID, SenderID: unknown.SenderID, IsStart: true}, students.ErrUntrustedIdentity},
 		{"spoofed lookup", students.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: known.SenderID}, students.ErrUntrustedIdentity},
@@ -264,12 +264,12 @@ func TestPendingDeletionCannotBeReopened(t *testing.T) {
 	}
 	for _, isStart := range []bool{true, false} {
 		update.IsStart = isStart
-		if got, err := store.ResolveStudent(ctx, update); got != "" || !errors.Is(err, sql.ErrNoRows) {
+		if got, err := store.ResolveStudent(ctx, update); got != "" || !errors.Is(err, students.ErrNotFound) {
 			t.Fatalf("pending deletion resolved to %q, err=%v", got, err)
 		}
 	}
 	checkRegistration(t, db, update.SenderID, id)
-	if profile, err := store.Context(ctx, id); profile != (students.Context{}) || !errors.Is(err, sql.ErrNoRows) {
+	if profile, err := store.Context(ctx, id); profile != (students.Context{}) || !errors.Is(err, students.ErrNotFound) {
 		t.Fatalf("pending deletion returned %+v, err=%v", profile, err)
 	}
 }

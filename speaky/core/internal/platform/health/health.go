@@ -1,4 +1,4 @@
-package main
+package health
 
 import (
 	"context"
@@ -17,7 +17,7 @@ type healthResponse struct {
 	Status string `json:"status"`
 }
 
-func healthRouter(check readinessCheck) http.Handler {
+func Router(check readinessCheck) http.Handler {
 	router := chi.NewRouter()
 	router.Get("/health/live", func(w http.ResponseWriter, _ *http.Request) {
 		writeHealth(w, http.StatusOK, "ok")

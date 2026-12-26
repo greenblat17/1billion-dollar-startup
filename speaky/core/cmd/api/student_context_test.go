@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/health"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/httpserver"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/studentapi"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students"
 )
 
@@ -19,15 +22,15 @@ const contextPath = "/internal/core/v1/students/"
 func TestPrivateContextConfiguration(t *testing.T) {
 	config := map[string]string{}
 	env := func(name string) string { return config[name] }
-	if server, err := newContextServer(nil, env); err != nil || server != nil {
+	if server, err := httpserver.NewPrivate(env, nil); err != nil || server != nil {
 		t.Fatal("unexpected context listener")
 	}
 	config["AGENT_TO_CORE_TOKEN"] = rand.Text()
-	if server, err := newContextServer(nil, env); err == nil || server != nil {
+	if server, err := httpserver.NewPrivate(env, nil); err == nil || server != nil {
 		t.Fatal("accepted incomplete TLS configuration")
 	}
 	w := httptest.NewRecorder()
-	healthRouter(nil).ServeHTTP(w, httptest.NewRequest("GET", contextPath+"s1/context", nil))
+	health.Router(nil).ServeHTTP(w, httptest.NewRequest("GET", contextPath+"s1/context", nil))
 	if w.Code != 404 {
 		t.Fatalf("health port returned %d", w.Code)
 	}
@@ -60,7 +63,7 @@ func TestStudentContextHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = reader.Close() }()
-	server := httptest.NewTLSServer(contextHandler(students.Store{DB: reader}, secret, 5*time.Second))
+	server := httptest.NewTLSServer(agentRoutes(students.Store{DB: reader}, secret, 5*time.Second))
 	defer server.Close()
 	get := func(path, owner, auth string, status int, want map[string]any) {
 		t.Helper()
@@ -138,4 +141,38 @@ func TestStudentContextHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	get(a, a, token, 503, failure("SERVICE_UNAVAILABLE", "service unavailable", true))
+}
+
+func TestAgentRoutesRejectDuplicateHeaders(t *testing.T) {
+	token := rand.Text()
+	router := agentRoutes(students.Store{}, token, time.Second)
+	for _, tc := range []struct {
+		header string
+		status int
+		code   string
+	}{
+		{"Authorization", http.StatusUnauthorized, "UNAUTHENTICATED"},
+		{"X-Student-ID", http.StatusBadRequest, "INVALID_REQUEST"},
+		{"X-Correlation-ID", http.StatusBadRequest, "INVALID_REQUEST"},
+	} {
+		t.Run(tc.header, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, contextPath+"s1/context", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-Student-ID", "s1")
+			req.Header.Set("X-Correlation-ID", "trace-1")
+			req.Header.Add(tc.header, req.Header.Get(tc.header))
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			var body studentapi.Error
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != tc.status || body.Error.Code != tc.code || body.Error.Retryable || body.RequestId == "" || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("HTTP %d: %+v", w.Code, body)
+			}
+			if body.CorrelationId == "" || (body.CorrelationId == "trace-1") != (tc.header != "X-Correlation-ID") {
+				t.Fatalf("unexpected correlation ID %q", body.CorrelationId)
+			}
+		})
+	}
 }

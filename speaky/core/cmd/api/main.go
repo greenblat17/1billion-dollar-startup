@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -15,6 +14,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/health"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/httpserver"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/migrations"
 )
 
@@ -47,35 +49,12 @@ func run(ctx context.Context, args []string, databaseURL string) error {
 		return migrations.Up(ctx, db)
 	}
 
-	contextServer, err := newContextServer(db, os.Getenv)
+	private, err := httpserver.NewPrivate(os.Getenv, func(token string, timeout time.Duration) http.Handler {
+		return agentRoutes(students.Store{DB: db}, token, timeout)
+	})
 	if err != nil {
 		return err
 	}
-	server := &http.Server{
-		Addr: ":8080",
-		Handler: healthRouter(func(ctx context.Context) error {
-			return migrations.CheckReady(ctx, db)
-		}),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-	serverResult := make(chan error, 2)
-	go func() {
-		serverResult <- server.ListenAndServe()
-	}()
-
-	if contextServer != nil {
-		go func() { serverResult <- contextServer.ListenAndServeTLS("", "") }()
-	}
-	var serveErr error
-	select {
-	case err := <-serverResult:
-		serveErr = fmt.Errorf("serve Core API: %w", err)
-	case <-ctx.Done():
-	}
-	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if contextServer != nil {
-		serveErr = errors.Join(serveErr, contextServer.Shutdown(shutdown))
-	}
-	return errors.Join(serveErr, server.Shutdown(shutdown))
+	ready := health.Router(func(ctx context.Context) error { return migrations.CheckReady(ctx, db) })
+	return httpserver.Serve(ctx, ready, private)
 }
