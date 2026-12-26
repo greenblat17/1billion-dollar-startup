@@ -1384,7 +1384,7 @@ sequenceDiagram
 
 ### 11.3. Generated response не равен доставленному сообщению
 
-Python сохраняет ответ и возвращает Go message IDs и содержимое. Go отправляет сообщения в Telegram и сохраняет per-message delivery outcome; Python получает acknowledgement. При retry отправляется сохранённый результат, а не заново генерируемая реплика. Accepted Telegram не означает read. Timeout после send может оставить неопределённый исход; exactly-once Telegram delivery не обещаем без гарантии внешнего API. Durable Go delivery/outbox и политика retry unknown — открытые контракты O-07/O-12/O-13.
+Python сохраняет ответ и возвращает Go message IDs и содержимое. Go отправляет сообщения в Telegram и сохраняет per-message delivery outcome; Python получает acknowledgement. В текстовом MVP (TG-06) Core делает одну попытку отправки сообщения. При неопределённом исходе сохраняет unknown и продолжает без автоматического повтора и новой генерации. Повтор receipt не запускает отправку. Accepted Telegram не означает read. Timeout после send может оставить неопределённый исход; exactly-once Telegram delivery не обещаем без гарантии внешнего API. Физическая модель хранения остаётся в O-07/O-12/O-13.
 
 **Transactional outbox** — способ сохранить намерение отправить сообщение в той же локальной транзакции, что и изменение данных. Здесь это возможный механизм надёжной доставки, а не дополнительный обязательный брокер или уже выбранная реализация Core.
 
@@ -1658,7 +1658,7 @@ Coding-агент должен самостоятельно запустить �
 | O-04 | Реальное Mem0 storage/schema/version, extraction/update/delete/dedup, embeddings, multilingual quality | Memory production, S04/M01/M02 |
 | O-05 | Queue library, physical migrations, retry/lease/backoff, atomic enqueue | Job production, S05/Q01 |
 | O-06 | Git OpenAPI/DTO, точные wire enums/status/error mapping и s2s auth для согласованных операций §12.2; Observations принадлежат Core, этот ownership закрыт | Integration, C01/C02/G04 |
-| O-07 | Физические Text Turn/delivery модели, bounded unknown-delivery retry; frozen batch, порядок и final-message guard уже определены | Text reliability, D03/G01 |
+| O-07 | Физические Text Turn/delivery модели, вне текстового MVP bounded unknown-delivery retry; frozen batch, порядок и final-message guard уже определены | Text reliability, D03/G01 |
 | O-08 | Реализация атомарного Agent admission и фактического voice handover; semantic Core fence §11.1 сохраняется | Cross-channel, D05 |
 | O-09 | SQL migrations, indexes/checks, retention/deletion across sources/jobs/summaries/traces | Durable data, D01/D02/M01/M03/E03 |
 | O-10 | LLM/STT/TTS/voice, embedding/extraction models, budget, token/latency limits | Model rollout, E01; budget before live experiments |

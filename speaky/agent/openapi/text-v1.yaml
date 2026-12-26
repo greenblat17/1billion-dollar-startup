@@ -1,0 +1,394 @@
+openapi: 3.0.3
+info:
+  title: Speaky Agent text API
+  version: 1.0.0
+  description: Private Core calls over TLS. Agent owns the conversation and saved turn.
+servers:
+  - url: https://agent
+security:
+  - CoreToken: []
+paths:
+  /internal/agent/v1/text-turns:
+    post:
+      operationId: textTurn
+      summary: Start or recover one text turn
+      description: >
+        Core binds the internal Student ID to the verified Telegram identity.
+        It freezes the input before sending and queues later messages separately.
+        Agent compares the student and exact input, including order and text.
+        Only one turn can run per student. Replaying a running request starts
+        no new execution. Only the current owner can commit the response.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TextTurn' }
+      responses:
+        '200': { $ref: '#/components/responses/TurnCompleted' }
+        '202': { $ref: '#/components/responses/TurnRunning' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: The payload changed or another turn is active for this student.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - oneOf:
+                      - properties: { error: { properties: { code: { enum: [IDEMPOTENCY_CONFLICT] } } } }
+                      - properties:
+                          error:
+                            properties:
+                              code: { enum: [TURN_IN_PROGRESS] }
+                              retryable: { enum: [true] }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/agent/v1/text-turns/{request_id}:
+    get:
+      operationId: getTextTurn
+      summary: Read the original turn without starting another execution
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - in: path
+          name: request_id
+          required: true
+          schema: { $ref: '#/components/schemas/ID' }
+      responses:
+        '200': { $ref: '#/components/responses/TurnCompleted' }
+        '202': { $ref: '#/components/responses/TurnRunning' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/agent/v1/delivery-acks:
+    post:
+      operationId: deliveryAck
+      summary: Record the outcome of one Telegram delivery
+      description: >
+        Core persists one delivery ID per output message and attempts the send once.
+        Persist unknown across restarts without resending. Key receipts by delivery_id
+        and outcome. A repeat with a changed payload conflicts. A late confirmation
+        can advance unknown to accepted for the same binding, never the reverse.
+        Agent verifies the original student, request, turn and message.
+        Only accepted on the saved final message can complete its bound workflow once.
+        A late receipt cannot complete a different workflow.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryAck' }
+      responses:
+        '200':
+          description: Agent recorded this receipt. The outcome can still be failed or unknown.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [delivery_id, message_id, status]
+                properties:
+                  delivery_id: { $ref: '#/components/schemas/ID' }
+                  message_id: { $ref: '#/components/schemas/ID' }
+                  status: { type: string, enum: [completed] }
+        '202':
+          description: Agent is processing this receipt.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [delivery_id, message_id, status]
+                properties:
+                  delivery_id: { $ref: '#/components/schemas/ID' }
+                  message_id: { $ref: '#/components/schemas/ID' }
+                  status: { type: string, enum: [running] }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+components:
+  securitySchemes:
+    CoreToken:
+      type: http
+      scheme: bearer
+      description: Use CORE_TO_AGENT_TOKEN from secret storage. Never log the token.
+  parameters:
+    CorrelationID:
+      in: header
+      name: X-Correlation-ID
+      description: Trace reference for this call. Excluded from business payload comparison.
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+    StudentID:
+      in: header
+      name: X-Student-ID
+      description: >
+        The authenticated caller supplies the internal Student ID from trusted state.
+        Check it against the request and persisted ownership before returning any result.
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+  responses:
+    TurnCompleted:
+      description: Agent committed this turn and its ordered messages before returning.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CompletedTurn' }
+    TurnRunning:
+      description: This request is in progress. Read again using request_id.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [request_id, student_id, status]
+            properties:
+              request_id: { $ref: '#/components/schemas/ID' }
+              student_id: { $ref: '#/components/schemas/ID' }
+              status: { type: string, enum: [running] }
+    InvalidRequest:
+      description: Missing required field or malformed request.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [INVALID_REQUEST] } } } }
+    Unauthenticated:
+      description: Missing or invalid service token.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [UNAUTHENTICATED] } } } }
+    Forbidden:
+      description: Caller lacks permission or the resource belongs to another student.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [FORBIDDEN] } } } }
+    NotFound:
+      description: No record exists for the requested ID.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [NOT_FOUND] } } } }
+    IdempotencyConflict:
+      description: This ID already identifies a different business payload.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [IDEMPOTENCY_CONFLICT] } } } }
+    ValidationError:
+      description: Invalid business data.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [VALIDATION_ERROR] } } } }
+    RateLimited:
+      description: Too many requests.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [RATE_LIMITED] } } } }
+    InternalError:
+      description: Internal service failure.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [INTERNAL_ERROR] } } } }
+    ServiceUnavailable:
+      description: Required service unavailable.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [SERVICE_UNAVAILABLE] } } } }
+    UpstreamTimeout:
+      description: Unknown upstream outcome. Reconcile with the original ID.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [UPSTREAM_TIMEOUT] } } } }
+  schemas:
+    ID:
+      type: string
+      minLength: 1
+    Error:
+      type: object
+      additionalProperties: false
+      required: [request_id, correlation_id, error]
+      properties:
+        request_id: { $ref: '#/components/schemas/ID' }
+        correlation_id: { $ref: '#/components/schemas/ID' }
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, retryable]
+          properties:
+            code: { type: string }
+            message: { type: string, minLength: 1 }
+            retryable: { type: boolean }
+    NullableID:
+      type: string
+      nullable: true
+      minLength: 1
+    FinalMessageBinding:
+      oneOf:
+        - properties:
+            workflow_instance_id: { $ref: '#/components/schemas/ID' }
+            final_message_id: { $ref: '#/components/schemas/ID' }
+        - properties:
+            workflow_instance_id: { type: string, nullable: true, enum: [null] }
+            final_message_id: { type: string, nullable: true, enum: [null] }
+    TextTurn:
+      type: object
+      additionalProperties: false
+      required: [request_id, student_id, input]
+      properties:
+        request_id:
+          description: Stable ID unique per frozen input within the trusted Core.
+          type: string
+          minLength: 1
+        student_id: { $ref: '#/components/schemas/ID' }
+        input:
+          oneOf:
+            - $ref: '#/components/schemas/Start'
+            - $ref: '#/components/schemas/Batch'
+    Start:
+      description: A separate Telegram /start event. A repeat does not reset the workflow.
+      type: object
+      additionalProperties: false
+      required: [type, update_id, message_id]
+      properties:
+        type: { type: string, enum: [start] }
+        update_id: { $ref: '#/components/schemas/ID' }
+        message_id: { $ref: '#/components/schemas/ID' }
+    Batch:
+      description: Original Telegram updates in the order frozen by Core.
+      type: object
+      additionalProperties: false
+      required: [type, messages]
+      properties:
+        type: { type: string, enum: [batch] }
+        messages:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [update_id, message_id, text]
+            properties:
+              update_id: { $ref: '#/components/schemas/ID' }
+              message_id: { $ref: '#/components/schemas/ID' }
+              text: { type: string, minLength: 1 }
+    CompletedTurn:
+      description: >
+        Core sends messages in array order. If a final onboarding message exists,
+        both linkage IDs identify that workflow and its saved output message.
+        Otherwise both are null.
+      type: object
+      additionalProperties: false
+      required: [request_id, student_id, turn_id, status, messages, workflow_instance_id, final_message_id]
+      allOf:
+        - $ref: '#/components/schemas/FinalMessageBinding'
+      properties:
+        request_id: { $ref: '#/components/schemas/ID' }
+        student_id: { $ref: '#/components/schemas/ID' }
+        turn_id: { $ref: '#/components/schemas/ID' }
+        status: { type: string, enum: [completed] }
+        messages:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [message_id, text]
+            properties:
+              message_id: { $ref: '#/components/schemas/ID' }
+              text: { type: string, minLength: 1 }
+        workflow_instance_id: { $ref: '#/components/schemas/NullableID' }
+        final_message_id: { $ref: '#/components/schemas/NullableID' }
+    DeliveryAck:
+      description: >
+        Use the original turn request_id and Agent message_id. Include the saved
+        workflow and final message IDs for its final receipt, otherwise use null.
+        Telegram acceptance means the provider accepted the message. Read status is unknown.
+      type: object
+      additionalProperties: false
+      required:
+        - request_id
+        - student_id
+        - turn_id
+        - message_id
+        - delivery_id
+        - outcome
+        - external_message_id
+        - workflow_instance_id
+        - final_message_id
+      allOf:
+        - $ref: '#/components/schemas/FinalMessageBinding'
+      oneOf:
+        - properties:
+            outcome: { enum: [accepted] }
+            external_message_id: { $ref: '#/components/schemas/ID' }
+        - properties:
+            outcome: { enum: [failed, unknown] }
+            external_message_id: { type: string, nullable: true, enum: [null] }
+      properties:
+        request_id: { $ref: '#/components/schemas/ID' }
+        student_id: { $ref: '#/components/schemas/ID' }
+        turn_id: { $ref: '#/components/schemas/ID' }
+        message_id: { $ref: '#/components/schemas/ID' }
+        delivery_id: { $ref: '#/components/schemas/ID' }
+        outcome: { type: string, enum: [accepted, failed, unknown] }
+        external_message_id:
+          description: Telegram message ID for accepted, null for failed or unknown.
+          type: string
+          nullable: true
+          minLength: 1
+        workflow_instance_id: { $ref: '#/components/schemas/NullableID' }
+        final_message_id: { $ref: '#/components/schemas/NullableID' }
