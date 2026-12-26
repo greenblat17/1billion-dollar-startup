@@ -92,6 +92,10 @@ def check_goals(cases):
     assert cases["goal-running"]["status"] == 202
     assert cases["timeout-after-commit"]["response"] == cases["write"]["response"]
 
+    replay = cases["foreign-replay"]
+    assert replay["body"] == cases["repeat-first"]["body"]
+    assert replay["headers"] == cases["repeat-first"]["headers"]
+    assert replay["status"] == 403
     committed = {}
     current = None
     for name in ("write", "refine", "repeat-first", "goal-conflict"):
@@ -99,9 +103,12 @@ def check_goals(cases):
         payload = item["body"].copy()
         payload.pop("execution")
         key = payload.pop("operation_id")
+        student = item["path"].split("/")[-2]
+        assert student == empty["student_id"]
+        business = (student, payload)
         if key in committed:
             original, result = committed[key]
-            if original == payload:
+            if original == business:
                 assert item["response"] == result
             else:
                 assert item["response"]["error"]["code"] == "IDEMPOTENCY_CONFLICT"
@@ -110,7 +117,7 @@ def check_goals(cases):
         assert result["operation_id"] == key
         current = result["goal"]
         assert current == {"goal_id": "g1", **payload}
-        committed[key] = (payload, result)
+        committed[key] = (business, result)
     assert len(committed) == 2
     assert cases["with-goal"]["response"]["goal"] != current
     assert cases["latest"]["response"]["goal"] == current
@@ -135,72 +142,105 @@ def check_receipts(cases):
     conflict = cases["receipt-conflict"]
     assert conflict["status"] == 409
     assert conflict["body"] == dict(accepted, external_message_id="different")
-    other = cases["unknown-after"]["body"]
-    for field in (
-        "delivery_id",
-        "message_id",
-        "workflow_instance_id",
-        "final_message_id",
-    ):
-        assert late[field] == other[field]
-    assert late["workflow_instance_id"] == turn["workflow_instance_id"] != "w2"
-    assert late["message_id"] == turn["final_message_id"]
-    for name in ("wrong-workflow", "wrong-message"):
-        assert cases[name]["status"] == 403
-        assert cases[name]["body"]["delivery_id"] == late["delivery_id"]
-
-
-def check_delivery_traces(cases):
-    turn = cases["batch"]["response"]
-    traces = json.loads((HERE / "delivery.json").read_text())
-    assert {t["receipt"] for t in traces} == {
+    assert turn["final_message_id"] == messages[1]
+    assert turn["workflow_instance_id"] and turn["workflow_instance_id"] != "w2"
+    for name in (
+        "accepted",
+        "repeat-ack",
         "failed",
         "unknown-before",
         "unknown-after",
         "late-ack",
-    }
+    ):
+        receipt = cases[name]["body"]
+        assert cases[name]["status"] == 200
+        final = name not in ("accepted", "repeat-ack")
+        assert receipt["message_id"] == messages[1 if final else 0]
+        assert receipt["delivery_id"] == (late if final else accepted)["delivery_id"]
+        for field in ("workflow_instance_id", "final_message_id"):
+            assert receipt[field] == (turn[field] if final else None)
+    for name, field, value in (
+        ("wrong-workflow", "workflow_instance_id", "w2"),
+        ("wrong-message", "message_id", messages[0]),
+        ("wrong-final", "final_message_id", messages[0]),
+    ):
+        rejected = cases[name]
+        assert rejected["status"] == 403
+        assert value != late[field]
+        assert rejected["body"] == {**late, field: value}
+
+
+def check_delivery_traces(cases):
+    turn = cases["batch"]["response"]
+    frozen = turn["messages"][1]
+    traces = json.loads((HERE / "delivery.json").read_text())
+    covered = set()
     for trace in traces:
-        receipt = cases[trace["receipt"]]["body"]
+        name = trace["receipt"]
+        receipt = cases[name]["body"]
         sent = []
         completed = []
-        accepted_by_provider = False
         active = turn["workflow_instance_id"]
         state = "pending"
+        accepted_by_provider = False
         for event in trace["events"]:
             match event:
-                case "send":
+                case "reserve":
                     assert state == "pending"
-                    sent.append(turn["messages"][1])
+                    state = "reserved"
+                case "send":
+                    assert state == "reserved"
+                    sent.append(frozen.copy())
                     state = "sending"
                 case "telegram-accepted":
                     assert state == "sending"
                     accepted_by_provider = True
-                case "restart" | "timeout":
-                    if state == "sending":
+                case "restart":
+                    if state in ("reserved", "sending"):
                         state = "unknown"
+                case "timeout":
+                    assert state == "sending"
+                    state = "unknown"
                 case "refused":
                     assert not accepted_by_provider and state == "sending"
                     state = "failed"
                 case "new-workflow":
+                    assert state == "unknown"
                     active = "w2"
                 case "late-confirmation":
                     assert state == "unknown" and accepted_by_provider
+                    assert active != receipt["workflow_instance_id"]
                     state = "accepted"
                 case "repeat-receipt":
-                    pass
+                    assert state == receipt["outcome"]
                 case _:
                     raise ValueError(event)
             if state == "accepted" and receipt["workflow_instance_id"] not in completed:
                 completed.append(receipt["workflow_instance_id"])
-        assert len(sent) == trace["sends"] == 1
-        assert sent[0]["message_id"] == receipt["message_id"]
-        assert accepted_by_provider == (
-            trace["receipt"] in ("unknown-after", "late-ack")
-        )
+        assert sent == trace["sent"]
+        if name == "unknown-before" and sent:
+            assert "timeout" in trace["events"]
+        assert len(sent) <= 1 and all(message == frozen for message in sent)
+        assert frozen["message_id"] == receipt["message_id"]
+        assert accepted_by_provider == (name in ("unknown-after", "late-ack"))
         assert state == receipt["outcome"]
         assert completed == trace["completed"]
-        if active == "w2":
-            assert active not in completed
+        if name == "late-ack":
+            assert (
+                completed == [turn["workflow_instance_id"]] and active not in completed
+            )
+        else:
+            assert "restart" in trace["events"]
+        if name != "failed":
+            assert trace["events"][-1] == "repeat-receipt"
+        covered.add((name, len(sent)))
+    assert covered == {
+        ("unknown-before", 0),
+        ("unknown-before", 1),
+        ("unknown-after", 1),
+        ("failed", 1),
+        ("late-ack", 1),
+    }
 
 
 def main():
@@ -220,6 +260,11 @@ def main():
         print("Python", name, flush=True)
         validate(specs[service], case)
         student = case["headers"]["X-Student-ID"]
+        if case["path"].startswith("/internal/core/v1/students/"):
+            path_student = case["path"].split("/")[-2]
+            assert (path_student != student) == (
+                name in ("foreign-context", "foreign-replay")
+            )
         for side in ("body", "response"):
             owner = case.get(side, {}).get("student_id", student)
             assert (owner != student) == (side == "body" and name == "foreign-student")

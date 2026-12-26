@@ -1,18 +1,22 @@
 [
   {
-    "events": ["send", "refused", "restart"],
-    "receipt": "failed", "sends": 1, "completed": []
+    "events": ["reserve", "restart", "repeat-receipt"],
+    "receipt": "unknown-before", "sent": [], "completed": []
   },
   {
-    "events": ["send", "timeout", "restart", "repeat-receipt"],
-    "receipt": "unknown-before", "sends": 1, "completed": []
+    "events": ["reserve", "send", "refused", "restart"],
+    "receipt": "failed", "sent": [{"message_id": "m2", "text": "Что обсудим?"}], "completed": []
   },
   {
-    "events": ["send", "telegram-accepted", "restart", "repeat-receipt"],
-    "receipt": "unknown-after", "sends": 1, "completed": []
+    "events": ["reserve", "send", "timeout", "restart", "repeat-receipt"],
+    "receipt": "unknown-before", "sent": [{"message_id": "m2", "text": "Что обсудим?"}], "completed": []
   },
   {
-    "events": ["send", "telegram-accepted", "timeout", "new-workflow", "late-confirmation", "repeat-receipt"],
-    "receipt": "late-ack", "sends": 1, "completed": ["w1"]
+    "events": ["reserve", "send", "telegram-accepted", "restart", "repeat-receipt"],
+    "receipt": "unknown-after", "sent": [{"message_id": "m2", "text": "Что обсудим?"}], "completed": []
+  },
+  {
+    "events": ["reserve", "send", "telegram-accepted", "timeout", "new-workflow", "late-confirmation", "repeat-receipt"],
+    "receipt": "late-ack", "sent": [{"message_id": "m2", "text": "Что обсудим?"}], "completed": ["w1"]
   }
 ]

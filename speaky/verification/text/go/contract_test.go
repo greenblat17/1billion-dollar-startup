@@ -78,6 +78,12 @@ func TestTextContract(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s %s: %v", c.Method, c.Path, err)
 			}
+			if student, ok := params["student_id"]; ok {
+				foreign := c.Name == "foreign-context" || c.Name == "foreign-replay"
+				if (student != req.Header.Get("X-Student-ID")) != foreign || (foreign && c.Status != http.StatusForbidden) {
+					t.Fatal("student ownership mismatch")
+				}
+			}
 			c.validate(t, req, route, params)
 		})
 	}

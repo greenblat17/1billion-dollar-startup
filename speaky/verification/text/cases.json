@@ -387,5 +387,23 @@
     "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
     "status": 500,
     "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "INTERNAL_ERROR", "message": "internal error", "retryable": true}}
+  },
+  {
+    "name": "foreign-replay",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s2/goal",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 2, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "status": 403,
+    "response": {"request_id": "op1", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
+  },
+  {
+    "name": "wrong-final",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m2", "delivery_id": "d2", "external_message_id": "tgm2", "outcome": "accepted", "workflow_instance_id": "w1", "final_message_id": "m1"},
+    "status": 403,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
   }
 ]
