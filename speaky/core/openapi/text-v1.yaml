@@ -1,0 +1,302 @@
+openapi: 3.0.3
+info:
+  title: Speaky Core text API
+  version: 1.0.0
+  description: Private Agent calls over TLS. Core owns the student profile and goal.
+servers:
+  - url: https://core
+security:
+  - AgentToken: []
+paths:
+  /internal/core/v1/students/{student_id}/context:
+    get:
+      operationId: getStudentContext
+      summary: Read the current student context for the text pilot
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - $ref: '#/components/parameters/StudentPath'
+      responses:
+        '200':
+          description: A student exists. Either fact can be absent independently.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentContext' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/core/v1/students/{student_id}/goal:
+    put:
+      operationId: updateGoal
+      summary: Save the student's current goal
+      description: >
+        Agent persists operation_id and the exact business payload before calling.
+        Core checks ownership and compares student_id, category_id and original_text.
+        A committed replay returns the original result even after lease expiry.
+        For a new effect Core locks the student and checks the registered execution
+        and deadline at Core time. An invalid or expired grant returns 403.
+        Core commits the goal and result atomically. For distinct operation IDs
+        the last successful write wins and the goal ID stays the same.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - $ref: '#/components/parameters/StudentPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoalWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/GoalSaved' }
+        '202': { $ref: '#/components/responses/OperationRunning' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/core/v1/operations/{operation_id}:
+    get:
+      operationId: getOperationResult
+      summary: Recover the result of a goal write after a lost response
+      description: A missing result permits retry with the same operation ID and payload.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - in: path
+          name: operation_id
+          required: true
+          schema: { $ref: '#/components/schemas/ID' }
+      responses:
+        '200': { $ref: '#/components/responses/GoalSaved' }
+        '202': { $ref: '#/components/responses/OperationRunning' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+components:
+  securitySchemes:
+    AgentToken:
+      type: http
+      scheme: bearer
+      description: Use AGENT_TO_CORE_TOKEN from secret storage. Never log the token.
+  parameters:
+    CorrelationID:
+      in: header
+      name: X-Correlation-ID
+      description: Trace reference for this call. Excluded from business payload comparison.
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+    StudentID:
+      in: header
+      name: X-Student-ID
+      description: >
+        The authenticated caller supplies the internal Student ID from trusted state.
+        Check it against the request and persisted ownership before returning any result.
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+    StudentPath:
+      in: path
+      name: student_id
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+  responses:
+    GoalSaved:
+      description: The original committed result for this operation.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [operation_id, student_id, status, goal]
+            properties:
+              operation_id: { $ref: '#/components/schemas/ID' }
+              student_id: { $ref: '#/components/schemas/ID' }
+              status: { type: string, enum: [completed] }
+              goal: { $ref: '#/components/schemas/Goal' }
+    OperationRunning:
+      description: The same write is in progress. Read again using operation_id.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [operation_id, student_id, status]
+            properties:
+              operation_id: { $ref: '#/components/schemas/ID' }
+              student_id: { $ref: '#/components/schemas/ID' }
+              status: { type: string, enum: [running] }
+    InvalidRequest:
+      description: Missing required field or malformed request.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [INVALID_REQUEST] } } } }
+    Unauthenticated:
+      description: Missing or invalid service token.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [UNAUTHENTICATED] } } } }
+    Forbidden:
+      description: Caller lacks permission or the resource belongs to another student.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [FORBIDDEN] } } } }
+    NotFound:
+      description: No record exists for the requested ID.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [NOT_FOUND] } } } }
+    IdempotencyConflict:
+      description: This ID already identifies a different business payload.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [IDEMPOTENCY_CONFLICT] } } } }
+    ValidationError:
+      description: Invalid business data.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [VALIDATION_ERROR] } } } }
+    RateLimited:
+      description: Too many requests.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [RATE_LIMITED] } } } }
+    InternalError:
+      description: Internal service failure.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [INTERNAL_ERROR] } } } }
+    ServiceUnavailable:
+      description: Required service unavailable.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [SERVICE_UNAVAILABLE] } } } }
+    UpstreamTimeout:
+      description: Unknown upstream outcome. Reconcile with the original ID.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties: { error: { properties: { code: { enum: [UPSTREAM_TIMEOUT] } } } }
+  schemas:
+    ID:
+      type: string
+      minLength: 1
+    Error:
+      type: object
+      additionalProperties: false
+      required: [request_id, correlation_id, error]
+      properties:
+        request_id: { $ref: '#/components/schemas/ID' }
+        correlation_id: { $ref: '#/components/schemas/ID' }
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, retryable]
+          properties:
+            code: { type: string }
+            message: { type: string, minLength: 1 }
+            retryable: { type: boolean }
+    StudentContext:
+      type: object
+      additionalProperties: false
+      required: [student_id, current_cefr, goal]
+      properties:
+        student_id: { $ref: '#/components/schemas/ID' }
+        current_cefr:
+          description: Computed level only. Null means no computed level.
+          type: string
+          nullable: true
+          enum: [A1, A2, B1, B2, C1, null]
+        goal:
+          description: Null means the student has no current goal.
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [goal_id, category_id, original_text]
+          properties:
+            goal_id: { $ref: '#/components/schemas/ID' }
+            category_id: { $ref: '#/components/schemas/ID' }
+            original_text: { type: string, minLength: 1 }
+    Goal:
+      type: object
+      additionalProperties: false
+      required: [goal_id, category_id, original_text]
+      properties:
+        goal_id: { $ref: '#/components/schemas/ID' }
+        category_id: { $ref: '#/components/schemas/ID' }
+        original_text: { type: string, minLength: 1 }
+    GoalWrite:
+      type: object
+      additionalProperties: false
+      required: [operation_id, category_id, original_text, execution]
+      properties:
+        operation_id:
+          description: Stable ID unique per logical write within the trusted Agent.
+          type: string
+          minLength: 1
+        category_id:
+          description: Goal Map reference. TG-13 defines the catalog and valid entries.
+          type: string
+          minLength: 1
+        original_text: { type: string, minLength: 1 }
+        execution:
+          description: >
+            Agent runtime supplies this pre-registered fence outside model arguments.
+            Exclude it from business payload comparison. It cannot grant or renew a lease.
+          type: object
+          additionalProperties: false
+          required: [execution_id, execution_epoch, lease_expires_at]
+          properties:
+            execution_id: { $ref: '#/components/schemas/ID' }
+            execution_epoch: { type: integer, minimum: 1 }
+            lease_expires_at:
+              type: string
+              format: date-time
+              pattern: 'Z$'

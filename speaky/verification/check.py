@@ -195,7 +195,10 @@ def main():
                 raise SystemExit("Mini App changed. Connect its build, lint, type and test checks before merging.")
             run(SPEAKY, ["docker", "compose", "version"])
             run(SPEAKY, ["python", "-u", "infra/smoke.py"])
-            print("NOT APPLICABLE: Mini App/TypeScript (first Mini App change); OpenAPI (TG-06).")
+            contract = SPEAKY / "verification/text"
+            run(contract, ["uv", "run", "--locked", "verify.py"])
+            run(contract / "go", ["go", "test", "-mod=readonly", "-count=1", "-v", "./..."])
+            print("NOT APPLICABLE: Mini App/TypeScript (first Mini App change).")
         print(f"PASS {target}")
 
 

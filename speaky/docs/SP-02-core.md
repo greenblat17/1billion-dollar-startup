@@ -1141,7 +1141,7 @@ flowchart TD
  H --> K[Ack to Agent history]
 ```
 
-**Generated** означает, что ответ сохранён Agent. **Accepted** означает, что Telegram принял отправку. Это не подтверждает чтение пользователем. Если Telegram не ответил на запрос, нельзя узнать из одного timeout, была ли доставка; повторяем тот же payload по согласованной D1 policy. Новую реплику модели ради повторной доставки не создаём.
+**Generated** означает, что ответ сохранён Agent. **Accepted** означает, что Telegram принял отправку. Это не подтверждает чтение пользователем. В текстовом MVP (TG-06, решение владельца от 26.12.2026) Core отправляет каждое сообщение в Telegram один раз. Подтверждение даёт accepted, явный отказ даёт failed, при неопределённом исходе сохраняем unknown. Продолжаем диалог без автоматической повторной отправки и новой генерации.
 
 ### 7.2. Сервисные уведомления
 
@@ -1149,7 +1149,7 @@ flowchart TD
 
 Production webhook, local long polling; durable persist incoming update до ACK, dedup по update_id. `/start` единственный entry регистрации. Debounce группирует сообщения одного student по quiet/max window (2/8 sec только пример, TBD). Frozen batch immutable, stable request_id; сообщения во время active text/voice накапливаются, после остановки объединяются в следующий turn (V2), без отмены текущего turn. Во время voice молчим, не отправляем автоматический ответ; после gate release не ждать Initial Assessment/Observations. Core Worker синхронно ждёт Agent HTTP response, на timeout/unknown повтор того же request_id, безопасное восстановление. Следующий text возможен после durable persist предыдущего ответа для delivery, не ждёт Telegram accepted. До final delivery ack Agent продолжает по подтверждённым Core facts: не повторяет уже сохранённые цель/запись; завершает Onboarding только по accepted final message, привязанному к его существующему workflow/message ID. Поздний ack не завершает иной workflow; Core сообщает delivery facts, а Agent применяет собственный guard (CSAR-007). Если turn окончательно failed, безопасно остановить, уведомить и продолжать, не заявлять ложный business outcome.
 
-Core формирует deterministic service messages; Agent — conversational responses. Relevant delivered service messages и delivery receipts передаются Agent history без нового AI loop. Accepted Telegram означает provider accepted, не read. Durable delivery per message, порядок dialog relative, один in-flight send на chat; urgent reminders могут обойти retrying dialogue, не ломая относительный порядок остальных dialog messages. Stable payload и delivery ID, не regenerating LLM response. Unknown outcome D1: bounded retry того же сообщения; Telegram может физически доставить дубликаты, не обещать exactly-once. Retry/backoff/dead-letter handling TBD. Proposed statuses Pending/Sending/Accepted/Unknown/Failed/Cancelled.
+Core формирует deterministic service messages; Agent — conversational responses. Relevant delivered service messages и delivery receipts передаются Agent history без нового AI loop. Accepted Telegram означает provider accepted, не read. Durable delivery per message, порядок dialog relative, один in-flight send на chat; urgent reminders могут обойти retrying dialogue, не ломая относительный порядок остальных dialog messages. Stable payload и delivery ID, не regenerating LLM response. Для текстового MVP при unknown не повторяем отправку даже после перезапуска. Возможна потеря сообщения. Повтор receipt между сервисами допустим. За пределами текстового пилота сохраняется D1 с ограниченным повтором того же сообщения и риском дубля. Proposed statuses Pending/Sending/Accepted/Unknown/Failed/Cancelled.
 
 Reminders Trial и Regular: −24h и −5min, plan при создании, прошедшие времена пропускаются, перед отправкой проверить актуальное время/статус/paid entitlement, отмена/перенос отменяет старые jobs и ставит новые. Roadmap delivery: summary + полный PDF, deterministic Core rendering, стабильный артефакт на retry, без Mini App. Готовность Roadmap ≠ delivery. Для purchase требуется accepted обоих компонентов; grouping contract/retry scope TBD (P1-011), не блокировать обычный диалог. Хранение PDF/retention TBD, не создавать storage service без необходимости.
 
@@ -1778,7 +1778,7 @@ sequenceDiagram
 
 **Правила основного пути и отказов.**
 
-On lesson create schedule −24h/−5m reminders, skip elapsed; reschedule/cancel invalidates old by revision; dispatch revalidate status/time/entitlement. Core deterministic templates, Agent dialog payload durable; one in-flight per chat, relative dialog order preserved, urgent reminders may overtake. Telegram acceptance != read; receipt to Agent; D1 retry unknown bounded same payload, duplicate possible. Roadmap summary + full deterministic PDF, stable artifact, grouped accepted delivery prerequisite purchase. Persist relevant delivered service message into Agent history without LLM. Failure doesn't roll back business fact; retry independent. Notification/receipt IDs stable, no regenerated responses. Exact storage/retry/group semantics TBD.
+On lesson create schedule −24h/−5m reminders, skip elapsed; reschedule/cancel invalidates old by revision; dispatch revalidate status/time/entitlement. Core deterministic templates, Agent dialog payload durable; one in-flight per chat, relative dialog order preserved, urgent reminders may overtake. Telegram acceptance != read; receipt to Agent; text MVP (TG-06) sends once and records unknown without automatic resend. Outside this scope D1 retries the same payload with a bound and a risk of duplicates. Roadmap summary + full deterministic PDF, stable artifact, grouped accepted delivery prerequisite purchase. Persist relevant delivered service message into Agent history without LLM. Failure doesn't roll back business fact; retry independent. Notification/receipt IDs stable, no regenerated responses. Exact storage/retry/group semantics TBD.
 
 ### CF-015 — Student Data Deletion
 
@@ -2020,7 +2020,7 @@ Core uses durable queue for all required async tasks, no cron scanning as primar
 | lesson N analysis delayed | N+1 may start, apply analyses chronologically or skip terminal failed N; no stale replay |
 | sync progress during analysis | revalidate only affected facts; do not undo newer stage progress, update inactive K/P or add evidence from previous metric phase |
 | schedule/renewal jobs race | one nearest occurrence, one pending renewal per period |
-| delivery timeout | D1 retry same payload, possible duplicate external message |
+| delivery timeout | Text MVP (TG-06) records unknown without resend. Otherwise D1 retries the same payload with possible duplicates |
 | deletion during jobs | fence, stop/drain, no stale write or reactivation |
 
 Security: private internal network, service authentication/least-privilege DB roles, secrets env/config secret store, TLS/transport requirements TBD deployment, verified Telegram initData/webhooks/payment callbacks, user ownership authorization, room tokens scoped to lesson/participant, no trusting model-supplied authorization or client IDs. Log redaction, minimize transcript exposure, trace access control, no raw secrets. Deletion covers Core/Agent/PDF/Mem0 and approved OpenObserve/Langfuse telemetry handling (§13.9); backup and provider retention/financial exceptions explicitly TBD; non-resurrection test before production. No claim data fully deleted until applicable verified steps; final user-facing notification policy must accurately reflect remaining retention.
@@ -2961,7 +2961,7 @@ The following 100 IDs preserve the coverage of the available decision summary. T
 | CORE-ADR-086 | Atomic progress + Next Step + Knowledge Status/CEFR on Mastered; no stale metrics | §10–11 |
 | CORE-ADR-087 | Durable independent jobs | §10–11 |
 | CORE-ADR-088 | Core recipient fence with trusted epoch/lease deadline under row lock; O2 chronological analyses and source/phase guards; Agent still owns gate/media handover | §10.3–10.4, 11 |
-| CORE-ADR-089 | Recovery rules, D1 unknown Telegram, started lesson may finish | §10–11 |
+| CORE-ADR-089 | Recovery rules, D1 except for single-attempt text MVP (TG-06), started lesson may finish | §10–11 |
 | CORE-ADR-090 | Private network, s2s auth, coordinated deletion incl. telemetry policy; production diagnostic access only by R-006.7 | §10–11 |
 | CORE-ADR-091 | Идиоматичный Go | §12–13 |
 | CORE-ADR-092 | Модульная организация кода | §12–13 |

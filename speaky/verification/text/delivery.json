@@ -1,0 +1,18 @@
+[
+  {
+    "events": ["send", "refused", "restart"],
+    "receipt": "failed", "sends": 1, "completed": []
+  },
+  {
+    "events": ["send", "timeout", "restart", "repeat-receipt"],
+    "receipt": "unknown-before", "sends": 1, "completed": []
+  },
+  {
+    "events": ["send", "telegram-accepted", "restart", "repeat-receipt"],
+    "receipt": "unknown-after", "sends": 1, "completed": []
+  },
+  {
+    "events": ["send", "telegram-accepted", "timeout", "new-workflow", "late-confirmation", "repeat-receipt"],
+    "receipt": "late-ack", "sends": 1, "completed": ["w1"]
+  }
+]

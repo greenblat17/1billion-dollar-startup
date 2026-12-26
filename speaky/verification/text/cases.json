@@ -1,0 +1,391 @@
+[
+  {
+    "name": "start",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r1", "input": {"type": "start", "update_id": "10", "message_id": "20"}},
+    "status": 200,
+    "response": {"student_id": "s1", "request_id": "r1", "status": "completed", "turn_id": "t1", "messages": [{"message_id": "m0", "text": "Привет!"}], "workflow_instance_id": null, "final_message_id": null}
+  },
+  {
+    "name": "batch",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
+    "status": 200,
+    "response": {"student_id": "s1", "request_id": "r2", "status": "completed", "turn_id": "t2", "messages": [{"message_id": "m1", "text": "Спасибо!"}, {"message_id": "m2", "text": "Что обсудим?"}], "workflow_instance_id": "w1", "final_message_id": "m2"}
+  },
+  {
+    "name": "missing-input",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2"},
+    "invalid": "request",
+    "status": 400,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "INVALID_REQUEST", "message": "invalid request", "retryable": false}}
+  },
+  {
+    "name": "untrusted",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1"},
+    "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
+    "invalid": "auth",
+    "status": 401,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "UNAUTHENTICATED", "message": "unauthenticated", "retryable": false}}
+  },
+  {
+    "name": "foreign-student",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s2", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
+    "status": 403,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
+  },
+  {
+    "name": "running",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
+    "status": 202,
+    "response": {"student_id": "s1", "request_id": "r2", "status": "running"}
+  },
+  {
+    "name": "poll",
+    "method": "GET",
+    "path": "/internal/agent/v1/text-turns/r2",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "status": 202,
+    "response": {"student_id": "s1", "request_id": "r2", "status": "running"}
+  },
+  {
+    "name": "busy",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r3", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
+    "status": 409,
+    "response": {"request_id": "r3", "correlation_id": "trace-1", "error": {"code": "TURN_IN_PROGRESS", "message": "turn in progress", "retryable": true}}
+  },
+  {
+    "name": "replay",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}, "request_id": "r2", "student_id": "s1"},
+    "status": 200,
+    "response": {"student_id": "s1", "request_id": "r2", "status": "completed", "turn_id": "t2", "messages": [{"message_id": "m1", "text": "Спасибо!"}, {"message_id": "m2", "text": "Что обсудим?"}], "workflow_instance_id": "w1", "final_message_id": "m2"}
+  },
+  {
+    "name": "reordered",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "12", "message_id": "22", "text": "говорить"}, {"update_id": "11", "message_id": "21", "text": "Хочу"}]}},
+    "status": 409,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "IDEMPOTENCY_CONFLICT", "message": "idempotency conflict", "retryable": false}}
+  },
+  {
+    "name": "changed-text",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить "}]}},
+    "status": 409,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "IDEMPOTENCY_CONFLICT", "message": "idempotency conflict", "retryable": false}}
+  },
+  {
+    "name": "turn-lookup",
+    "method": "GET",
+    "path": "/internal/agent/v1/text-turns/r2",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "status": 200,
+    "response": {"student_id": "s1", "request_id": "r2", "status": "completed", "turn_id": "t2", "messages": [{"message_id": "m1", "text": "Спасибо!"}, {"message_id": "m2", "text": "Что обсудим?"}], "workflow_instance_id": "w1", "final_message_id": "m2"}
+  },
+  {
+    "name": "missing-output",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
+    "invalid": "response",
+    "status": 200,
+    "response": {"student_id": "s1", "request_id": "r2", "status": "completed", "turn_id": "t2", "workflow_instance_id": "w1", "final_message_id": "m2"}
+  },
+  {
+    "name": "empty",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s1/context",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 200,
+    "response": {"student_id": "s1", "current_cefr": null, "goal": null}
+  },
+  {
+    "name": "missing-student",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s3/context",
+    "headers": {"X-Student-ID": "s3", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 404,
+    "response": {"request_id": "http-1", "correlation_id": "trace-1", "error": {"code": "NOT_FOUND", "message": "not found", "retryable": false}}
+  },
+  {
+    "name": "core-down",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s1/context",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 503,
+    "response": {"request_id": "http-1", "correlation_id": "trace-1", "error": {"code": "SERVICE_UNAVAILABLE", "message": "service unavailable", "retryable": true}}
+  },
+  {
+    "name": "foreign-context",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s2/context",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 403,
+    "response": {"request_id": "http-1", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
+  },
+  {
+    "name": "no-auth-core",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s1/context",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1"},
+    "invalid": "auth",
+    "status": 401,
+    "response": {"request_id": "http-1", "correlation_id": "trace-1", "error": {"code": "UNAUTHENTICATED", "message": "unauthenticated", "retryable": false}}
+  },
+  {
+    "name": "timeout-before-commit",
+    "method": "GET",
+    "path": "/internal/core/v1/operations/op1",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 404,
+    "response": {"request_id": "http-1", "correlation_id": "trace-1", "error": {"code": "NOT_FOUND", "message": "not found", "retryable": false}}
+  },
+  {
+    "name": "write",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/goal",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "status": 200,
+    "response": {"student_id": "s1", "operation_id": "op1", "status": "completed", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить"}}
+  },
+  {
+    "name": "timeout-after-commit",
+    "method": "GET",
+    "path": "/internal/core/v1/operations/op1",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 200,
+    "response": {"student_id": "s1", "operation_id": "op1", "status": "completed", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить"}}
+  },
+  {
+    "name": "goal-running",
+    "method": "GET",
+    "path": "/internal/core/v1/operations/op1",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 202,
+    "response": {"student_id": "s1", "operation_id": "op1", "status": "running"}
+  },
+  {
+    "name": "goal-conflict",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/goal",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Иное", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "status": 409,
+    "response": {"request_id": "op1", "correlation_id": "trace-1", "error": {"code": "IDEMPOTENCY_CONFLICT", "message": "idempotency conflict", "retryable": false}}
+  },
+  {
+    "name": "stale-owner",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/goal",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "op3", "category_id": "fixture-category", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2000-01-01T00:00:00Z"}},
+    "status": 403,
+    "response": {"request_id": "op3", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
+  },
+  {
+    "name": "with-goal",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s1/context",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 200,
+    "response": {"student_id": "s1", "current_cefr": null, "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить"}}
+  },
+  {
+    "name": "level-only",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s1/context",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 200,
+    "response": {"student_id": "s1", "current_cefr": "B1", "goal": null}
+  },
+  {
+    "name": "refine",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/goal",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "op2", "category_id": "fixture-category", "original_text": "Хочу говорить на работе", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "status": 200,
+    "response": {"student_id": "s1", "operation_id": "op2", "status": "completed", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить на работе"}}
+  },
+  {
+    "name": "repeat-first",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/goal",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 2, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "status": 200,
+    "response": {"student_id": "s1", "operation_id": "op1", "status": "completed", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить"}}
+  },
+  {
+    "name": "latest",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s1/context",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "status": 200,
+    "response": {"student_id": "s1", "current_cefr": "B1", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить на работе"}}
+  },
+  {
+    "name": "accepted",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m1", "delivery_id": "d1", "external_message_id": "tgm1", "outcome": "accepted", "workflow_instance_id": null, "final_message_id": null},
+    "status": 200,
+    "response": {"message_id": "m1", "delivery_id": "d1", "status": "completed"}
+  },
+  {
+    "name": "failed",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m2", "delivery_id": "d2", "external_message_id": null, "outcome": "failed", "workflow_instance_id": "w1", "final_message_id": "m2"},
+    "status": 200,
+    "response": {"message_id": "m2", "delivery_id": "d2", "status": "completed"}
+  },
+  {
+    "name": "unknown-before",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m2", "delivery_id": "d2", "external_message_id": null, "outcome": "unknown", "workflow_instance_id": "w1", "final_message_id": "m2"},
+    "status": 200,
+    "response": {"message_id": "m2", "delivery_id": "d2", "status": "completed"}
+  },
+  {
+    "name": "unknown-after",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m2", "delivery_id": "d2", "external_message_id": null, "outcome": "unknown", "workflow_instance_id": "w1", "final_message_id": "m2"},
+    "status": 200,
+    "response": {"message_id": "m2", "delivery_id": "d2", "status": "completed"}
+  },
+  {
+    "name": "repeat-ack",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m1", "delivery_id": "d1", "external_message_id": "tgm1", "outcome": "accepted", "workflow_instance_id": null, "final_message_id": null},
+    "status": 200,
+    "response": {"message_id": "m1", "delivery_id": "d1", "status": "completed"}
+  },
+  {
+    "name": "late-ack",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m2", "delivery_id": "d2", "external_message_id": "tgm2", "outcome": "accepted", "workflow_instance_id": "w1", "final_message_id": "m2"},
+    "status": 200,
+    "response": {"message_id": "m2", "delivery_id": "d2", "status": "completed"}
+  },
+  {
+    "name": "wrong-workflow",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m2", "delivery_id": "d2", "external_message_id": "tgm2", "outcome": "accepted", "workflow_instance_id": "w2", "final_message_id": "m2"},
+    "status": 403,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
+  },
+  {
+    "name": "wrong-message",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m1", "delivery_id": "d2", "external_message_id": "tgm2", "outcome": "accepted", "workflow_instance_id": "w1", "final_message_id": "m2"},
+    "status": 403,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
+  },
+  {
+    "name": "receipt-conflict",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m1", "delivery_id": "d1", "external_message_id": "different", "outcome": "accepted", "workflow_instance_id": null, "final_message_id": null},
+    "status": 409,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "IDEMPOTENCY_CONFLICT", "message": "idempotency conflict", "retryable": false}}
+  },
+  {
+    "name": "invalid-accepted",
+    "method": "POST",
+    "path": "/internal/agent/v1/delivery-acks",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "turn_id": "t2", "message_id": "m1", "delivery_id": "d1", "external_message_id": null, "outcome": "accepted", "workflow_instance_id": null, "final_message_id": null},
+    "invalid": "request",
+    "status": 400,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "INVALID_REQUEST", "message": "invalid request", "retryable": false}}
+  },
+  {
+    "name": "invalid-fence",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/goal",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Хочу говорить"},
+    "invalid": "request",
+    "status": 400,
+    "response": {"request_id": "op1", "correlation_id": "trace-1", "error": {"code": "INVALID_REQUEST", "message": "invalid request", "retryable": false}}
+  },
+  {
+    "name": "invalid-context",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s1/context",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "invalid": "response",
+    "status": 200,
+    "response": {"student_id": "s1", "current_cefr": null}
+  },
+  {
+    "name": "turn-unavailable",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
+    "status": 503,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "SERVICE_UNAVAILABLE", "message": "service unavailable", "retryable": true}}
+  },
+  {
+    "name": "turn-timeout",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
+    "status": 504,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "UPSTREAM_TIMEOUT", "message": "upstream timeout", "retryable": true}}
+  },
+  {
+    "name": "turn-rollback",
+    "method": "POST",
+    "path": "/internal/agent/v1/text-turns",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-core-to-agent"},
+    "body": {"student_id": "s1", "request_id": "r2", "input": {"type": "batch", "messages": [{"update_id": "11", "message_id": "21", "text": "Хочу"}, {"update_id": "12", "message_id": "22", "text": "говорить"}]}},
+    "status": 500,
+    "response": {"request_id": "r2", "correlation_id": "trace-1", "error": {"code": "INTERNAL_ERROR", "message": "internal error", "retryable": true}}
+  }
+]
