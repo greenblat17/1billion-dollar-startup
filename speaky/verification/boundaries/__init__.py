@@ -49,8 +49,22 @@ def core_fixtures(core, binary, run):
     bridge.write_text('package example\nimport _ "net/http"\n')
     check(STUDENTS, f'import _ "{module}/{PLATFORM}"', "CORE-TRANSPORT")
     bridge.unlink()
-    check(HANDLERS, 'const label = "context"')
-    check(HANDLERS, 'const query = "SELECT 1"', "CORE-HANDLER-SQL")
+    check(HANDLERS, 'const Prompt = "Select a goal"')
+    check(HANDLERS, 'func label() { ui.Query("goal") }')
+    check(HANDLERS, 'func label() { ui.Query("goal", "Select a goal") }')
+    check(
+        HANDLERS,
+        'const query = "SELECT 1"\nfunc example() { db.Query(query) }',
+        "CORE-HANDLER-SQL",
+    )
+    for call in (
+        'api.Store.DB.QueryRowContext(ctx, "/* count */ SELECT count(*) FROM core.students")',
+        "api.Store.DB.ExecContext(ctx, statement)",
+        'db.Query("SELECT 1")',
+        'db.QueryRowContext(ctx, "/* count */ SELECT 1")',
+        "db.Exec(`-- change\nUPDATE students SET active = true`)",
+    ):
+        check(HANDLERS, "func example() { " + call + " }", "CORE-HANDLER-SQL")
     method = "type API struct{}\nfunc (API) GetStudentContext() {}"
     check(HANDLERS, method)
     check("cmd/api", method, "CORE-ADAPTER")

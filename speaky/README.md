@@ -117,7 +117,7 @@ make verify
 | Механизм | Допустимо | Нарушение и диагностика |
 |---|---|---|
 | Go AST и граф локальных импортов | [students](core/internal/students/students.go) → свой studentdb | HTTP, Chi, handlers или studentapi из предметного слоя → `CORE-TRANSPORT` |
-| Go AST | [handlers](core/internal/students/handlers/context.go) → students | Драйвер, studentdb или SQL-литерал → `CORE-HANDLER-DB` или `CORE-HANDLER-SQL`. Реализация GetStudentContext в cmd → `CORE-ADAPTER` |
+| Go AST | [handlers](core/internal/students/handlers/context.go) → students | Драйвер, studentdb, вызов Query/QueryRow/Exec/Prepare (включая Context) через поле DB или с литералом SQL → `CORE-HANDLER-DB` или `CORE-HANDLER-SQL`. Реализация GetStudentContext в cmd → `CORE-ADAPTER` |
 | Go internal и проверка путей | [routes](core/cmd/api/routes.go) → handlers | Чужой studentdb → `CORE-PRIVATE`. Импорт cmd → `CORE-CMD` |
 | Граф импортов | [auth](core/internal/platform/auth/bearer.go) → net/http | platform → домен, handlers или studentapi → `CORE-PLATFORM` |
 | depguard и проверка go.mod | Core → внешняя библиотека Chi | Legacy или Agent → `Core cannot depend on Legacy` либо `Use the public Agent service contract` |

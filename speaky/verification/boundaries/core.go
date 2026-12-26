@@ -48,7 +48,44 @@ func forbidden(pkg, dep string, direct bool) string {
 	return ""
 }
 
-var sql = regexp.MustCompile(`(?i)^\s*(select\s+|insert\s+into\s+|update\s+\S+\s+set\s+|delete\s+from\s+|with\s+\S+\s+as\s*\()`)
+var sql = regexp.MustCompile(`(?is)^\s*(?:(?:/\*.*?\*/|--[^\n]*\n)\s*)*(select\s+|insert\s+into\s+|update\s+\S+\s+set\s+|delete\s+from\s+|with\s+\S+\s+as\s*\()`)
+
+// A prompt may start with "Select". Inspect the execution site, not arbitrary text.
+func executesSQL(call *ast.CallExpr) bool {
+	method, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	switch method.Sel.Name {
+	case "Query", "QueryRow", "Exec", "Prepare", "QueryContext", "QueryRowContext", "ExecContext", "PrepareContext":
+	default:
+		return false
+	}
+	// Store.DB can execute a query supplied by a variable without importing a driver.
+	if field, ok := method.X.(*ast.SelectorExpr); ok && field.Sel.Name == "DB" {
+		return true
+	}
+	// Only inspect the query argument, never a bound string parameter.
+	index := 0
+	if strings.HasSuffix(method.Sel.Name, "Context") {
+		index = 1
+	}
+	if len(call.Args) <= index {
+		return false
+	}
+	query := call.Args[index]
+	if id, ok := query.(*ast.Ident); ok && id.Obj != nil && id.Obj.Kind == ast.Con {
+		if decl, ok := id.Obj.Decl.(*ast.ValueSpec); ok && len(decl.Values) == 1 {
+			query = decl.Values[0]
+		}
+	}
+	lit, ok := query.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return false
+	}
+	value, _ := strconv.Unquote(lit.Value)
+	return sql.MatchString(value)
+}
 
 type edge struct{ pkg, file, dep string }
 
@@ -83,13 +120,10 @@ func main() {
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch node := n.(type) {
-			case *ast.BasicLit:
-				if node.Kind == token.STRING && strings.Contains("/"+pkg+"/", "/handlers/") {
-					value, _ := strconv.Unquote(node.Value)
-					if sql.MatchString(value) {
-						fmt.Println(path, "CORE-HANDLER-SQL: move SQL into domain queries")
-						failed = true
-					}
+			case *ast.CallExpr:
+				if strings.Contains("/"+pkg+"/", "/handlers/") && executesSQL(node) {
+					fmt.Println(path, "CORE-HANDLER-SQL: call the domain operation instead of executing SQL")
+					failed = true
 				}
 			case *ast.FuncDecl:
 				if pkg != "internal/students/handlers" && pkg != "internal/studentapi" && node.Recv != nil && node.Name.Name == "GetStudentContext" && !strings.HasSuffix(path, "_test.go") {
