@@ -39,7 +39,7 @@ LiveKit 1.9.9 и оба API. Compose ждёт готовности БД. Одн�
 | Сервис | Адрес по умолчанию | Проверка |
 | --- | --- | --- |
 | Agent | http://127.0.0.1:18000 | Готов после асинхронного `SELECT 1`. Тайм-аут подключения и запроса вместе составляет 2 с |
-| Core | http://127.0.0.1:18080 | Готов при доступной БД, наличии схемы core и применённой миграции 1 |
+| Core | http://127.0.0.1:18080 | Готов при доступной БД, наличии схемы core и применённой миграции 2 |
 | LiveKit | http://127.0.0.1:17880 | RoomService.ListRooms с ключом local и LIVEKIT_SECRET |
 | PostgreSQL | postgres:5432 во внутренней сети | База speaky, отдельные роли agent и core |
 
@@ -47,6 +47,29 @@ LiveKit 1.9.9 и оба API. Compose ждёт готовности БД. Одн�
 `GET /health/ready` возвращает 200 при готовности и 503 при отказе.
 После восстановления БД следующий успешный запрос возвращает 200.
 LiveKit не участвует в проверке Agent. Здесь проверяется только API LiveKit.
+
+### Контекст ученика для Agent
+
+Для отдельного HTTPS-входа Core задай все пять переменных. Без них работает только HTTP-порт проверок состояния. Частичная конфигурация останавливает запуск.
+
+- `CORE_CONTEXT_ADDR` задаёт адрес и порт в приватной сети.
+- `CORE_TLS_CERT_FILE` и `CORE_TLS_KEY_FILE` указывают на файлы сертификата и ключа, доступные процессу Core.
+- `AGENT_TO_CORE_TOKEN` передавай через окружение из хранилища секретов.
+- `CORE_CONTEXT_TIMEOUT` задаёт положительную длительность Go для чтения запроса и обращения к БД. Бюджет записи ответа учитывает оба этапа. Численные параметры согласуются в TG-07.
+
+Agent вызывает [GET Student Context](core/openapi/text-v1.yaml) с Bearer-токеном, X-Correlation-ID и X-Student-ID из доверенного turn. /start передаёт в Go только проверенный ingress. Запись цели и обработка webhook относятся к TG-13 и TG-08.
+
+Для интеграционных тестов задай `TG07_TEST_DATABASE_URL` с ролью Core для одноразовой базы PostgreSQL 17. Тесты оставляют синтетические записи. Без переменной тесты БД пропускаются.
+
+```sh
+cd core
+DATABASE_URL="$TG07_TEST_DATABASE_URL" go run ./cmd/api migrate
+go test -mod=readonly -count=1 -race -v ./internal/students ./cmd/api
+# После изменения запросов или схемы с sqlc v1.20.0
+(cd internal/students && sqlc generate)
+# После изменения контракта GET Student Context
+go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0 -generate types,chi-server -include-operation-ids getStudentContext -package studentapi -o internal/studentapi/context.gen.go openapi/text-v1.yaml
+```
 
 ### Проверка отказа и восстановления
 
