@@ -1,0 +1,95 @@
+package handlers
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/studentapi"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students"
+)
+
+type API struct {
+	Store   students.Store
+	Timeout time.Duration
+}
+
+func ResponseHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func Unauthenticated(w http.ResponseWriter, r *http.Request) {
+	writeContextError(w, r, http.StatusUnauthorized, "UNAUTHENTICATED")
+}
+
+func InvalidRequest(w http.ResponseWriter, r *http.Request, _ error) {
+	writeContextError(w, r, http.StatusBadRequest, "INVALID_REQUEST")
+}
+
+func writeContextError(w http.ResponseWriter, r *http.Request, status int, code string) {
+	var correlation string
+	if values := r.Header.Values("X-Correlation-ID"); len(values) == 1 && values[0] != "" {
+		correlation = values[0]
+	} else {
+		correlation = rand.Text()
+	}
+	body := studentapi.Error{RequestId: rand.Text(), CorrelationId: correlation}
+	body.Error.Code = code
+	body.Error.Message = strings.ToLower(strings.ReplaceAll(code, "_", " "))
+	body.Error.Retryable = status >= 500
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func (api API) GetStudentContext(w http.ResponseWriter, r *http.Request, id studentapi.StudentPath, params studentapi.GetStudentContextParams) {
+	if params.XStudentID == "" || params.XCorrelationID == "" {
+		writeContextError(w, r, http.StatusBadRequest, "INVALID_REQUEST")
+		return
+	}
+	if params.XStudentID != id {
+		writeContextError(w, r, http.StatusForbidden, "FORBIDDEN")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), api.Timeout)
+	defer cancel()
+	profile, err := api.Store.Context(ctx, students.StudentID(id))
+	switch {
+	case errors.Is(err, students.ErrNotFound):
+		writeContextError(w, r, http.StatusNotFound, "NOT_FOUND")
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
+		writeContextError(w, r, http.StatusGatewayTimeout, "UPSTREAM_TIMEOUT")
+	case err != nil:
+		writeContextError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+	case string(profile.StudentID) != id:
+		writeContextError(w, r, http.StatusForbidden, "FORBIDDEN")
+	default:
+		_ = json.NewEncoder(w).Encode(studentContextResponse(profile))
+	}
+}
+
+func studentContextResponse(profile students.Context) studentapi.StudentContext {
+	body := studentapi.StudentContext{
+		StudentId:   string(profile.StudentID),
+		CurrentCefr: (*studentapi.StudentContextCurrentCefr)(profile.CurrentCEFR),
+	}
+	if goal := profile.Goal; goal != nil {
+		body.Goal = &struct {
+			CategoryId   string `json:"category_id"`
+			GoalId       string `json:"goal_id"`
+			OriginalText string `json:"original_text"`
+		}{
+			CategoryId:   goal.CategoryID,
+			GoalId:       goal.GoalID,
+			OriginalText: goal.OriginalText,
+		}
+	}
+	return body
+}

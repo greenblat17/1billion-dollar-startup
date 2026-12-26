@@ -59,7 +59,7 @@ LiveKit не участвует в проверке Agent. Здесь прове
 
 Agent вызывает [GET Student Context](core/openapi/text-v1.yaml) с Bearer-токеном, X-Correlation-ID и X-Student-ID из доверенного turn. /start передаёт в Go только проверенный ingress. Запись цели и обработка webhook относятся к TG-13 и TG-08.
 
-Для интеграционных тестов задай `TG07_TEST_DATABASE_URL` с ролью Core для одноразовой базы PostgreSQL 17. Тесты оставляют синтетические записи. Без переменной тесты БД пропускаются.
+При прямом запуске `go test` задай `TG07_TEST_DATABASE_URL` с ролью Core для одноразовой базы PostgreSQL 17. Тесты оставляют синтетические записи. Без переменной прямой запуск пропускает тесты БД. Для обязательного прогона используй `make verify-core`, который сам создаёт БД.
 
 ```sh
 cd core
@@ -85,10 +85,11 @@ go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0 -generate
 
 ## Проверки
 
-Установи Go версии из [core/go.mod](core/go.mod), uv 0.7.8 и Python из [agent/.python-version](agent/.python-version). Например, для установки uv через pipx используй `pipx install uv==0.7.8`. Из каталога `speaky/`:
+Для полного прогона нужны Docker Compose v2 и [sqlc v1.20.0](https://github.com/sqlc-dev/sqlc/releases/tag/v1.20.0) в PATH. Проверь версию командой `sqlc version`. Установи Go версии из [core/go.mod](core/go.mod), uv 0.7.8 и Python из [agent/.python-version](agent/.python-version). Например, для установки uv через pipx используй `pipx install uv==0.7.8`. Из каталога `speaky/`:
 
 ```sh
 uv python install "$(cat agent/.python-version)"
+make verify-boundaries  # границы реального кода без Docker и sqlc
 make verify
 ```
 
@@ -101,6 +102,40 @@ make verify
 | Статус | Проверки | Когда подключить |
 | --- | --- | --- |
 | NOT APPLICABLE | TypeScript strict, ESLint, Prettier, Knip, pnpm audit, Vitest/Playwright по применимости | Первое изменение Mini App, SP-03 и SP-04 |
-| ACTIVE | [Текстовый OpenAPI v1 и общие примеры Go и Python](docs/text-contract.md) | В make verify. Сравнение версий при следующем изменении, проверка генерации при появлении генератора |
+| ACTIVE | [Текстовый OpenAPI v1 и общие примеры Go и Python](docs/text-contract.md) | В make verify. Сравнение версий при следующем изменении, генерация getStudentContext проверяется в Core |
 | NOT APPLICABLE | Проверки владения бизнес-фактами, переходов состояний и атомарности в работающих сервисах | Карточки, которые вводят соответствующий контракт или операцию, SP-01 и SP-02 |
 | NOT APPLICABLE | Продуктовые E2E и AI evals | TG-11, TG-12 и TG-15 по своим критериям. Harness развивается по SP-04, verify-speaky после первого рабочего вертикального среза |
+
+
+### Границы и интеграционные тесты TG-21
+
+Основание для всех правил — [TG-19 §4](docs/TG-19-adr.md#4-проверяемые-запреты-для-tg-21).
+Выполни `make verify-boundaries` для быстрой проверки импортов и размещения кода.
+Для изолированных примеров выполни `make verify-fixtures`. Обе команды работают без Docker.
+В [примерах Go и Python](verification/boundaries/__init__.py) каждое нарушение проверяется отдельно.
+
+| Механизм | Допустимо | Нарушение и диагностика |
+|---|---|---|
+| Go AST и граф локальных импортов | [students](core/internal/students/students.go) → свой studentdb | HTTP, Chi, handlers или studentapi из предметного слоя → `CORE-TRANSPORT` |
+| Go AST | [handlers](core/internal/students/handlers/context.go) → students | Драйвер, studentdb, вызов Query/QueryRow/Exec/Prepare (включая Context) через поле DB или с литералом SQL → `CORE-HANDLER-DB` или `CORE-HANDLER-SQL`. Реализация GetStudentContext в cmd → `CORE-ADAPTER` |
+| Go internal и проверка путей | [routes](core/cmd/api/routes.go) → handlers | Чужой studentdb → `CORE-PRIVATE`. Импорт cmd → `CORE-CMD` |
+| Граф импортов | [auth](core/internal/platform/auth/bearer.go) → net/http | platform → домен, handlers или studentapi → `CORE-PLATFORM` |
+| depguard и проверка go.mod | Core → внешняя библиотека Chi | Legacy или Agent → `Core cannot depend on Legacy` либо `Use the public Agent service contract` |
+| Import Linter и Ruff | [main](agent/src/speaky_agent/main.py) → psycopg для readiness | legacy, ai_service, app, core, speaky_core → `not allowed to import` и `TID251` |
+| Будущие контракты Import Linter | api.text и адаптеры → runtimes.text | Обратное направление, SDK в сценарии или обход сценария из API → `not allowed to import` с зависимостью |
+| [Smoke](infra/smoke.py) | Чтение и запись в своей схеме | В чужой схеме PostgreSQL должен вернуть `permission denied for schema` |
+
+`verify-agent` и полный прогон отдельно запускают [контракты TG-09](verification/boundaries/agent.toml)
+на синтетических пакетах. При реализации TG-09 перенеси контракты в pyproject.toml реального Agent
+и адаптируй примеры. На ревью проверь смысл операций, SQL, собранный динамически, и границы транзакций.
+
+`verify-core` и полный прогон пересоздают оба каталога генерации во временной копии.
+При расхождении повтори [команды генерации](#контекст-ученика-для-agent), проверь лишние файлы.
+Затем отдельный Compose-проект запускает PostgreSQL 17 с временными паролями и портом на loopback.
+Миграции и тесты используют роль core. В логе проверь события run и pass для
+[шести тестов TG-07](verification/postgres.py). Пропуск, в том числе подслучая, или отсутствие
+результата блокирует проверку. После прогона проект и том удаляются даже при ошибке теста.
+
+Для PR с базой вне main запусти Speaky Engineering вручную через workflow_dispatch на ветке PR.
+Сверь head_sha запуска с текущим head PR, результат Speaky Verify и артефакт speaky-verify.
+После изменения head нужен новый запуск.

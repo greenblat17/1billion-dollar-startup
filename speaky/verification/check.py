@@ -10,6 +10,10 @@ import subprocess
 import tempfile
 import tomllib
 
+import boundaries
+import generation
+import postgres
+
 SPEAKY = Path(__file__).resolve().parents[1]
 GO_VERSION = next(
     line.split()[1] for line in (SPEAKY / "core/go.mod").read_text().splitlines()
@@ -28,13 +32,18 @@ UV = ["uv", "run", "--no-sync"]
 IGNORED = {".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".import_linter_cache"}
 
 
-def run(root, command, *, expected=None, capture=False, check=True):
-    print(f"[{root.name}] $ {shlex.join(command)}", flush=True)
+def environment():
     env = os.environ.copy()
     for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT",
-                 "UV_WORKING_DIR", "UV_PROJECT", "GOFLAGS"):
+                 "UV_WORKING_DIR", "UV_PROJECT", "GOFLAGS", "TG07_TEST_DATABASE_URL", "DATABASE_URL"):
         env.pop(name, None)
     env.update(GOWORK="off", GOENV="off", GOTOOLCHAIN=f"go{GO_VERSION}")
+    return env
+
+
+def run(root, command, *, expected=None, capture=False, check=True):
+    print(f"[{root.name}] $ {shlex.join(command)}", flush=True)
+    env = environment()
     collect = capture or expected is not None
     result = subprocess.run(
         command, cwd=root, env=env, text=True,
@@ -43,7 +52,7 @@ def run(root, command, *, expected=None, capture=False, check=True):
     )
     if expected is not None:
         print(result.stdout, end="")
-        if result.returncode == 0 or expected not in result.stdout:
+        if result.returncode == 0 or expected not in " ".join(result.stdout.split()):
             raise SystemExit(f"Expected nonzero exit with diagnostic {expected!r}, got {result.returncode}")
         print(f"PASS fixture: exit {result.returncode} with {expected!r}", flush=True)
     elif check and result.returncode:
@@ -91,14 +100,14 @@ def agent_dependencies(root):
 
 
 def core_checks(root):
-    core_dependencies(root)
+    generation.verify(root, run)
     go_root = run(root, ["go", "env", "GOROOT"], capture=True).stdout.strip()
     unformatted = run(root, [f"{go_root}/bin/gofmt", "-l", "."], capture=True).stdout
     if unformatted:
         raise SystemExit(f"Run gofmt -w on these files in speaky/core:\n{unformatted}")
     run(root, ["go", "build", "-mod=readonly", "./..."])
     run(root, GO_LINT)
-    run(root, ["go", "test", "-mod=readonly", "-json", "./..."])
+    postgres.test_core(root, environment())
     run(root, ["go", "run", "golang.org/x/tools/cmd/deadcode@v0.54.0", "./..."])
 
 
@@ -150,12 +159,13 @@ def fixtures(context, agent):
     py_fixture.write_text("value: int = 1\n")
     run(agent, UV + ["pyright"])
     run(agent, UV + ["lint-imports", "--no-cache"])
-    for package in ("legacy", "speaky_core"):
+    for package in ("legacy", "app", "ai_service", "core", "speaky_core"):
         py_fixture.write_text(f"import {package} as {package}\n")
         run(agent, UV + ["lint-imports", "--no-cache"], expected=f"not allowed to import {package}")
         run(agent, UV + ["ruff", "check", "src"], expected="TID251")
     py_fixture.write_text('value: int = "wrong"\n')
     run(agent, UV + ["pyright"], expected="reportAssignmentType")
+    py_fixture.unlink()
 
 
 def audit(core, agent):
@@ -175,21 +185,38 @@ def audit(core, agent):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("verify", "verify-core", "verify-agent", "verify-fixtures", "audit"))
+    parser.add_argument("target", choices=("verify", "verify-boundaries", "verify-core", "verify-agent", "verify-fixtures", "audit"))
     target = parser.parse_args().target
     with tempfile.TemporaryDirectory(prefix="speaky-check-") as directory:
         context = Path(directory)
         if target == "audit":
             audit(copy_service("core", context), copy_service("agent", context))
-        if target in {"verify", "verify-core"}:
-            core_checks(copy_service("core", context))
-        if target in {"verify", "verify-agent", "verify-fixtures"}:
+        if target in {"verify", "verify-core", "verify-boundaries", "verify-fixtures"}:
+            core = copy_service("core", context)
+            core_dependencies(core)
+            binary = context / "check-imports"
+            run(core, ["go", "build", "-o", str(binary), str(boundaries.HERE / "core.go")])
+            if target != "verify-fixtures":
+                run(core, [str(binary), postgres.MODULE])
+            if target in {"verify", "verify-fixtures"}:
+                boundaries.core_fixtures(core, binary, run)
+                run(SPEAKY, ["python", "-m", "unittest", "discover", "-s", "verification"])
+            if target == "verify-boundaries":
+                run(core, GO_LINT + ["--enable-only", "depguard"])
+            if target in {"verify", "verify-core"}:
+                core_checks(core)
+        if target in {"verify", "verify-agent", "verify-fixtures", "verify-boundaries"}:
             agent = copy_service("agent", context)
             prepare_agent(agent)
-            if target != "verify-fixtures":
+            if target in {"verify", "verify-agent"}:
                 agent_checks(agent)
-            if target != "verify-agent":
+            if target == "verify-boundaries":
+                run(agent, UV + ["lint-imports", "--no-cache"])
+                run(agent, UV + ["ruff", "check", "--select", "TID251", "."])
+            if target in {"verify", "verify-fixtures"}:
                 fixtures(context, agent)
+            if target != "verify-boundaries":
+                boundaries.future_agent(agent, run, UV)
         if target == "verify":
             if any(path.name != ".gitkeep" for path in (SPEAKY / "mini-app").iterdir()):
                 raise SystemExit("Mini App changed. Connect its build, lint, type and test checks before merging.")
