@@ -1,6 +1,8 @@
 # Speaky Core
 ## Architecture Specification v1.3 — consolidated explanatory edition
 
+**Дополнение от 26 декабря 2026 года.** Владелец согласовал [CORE-ADR-101 · TG-19](TG-19-adr.md). Базовая редакция и сетевой контракт сохранены.
+
 **Редакция:** v1.2 с согласованными уточнениями Cross-Specification Review: Grammar prerequisites, Grammar/Vocabulary successor и приоритет отказа, детерминированные переходы CEFR; единая семантика voice readiness/End, execution fencing и начала Teaching Action. Архитектурные границы, объяснения и исходные CORE-ADR/CF/CR сохранены.
 
 **Дата:** 10 декабря 2026 · **Статус:** согласованные продуктовые уточнения и техническая конкретизация межсервисных контрактов; реализация, wire/OpenAPI freeze и Technical Spikes не подтверждены.
@@ -2042,6 +2044,20 @@ flowchart LR
  U --> L[Thin LLM client]
 ```
 
+### CORE-ADR-101. Границы модулей и входы Core
+
+[Решение TG-19](TG-19-adr.md) закрепляет следующие правила для текстового сценария. Общее дерево ниже остаётся рекомендацией для будущих модулей.
+
+- `cmd/api/main.go` собирает зависимости и управляет жизненным циклом процесса. `cmd/api/routes.go` подключает к общему приватному HTTPS-входу Agent middleware Chi, затем `studentapi.HandlerWithOptions` с реализацией из `internal/students/handlers`. Импортировать `cmd` из прикладного кода запрещено.
+- `internal/platform/httpserver` отвечает за конфигурацию, TLS и корректное завершение серверов. `platform/auth` проверяет Bearer для всей группы Agent. Функцию записи контрактной ошибки предоставляет HTTP-адаптер. Platform не импортирует предметные модули, обработчики или их API-типы.
+- `internal/students/handlers` сверяет Student ID, валидирует HTTP-вход и преобразует DTO и ошибки. Обработчик вызывает `students` без доступа к SQL, драйверу и sqlc. Отсутствие ученика переводит в предметную ошибку сам `students`.
+- `internal/students` владеет регистрацией, контекстом, целью и границами транзакций. Разрешены SQL-драйвер, инфраструктура БД и собственный `internal/studentdb`. Импорты HTTP, Chi, handlers и OpenAPI запрещены. Внутри транзакций нет вызовов внешних сервисов.
+- В `internal/students/` остаются `queries.sql` и `sqlc.yaml`. sqlc генерирует приватный `internal/studentdb`. Из `core/openapi/text-v1.yaml` oapi-codegen генерирует DTO и Chi-интерфейсы в `core/internal/studentapi`. Оба генератора сохраняют версии TG-07. Сгенерированные пакеты не импортируют предметный код.
+
+TG-20 регистрирует только `getStudentContext`. GET передаёт проверенный ID в `students.Store.Context`, который читает профиль через studentdb. TG-13 добавляет `updateGoal` и `getOperationResult` в ту же генерацию и группу маршрутов. PUT вызывает операцию students, которая через studentdb атомарно сохраняет цель и результат операции по [TG-06](text-contract.md). Отдельный сервер и повторная реализация Bearer не нужны.
+
+Порты разделяем по требованиям доступа. `platform/health` обслуживает отдельный HTTP-вход liveness/readiness без Agent Bearer. Сохраняются запуск без HTTPS при отсутствии его настроек и отказ при неполной конфигурации. TG-08 выбирает транспорт Telegram. Для webhook нужен отдельный маршрут со своей проверкой подлинности. Для /start модуль `telegram` передаёт проверенную identity публичной операции `students.Store.ResolveStudent`. Только students обращается к studentdb для регистрации.
+
 ### Выбранные технологии и организация кода
 
 MUST Go idiomatic modular monolith, pgx + sqlc + Goose, Chi + oapi-codegen, River contingent on spike, thin LLM Client, API/Worker same source, slog + OpenTelemetry + OpenObserve + Langfuse (R-006). Prompts/versioned catalogs in Git; typed LLM structured output and schema validation; no generic AI orchestration framework in Core. OpenRouter was proposed, exact provider/config TBD. Python Agent stack remains SP-01, TypeScript Mini App. Local compose PostgreSQL+pgvector and LiveKit from SP-01 F01; Core configuration/migrations/health/readiness integrate; target deployment unified Docker Compose including observability; separate implementation tasks after main functionality (INFRA-Q06 B), exact sizing/config TBD. Example organization SHOULD:
@@ -2057,7 +2073,7 @@ core/
   internal/telegram/
   internal/notifications/
   internal/platform/{db,queue,llm,auth,observability}/
-  api/openapi/
+  openapi/
   migrations/
   catalogs/
   prompts/
@@ -2869,7 +2885,7 @@ No new autonomous decisions by coding-agents for these unresolved rules. In part
 
 ### 15.1. CORE-ADR register (reconstructed paraphrases)
 
-The following 100 IDs preserve the coverage of the available decision summary. They are not verbatim ADR texts. Status default agreed in discussion; later overrides identified explicitly. Section references point to consolidated effective semantics.
+The first 100 IDs preserve the coverage of the available decision summary. They are not verbatim ADR texts. Status default agreed in discussion; later overrides identified explicitly. Section references point to consolidated effective semantics.
 
 | ID | Effective decision / supersession | Section |
 |---|---|---|
@@ -2973,6 +2989,7 @@ The following 100 IDs preserve the coverage of the available decision summary. T
 | CORE-ADR-098 | Unified slog/logging + OTel Collector + OpenObserve + Langfuse; JSON, W3C, 100% sampling, retention, privacy and diagnostic access R-006 | §12–13 |
 | CORE-ADR-099 | Unit/Integration/Contract/E2E + component/system LLM Evaluations with deterministic validation + separate Judge; Git datasets and rubrics R-005 | §12–13 |
 | CORE-ADR-100 | Spikes and DoD; provider payments founder-owned; R-006.7 B deferred observability tasks and final verification, no mandatory upfront unified spike | §12–13 |
+| CORE-ADR-101 | [TG-19](TG-19-adr.md) · Пакеты Core, маршруты и генерация, принято | §12 |
 
 ### 15.2. CR register
 
