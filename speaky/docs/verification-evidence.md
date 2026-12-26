@@ -1,12 +1,33 @@
 # Доказательства в PR Speaky
 
-Вставь этот фрагмент в `## Verification` штатного PR Pstack. Веди один актуальный полный отчёт здесь или в связанном артефакте с прямой ссылкой из PR. В Notion оставь [Implementation Summary](engineering-quality.md#implementation-summary) со ссылками. [Pstack Verify and Ship](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/06-verify-and-ship.md) · [Detailed Task Specification Standard](https://app.notion.com/p/424045c3d576818799adce7eaa30a9cc)
+Начни описание каждого PR Speaky с Acceptance Summary. Сохрани порядок разделов шаблона. Веди один актуальный полный отчёт в Verification или в связанном артефакте с прямой ссылкой из PR. В Notion оставь [Implementation Summary](engineering-quality.md#implementation-summary) со ссылками. [Pstack Verify and Ship](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/06-verify-and-ship.md) · [Detailed Task Specification Standard](https://app.notion.com/p/424045c3d576818799adce7eaa30a9cc)
 
 ```markdown
+## Acceptance Summary
+
+- Status: IN_PROGRESS / MERGE_READY / BLOCKED
+- Acceptance Criteria: … из … обязательных AC подтверждено
+- Required CI: [статус обязательной проверки](URL)
+- Independent Review: [вердикт](#independent-review)
+- Findings: открыто BLOCKER … / MAJOR … / MINOR …
+- Protected Changes: не затронуты / ожидают решения владельца / согласованы / отклонены
+- Head SHA: …
+
+## Why
+Цель и причина изменения.
+
+## What changed
+Что изменилось.
+
+## Scope
+Границы задачи и исключения.
+
+## Blast Radius
+Затронутые компоненты, риски, защищённые пути и решение владельца.
+
 ## Verification
 
 - Task [согласованная карточка Notion](URL), редакция …, статус Approved
-- Scope …
 - Base SHA …, head SHA …
 - CI [обязательный Speaky Verify](URL), checkout SHA …, связь с head для merge-коммита …
 - Непроверенное …, причина …
@@ -14,7 +35,20 @@
 | AC ID и ссылка на Verification | Источник | Сценарий, путь и имя теста или шага | Команда или шаги, окружение, версии и fixture | Ожидание → факт и код выхода, если применим | Статус | SHA и ссылка на конкретное доказательство |
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-… | … | … | … | … | … | … |
+
+## Independent Review
+
+<details>
+<summary>Оригинал Review Report · вердикт · head SHA</summary>
+
+Полный ответ независимого ревьюера без пересказа.
+
+</details>
 ```
+
+В сводке укажи текущий статус PR по [циклу приёмки](engineering-quality.md#автономный-цикл). Пока результата нет, явно укажи, что ожидается. Не подставляй нули вместо неизвестного числа замечаний.
+
+Вместо сворачиваемого блока можно опубликовать полный оригинал отдельным комментарием и дать в Independent Review прямую ссылку на него. Из сводки ссылайся на раздел с оригиналом или сам комментарий. Укажи ID или ссылку на сессию ревьюера, если доступны. Проверь, что владелец может открыть отчёт и доказательства через GitHub или связанные артефакты. Локального пути недостаточно.
 
 Для каждого AC покажи, как фактический прогон подтверждает согласованную Verification. У каждого результата один источник — `Local` для локального прогона исполнителя, `CI` для выполненного шага конкретного запуска CI или `Independent Reviewer` для проверки, которую ревьюер выполнил сам. Разные прогоны укажи отдельными строками. Достаточно согласованной Verification и проверок по риску. Все три источника для каждого AC не требуются.
 
