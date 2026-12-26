@@ -67,6 +67,8 @@ DATABASE_URL="$TG07_TEST_DATABASE_URL" go run ./cmd/api migrate
 go test -mod=readonly -count=1 -race -v ./internal/students ./cmd/api
 # После изменения запросов или схемы с sqlc v1.20.0
 (cd internal/students && sqlc generate)
+# После изменения контракта GET Student Context
+go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0 -generate types,chi-server -include-operation-ids getStudentContext -package studentapi -o internal/studentapi/context.gen.go openapi/text-v1.yaml
 ```
 
 ### Проверка отказа и восстановления
