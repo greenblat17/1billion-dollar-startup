@@ -24,7 +24,7 @@ type TelegramUpdate struct {
 
 var ErrUntrustedIdentity = errors.New("unverified or mismatched Telegram identity")
 
-func (s Store) Resolve(ctx context.Context, update TelegramUpdate) (StudentID, error) {
+func (s Store) ResolveStudent(ctx context.Context, update TelegramUpdate) (StudentID, error) {
 	userID := update.VerifiedUserID
 	if userID <= 0 || userID != update.SenderID {
 		return "", ErrUntrustedIdentity
@@ -56,15 +56,15 @@ func (s Store) Resolve(ctx context.Context, update TelegramUpdate) (StudentID, e
 }
 
 type Context struct {
-	StudentID   StudentID `json:"student_id"`
-	CurrentCEFR *string   `json:"current_cefr"`
-	Goal        *Goal     `json:"goal"`
+	StudentID   StudentID
+	CurrentCEFR *string
+	Goal        *Goal
 }
 
 type Goal struct {
-	GoalID       string `json:"goal_id"`
-	CategoryID   string `json:"category_id"`
-	OriginalText string `json:"original_text"`
+	GoalID       string
+	CategoryID   string
+	OriginalText string
 }
 
 func (s Store) Context(ctx context.Context, id StudentID) (Context, error) {

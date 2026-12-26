@@ -19,11 +19,11 @@ const contextPath = "/internal/core/v1/students/"
 func TestPrivateContextConfiguration(t *testing.T) {
 	config := map[string]string{}
 	env := func(name string) string { return config[name] }
-	if server, err := contextServer(nil, env); err != nil || server != nil {
+	if server, err := newContextServer(nil, env); err != nil || server != nil {
 		t.Fatal("unexpected context listener")
 	}
 	config["AGENT_TO_CORE_TOKEN"] = rand.Text()
-	if server, err := contextServer(nil, env); err == nil || server != nil {
+	if server, err := newContextServer(nil, env); err == nil || server != nil {
 		t.Fatal("accepted incomplete TLS configuration")
 	}
 	w := httptest.NewRecorder()
@@ -45,7 +45,7 @@ func TestStudentContextHTTPS(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	store := students.Store{DB: db}
 	start := func(uid int64) string {
-		id, err := store.Resolve(t.Context(), students.TelegramUpdate{VerifiedUserID: uid, SenderID: uid, IsStart: true})
+		id, err := store.ResolveStudent(t.Context(), students.TelegramUpdate{VerifiedUserID: uid, SenderID: uid, IsStart: true})
 		if err != nil {
 			t.Fatal(err)
 		}

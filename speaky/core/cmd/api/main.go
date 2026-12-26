@@ -47,7 +47,7 @@ func run(ctx context.Context, args []string, databaseURL string) error {
 		return migrations.Up(ctx, db)
 	}
 
-	private, err := contextServer(db, os.Getenv)
+	contextServer, err := newContextServer(db, os.Getenv)
 	if err != nil {
 		return err
 	}
@@ -63,8 +63,8 @@ func run(ctx context.Context, args []string, databaseURL string) error {
 		serverResult <- server.ListenAndServe()
 	}()
 
-	if private != nil {
-		go func() { serverResult <- private.ListenAndServeTLS("", "") }()
+	if contextServer != nil {
+		go func() { serverResult <- contextServer.ListenAndServeTLS("", "") }()
 	}
 	var serveErr error
 	select {
@@ -74,8 +74,8 @@ func run(ctx context.Context, args []string, databaseURL string) error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if private != nil {
-		serveErr = errors.Join(serveErr, private.Shutdown(shutdown))
+	if contextServer != nil {
+		serveErr = errors.Join(serveErr, contextServer.Shutdown(shutdown))
 	}
 	return errors.Join(serveErr, server.Shutdown(shutdown))
 }

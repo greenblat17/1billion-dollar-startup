@@ -17,14 +17,14 @@ import (
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students"
 )
 
-func contextServer(db *sql.DB, env func(string) string) (*http.Server, error) {
+func newContextServer(db *sql.DB, env func(string) string) (*http.Server, error) {
 	addr, token := env("CORE_CONTEXT_ADDR"), env("AGENT_TO_CORE_TOKEN")
 	cert, key := env("CORE_TLS_CERT_FILE"), env("CORE_TLS_KEY_FILE")
-	limit := env("CORE_CONTEXT_TIMEOUT")
-	if addr == "" && token == "" && cert == "" && key == "" && limit == "" {
+	timeoutValue := env("CORE_CONTEXT_TIMEOUT")
+	if addr == "" && token == "" && cert == "" && key == "" && timeoutValue == "" {
 		return nil, nil
 	}
-	timeout, err := time.ParseDuration(limit)
+	timeout, err := time.ParseDuration(timeoutValue)
 	if err != nil || timeout <= 0 || timeout > (1<<63-1)/2 {
 		return nil, errors.New("invalid CORE_CONTEXT_TIMEOUT")
 	}
@@ -53,7 +53,7 @@ func singleHeader(h http.Header, name string) string {
 	return values[0]
 }
 
-type contextAPI struct {
+type studentContextAPI struct {
 	store   students.Store
 	timeout time.Duration
 }
@@ -66,21 +66,21 @@ func contextHandler(store students.Store, token string, timeout time.Duration) h
 			w.Header().Set("Cache-Control", "no-store")
 			auth := singleHeader(r.Header, "Authorization")
 			if subtle.ConstantTimeCompare([]byte(auth), []byte("Bearer "+token)) != 1 {
-				contextError(w, r, http.StatusUnauthorized, "UNAUTHENTICATED")
+				writeContextError(w, r, http.StatusUnauthorized, "UNAUTHENTICATED")
 				return
 			}
 			next.ServeHTTP(w, r)
 		})
 	})
-	return studentapi.HandlerWithOptions(contextAPI{store, timeout}, studentapi.ChiServerOptions{
+	return studentapi.HandlerWithOptions(studentContextAPI{store, timeout}, studentapi.ChiServerOptions{
 		BaseRouter: router,
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
-			contextError(w, r, http.StatusBadRequest, "INVALID_REQUEST")
+			writeContextError(w, r, http.StatusBadRequest, "INVALID_REQUEST")
 		},
 	})
 }
 
-func contextError(w http.ResponseWriter, r *http.Request, status int, code string) {
+func writeContextError(w http.ResponseWriter, r *http.Request, status int, code string) {
 	correlation := singleHeader(r.Header, "X-Correlation-ID")
 	if correlation == "" {
 		correlation = rand.Text()
@@ -93,13 +93,13 @@ func contextError(w http.ResponseWriter, r *http.Request, status int, code strin
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-func (api contextAPI) GetStudentContext(w http.ResponseWriter, r *http.Request, id studentapi.StudentPath, params studentapi.GetStudentContextParams) {
+func (api studentContextAPI) GetStudentContext(w http.ResponseWriter, r *http.Request, id studentapi.StudentPath, params studentapi.GetStudentContextParams) {
 	if params.XStudentID == "" || params.XCorrelationID == "" {
-		contextError(w, r, http.StatusBadRequest, "INVALID_REQUEST")
+		writeContextError(w, r, http.StatusBadRequest, "INVALID_REQUEST")
 		return
 	}
 	if params.XStudentID != id {
-		contextError(w, r, http.StatusForbidden, "FORBIDDEN")
+		writeContextError(w, r, http.StatusForbidden, "FORBIDDEN")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), api.timeout)
@@ -107,22 +107,33 @@ func (api contextAPI) GetStudentContext(w http.ResponseWriter, r *http.Request, 
 	profile, err := api.store.Context(ctx, students.StudentID(id))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		contextError(w, r, http.StatusNotFound, "NOT_FOUND")
+		writeContextError(w, r, http.StatusNotFound, "NOT_FOUND")
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
-		contextError(w, r, http.StatusGatewayTimeout, "UPSTREAM_TIMEOUT")
+		writeContextError(w, r, http.StatusGatewayTimeout, "UPSTREAM_TIMEOUT")
 	case err != nil:
-		contextError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+		writeContextError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 	case string(profile.StudentID) != id:
-		contextError(w, r, http.StatusForbidden, "FORBIDDEN")
+		writeContextError(w, r, http.StatusForbidden, "FORBIDDEN")
 	default:
-		body := studentapi.StudentContext{StudentId: id, CurrentCefr: (*studentapi.StudentContextCurrentCefr)(profile.CurrentCEFR)}
-		if g := profile.Goal; g != nil {
-			body.Goal = &struct {
-				CategoryId   string `json:"category_id"`
-				GoalId       string `json:"goal_id"`
-				OriginalText string `json:"original_text"`
-			}{CategoryId: g.CategoryID, GoalId: g.GoalID, OriginalText: g.OriginalText}
-		}
-		_ = json.NewEncoder(w).Encode(body)
+		_ = json.NewEncoder(w).Encode(studentContextResponse(profile))
 	}
+}
+
+func studentContextResponse(profile students.Context) studentapi.StudentContext {
+	body := studentapi.StudentContext{
+		StudentId:   string(profile.StudentID),
+		CurrentCefr: (*studentapi.StudentContextCurrentCefr)(profile.CurrentCEFR),
+	}
+	if goal := profile.Goal; goal != nil {
+		body.Goal = &struct {
+			CategoryId   string `json:"category_id"`
+			GoalId       string `json:"goal_id"`
+			OriginalText string `json:"original_text"`
+		}{
+			CategoryId:   goal.CategoryID,
+			GoalId:       goal.GoalID,
+			OriginalText: goal.OriginalText,
+		}
+	}
+	return body
 }

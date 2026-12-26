@@ -46,7 +46,7 @@ func start() students.TelegramUpdate {
 
 func resolve(t *testing.T, store students.Store, update students.TelegramUpdate) students.StudentID {
 	t.Helper()
-	id, err := store.Resolve(t.Context(), update)
+	id, err := store.ResolveStudent(t.Context(), update)
 	if err != nil || id == "" || string(id) == strconv.FormatInt(update.SenderID, 10) {
 		t.Fatalf("expected a Core ID, got %q, err=%v", id, err)
 	}
@@ -145,7 +145,7 @@ func TestResolveRejectsUntrustedOrUnregisteredMessages(t *testing.T) {
 		{"absent identity", students.TelegramUpdate{IsStart: true}, students.ErrUntrustedIdentity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := store.Resolve(t.Context(), tc.update)
+			got, err := store.ResolveStudent(t.Context(), tc.update)
 			if got != "" || !errors.Is(err, tc.want) {
 				t.Fatalf("got id=%q err=%v, want no ID and %v", got, err, tc.want)
 			}
@@ -180,7 +180,7 @@ func TestRegistrationRollsBackOnDisconnectBeforeCommit(t *testing.T) {
 		}
 		disconnected = true
 	}))
-	id, err := (students.Store{DB: broken}).Resolve(ctx, update)
+	id, err := (students.Store{DB: broken}).ResolveStudent(ctx, update)
 	if !disconnected || err == nil || id != "" {
 		t.Fatalf("disconnected=%v, registration id=%q err=%v", disconnected, id, err)
 	}
@@ -215,7 +215,7 @@ func TestConcurrentStartsBeforeFirstCommit(t *testing.T) {
 	run := func(db *sql.DB) <-chan result {
 		done := make(chan result, 1)
 		go func() {
-			id, err := (students.Store{DB: db}).Resolve(ctx, update)
+			id, err := (students.Store{DB: db}).ResolveStudent(ctx, update)
 			done <- result{id, err}
 		}()
 		return done
@@ -264,7 +264,7 @@ func TestPendingDeletionCannotBeReopened(t *testing.T) {
 	}
 	for _, isStart := range []bool{true, false} {
 		update.IsStart = isStart
-		if got, err := store.Resolve(ctx, update); got != "" || !errors.Is(err, sql.ErrNoRows) {
+		if got, err := store.ResolveStudent(ctx, update); got != "" || !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("pending deletion resolved to %q, err=%v", got, err)
 		}
 	}
