@@ -99,6 +99,7 @@ def core_checks(root):
     run(root, ["go", "build", "-mod=readonly", "./..."])
     run(root, GO_LINT)
     run(root, ["go", "test", "-mod=readonly", "-json", "./..."])
+    run(root, ["go", "run", "golang.org/x/tools/cmd/deadcode@v0.54.0", "./..."])
 
 
 def prepare_agent(root):
@@ -192,7 +193,9 @@ def main():
         if target == "verify":
             if any(path.name != ".gitkeep" for path in (SPEAKY / "mini-app").iterdir()):
                 raise SystemExit("Mini App changed. Connect its build, lint, type and test checks before merging.")
-            print("NOT APPLICABLE: Mini App/TypeScript (first Mini App change); runtime/PostgreSQL (TG-02); OpenAPI (TG-06).")
+            run(SPEAKY, ["docker", "compose", "version"])
+            run(SPEAKY, ["python", "-u", "infra/smoke.py"])
+            print("NOT APPLICABLE: Mini App/TypeScript (first Mini App change); OpenAPI (TG-06).")
         print(f"PASS {target}")
 
 
