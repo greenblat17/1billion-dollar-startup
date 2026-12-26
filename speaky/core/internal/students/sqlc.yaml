@@ -1,0 +1,11 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: ../../migrations
+    queries: queries.sql
+    gen:
+      go:
+        package: studentdb
+        out: internal/studentdb
+        sql_package: database/sql
+        omit_unused_structs: true

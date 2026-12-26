@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	versionTable   = "public.goose_db_version"
-	initialVersion = 1
+	versionTable    = "public.goose_db_version"
+	requiredVersion = 2
 )
 
 //go:embed *.sql
@@ -47,11 +47,11 @@ func CheckReady(ctx context.Context, db *sql.DB) error {
 			), false)
 	`
 	var applied bool
-	if err := db.QueryRowContext(ctx, query, initialVersion).Scan(&applied); err != nil {
+	if err := db.QueryRowContext(ctx, query, requiredVersion).Scan(&applied); err != nil {
 		return err
 	}
 	if !applied {
-		return errors.New("initial Core migration is pending")
+		return errors.New("required Core migration is pending")
 	}
 	return nil
 }
