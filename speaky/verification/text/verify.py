@@ -59,16 +59,39 @@ def check_turns(cases):
     assert [m["message_id"] for m in sources] == ["21", "22"]
     result = cases["batch"]["response"]
     assert [m["message_id"] for m in result["messages"]] == ["m1", "m2"]
+    assert cases["batch"]["status"] == cases["replay"]["status"] == 200
     assert cases["replay"]["body"] == batch == cases["running"]["body"]
     assert result == cases["replay"]["response"] == cases["turn-lookup"]["response"]
     assert cases["poll"]["response"] == cases["running"]["response"]
-    for name in ("reordered", "changed-text"):
-        changed = cases[name]
-        assert changed["body"]["request_id"] == batch["request_id"]
-        assert changed["body"]["input"] != batch["input"]
-        assert changed["response"]["error"]["code"] == "IDEMPOTENCY_CONFLICT"
-    assert cases["busy"]["body"]["request_id"] != batch["request_id"]
-    assert cases["busy"]["response"]["error"]["retryable"] is True
+    for name in ("running", "poll"):
+        assert cases[name]["status"] == 202
+        assert cases[name]["response"] == {
+            "request_id": batch["request_id"],
+            "student_id": batch["student_id"],
+            "status": "running",
+        }
+    for name in ("reordered", "changed-text", "busy"):
+        item = cases[name]
+        assert item["path"] == cases["batch"]["path"] and item["status"] == 409
+        request = item["body"]
+        assert request["student_id"] == batch["student_id"]
+        error = item["response"]["error"]
+        if name == "busy":
+            assert request["request_id"] != batch["request_id"]
+            assert error["code"] == "TURN_IN_PROGRESS" and error["retryable"] is True
+        else:
+            assert request["request_id"] == batch["request_id"]
+            assert (
+                error["code"] == "IDEMPOTENCY_CONFLICT" and error["retryable"] is False
+            )
+            changed = request["input"]["messages"]
+            if name == "reordered":
+                assert changed == sources[::-1]
+            else:
+                assert changed == [
+                    sources[0],
+                    dict(sources[1], text=sources[1]["text"] + " "),
+                ]
     for name, status in (
         ("turn-unavailable", 503),
         ("turn-timeout", 504),
@@ -78,49 +101,68 @@ def check_turns(cases):
 
 
 def check_goals(cases):
+    student = cases["batch"]["body"]["student_id"]
+    student_path = f"/internal/core/v1/students/{student}"
+    for name in ("empty", "level-only", "with-goal", "latest", "core-down"):
+        item = cases[name]
+        assert item["path"] == student_path + "/context"
+        assert item["status"] == (503 if name == "core-down" else 200)
     empty = cases["empty"]["response"]
     assert empty["current_cefr"] is None and empty["goal"] is None
-    assert cases["level-only"]["response"]["goal"] is None
-    assert cases["with-goal"]["response"]["current_cefr"] is None
-    assert cases["core-down"]["status"] == 503
+    level = cases["level-only"]["response"]
+    assert level["current_cefr"] == "B1" and level["goal"] is None
     assert cases["missing-student"]["status"] == 404
-    assert cases["timeout-before-commit"]["status"] == 404
-    assert (
-        cases["timeout-before-commit"]["path"] == cases["timeout-after-commit"]["path"]
-    )
-    assert cases["goal-running"]["path"] == cases["timeout-after-commit"]["path"]
-    assert cases["goal-running"]["status"] == 202
-    assert cases["timeout-after-commit"]["response"] == cases["write"]["response"]
 
-    replay = cases["foreign-replay"]
-    assert replay["body"] == cases["repeat-first"]["body"]
-    assert replay["headers"] == cases["repeat-first"]["headers"]
-    assert replay["status"] == 403
-    committed = {}
-    current = None
-    for name in ("write", "refine", "repeat-first", "goal-conflict"):
-        item = cases[name]
-        payload = item["body"].copy()
-        payload.pop("execution")
-        key = payload.pop("operation_id")
-        student = item["path"].split("/")[-2]
-        assert student == empty["student_id"]
-        business = (student, payload)
-        if key in committed:
-            original, result = committed[key]
-            if original == business:
-                assert item["response"] == result
-            else:
-                assert item["response"]["error"]["code"] == "IDEMPOTENCY_CONFLICT"
-            continue
-        result = item["response"]
-        assert result["operation_id"] == key
-        current = result["goal"]
-        assert current == {"goal_id": "g1", **payload}
-        committed[key] = (business, result)
-    assert len(committed) == 2
-    assert cases["with-goal"]["response"]["goal"] != current
+    first = cases["write"]
+    second = cases["refine"]
+    replay = cases["repeat-first"]
+    conflict = cases["goal-conflict"]
+    for item in (first, second, replay, conflict):
+        assert item["path"] == student_path + "/goal" and item["method"] == "PUT"
+        assert item["headers"]["X-Student-ID"] == student
+
+    for item in (first, second):
+        assert item["status"] == 200
+        body, result = item["body"], item["response"]
+        assert result["operation_id"] == body["operation_id"]
+        assert result["student_id"] == student
+        for field in ("category_id", "original_text"):
+            assert result["goal"][field] == body[field]
+    initial = first["response"]["goal"]
+    current = second["response"]["goal"]
+    assert first["body"]["operation_id"] != second["body"]["operation_id"]
+    assert initial["goal_id"] == current["goal_id"] and initial != current
+    assert cases["with-goal"]["response"]["goal"] == initial
+    assert cases["with-goal"]["response"]["current_cefr"] is None
     assert cases["latest"]["response"]["goal"] == current
+
+    def business(item):
+        return {key: value for key, value in item["body"].items() if key != "execution"}
+
+    assert replay["status"] == 200 and business(replay) == business(first)
+    assert replay["response"] == first["response"]
+    assert conflict["body"]["operation_id"] == first["body"]["operation_id"]
+    assert business(conflict) != business(first)
+    assert conflict["status"] == 409
+    assert conflict["response"]["error"]["code"] == "IDEMPOTENCY_CONFLICT"
+    assert conflict["response"]["error"]["retryable"] is False
+
+    foreign = cases["foreign-replay"]
+    assert foreign["body"] == replay["body"] and foreign["headers"] == replay["headers"]
+    assert foreign["status"] == 403
+    for name, status in (
+        ("timeout-before-commit", 404),
+        ("timeout-after-commit", 200),
+        ("goal-running", 202),
+    ):
+        lookup = cases[name]
+        assert (
+            lookup["path"]
+            == "/internal/core/v1/operations/" + first["body"]["operation_id"]
+        )
+        assert lookup["headers"]["X-Student-ID"] == student
+        assert lookup["status"] == status
+    assert cases["timeout-after-commit"]["response"] == first["response"]
 
 
 def check_receipts(cases):
