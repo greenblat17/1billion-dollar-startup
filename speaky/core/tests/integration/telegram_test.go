@@ -220,12 +220,16 @@ func TestTelegramRouting(t *testing.T) {
 	p := b.poller(s)
 	must(t, p.Poll(t.Context()))
 	checkRegistration(t, db, uid, "")
+	checkReceipt(t, db, uid, 2)
 	if value[int](t, db, "SELECT count(turn_id) FROM core.telegram_updates WHERE bot_id=$1", uid) != 0 {
 		t.Fatal("unexpected turn")
 	}
 	b.updates = []entity.Update{message(uid, 3, "/start"), message(uid, 4, "Hello")}
 	must(t, p.Poll(t.Context()))
 	student := value[string](t, db, "UPDATE core.students SET current_cefr='B1' WHERE telegram_user_id=$1 RETURNING id", uid)
+	replay := &botAPI{t: t, status: 200, updates: []entity.Update{message(uid, 2, "unknown")}}
+	must(t, replay.poller(s).Poll(t.Context()))
+	checkReceipt(t, db, uid, 2)
 	b.updates = []entity.Update{message(uid, 5, "/start")}
 	must(t, p.Poll(t.Context()))
 	if value[string](t, db, "SELECT current_cefr FROM core.students WHERE id=$1", student) != "B1" {
