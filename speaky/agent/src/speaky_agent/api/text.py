@@ -28,7 +28,7 @@ class Envelope(BaseModel):
 
 
 @router.post("")
-@router.get("/{request_id}")
+@router.get("/{request_id:path}")
 async def handle(request: Request) -> JSONResponse:
     request_id: str = request.path_params.get("request_id", "")
     runtime: TextRuntime | None = request.app.state.runtime
@@ -78,7 +78,8 @@ async def handle(request: Request) -> JSONResponse:
     ):
         return error("UNAUTHENTICATED")
     if (
-        not student
+        not request_id
+        or not student
         or not trace
         or len(headers.getlist("X-Student-ID")) != 1
         or len(headers.getlist("X-Correlation-ID")) != 1

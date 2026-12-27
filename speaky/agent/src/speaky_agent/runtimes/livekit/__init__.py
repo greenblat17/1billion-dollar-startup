@@ -76,4 +76,7 @@ class LiveKit:
             )
             session = AgentSession[None](llm=model, conn_options=options)
             async with model, session:
-                return await reply(session, agent, user)
+                texts = await reply(session, agent, user)
+                if client.finish_reason != "stop":
+                    raise RuntimeError("Model did not confirm a complete response")
+                return texts
