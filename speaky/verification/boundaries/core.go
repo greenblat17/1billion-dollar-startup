@@ -2,14 +2,19 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -48,43 +53,66 @@ func forbidden(pkg, dep string, direct bool) string {
 	return ""
 }
 
-var sql = regexp.MustCompile(`(?is)^\s*(?:(?:/\*.*?\*/|--[^\n]*\n)\s*)*(select\s+|insert\s+into\s+|update\s+\S+\s+set\s+|delete\s+from\s+|with\s+\S+\s+as\s*\()`)
-
-// A prompt may start with "Select". Inspect the execution site, not arbitrary text.
-func executesSQL(call *ast.CallExpr) bool {
-	method, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok {
-		return false
+// Use the compiler's export data so aliases, method values and cross-file
+// declarations resolve to the actual SQL method, regardless of query text.
+func checkHandlers(dirs []string) error {
+	if len(dirs) == 0 {
+		return nil
 	}
-	switch method.Sel.Name {
-	case "Query", "QueryRow", "Exec", "Prepare", "QueryContext", "QueryRowContext", "ExecContext", "PrepareContext":
-	default:
-		return false
+	args := []string{"list", "-mod=readonly", "-deps", "-export", "-json=ImportPath,Export,Dir,GoFiles,DepOnly"}
+	cmd := exec.Command("go", append(args, dirs...)...)
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return err
 	}
-	// Store.DB can execute a query supplied by a variable without importing a driver.
-	if field, ok := method.X.(*ast.SelectorExpr); ok && field.Sel.Name == "DB" {
-		return true
+	type pkg struct {
+		ImportPath, Export, Dir string
+		GoFiles                 []string
+		DepOnly                 bool
 	}
-	// Only inspect the query argument, never a bound string parameter.
-	index := 0
-	if strings.HasSuffix(method.Sel.Name, "Context") {
-		index = 1
-	}
-	if len(call.Args) <= index {
-		return false
-	}
-	query := call.Args[index]
-	if id, ok := query.(*ast.Ident); ok && id.Obj != nil && id.Obj.Kind == ast.Con {
-		if decl, ok := id.Obj.Decl.(*ast.ValueSpec); ok && len(decl.Values) == 1 {
-			query = decl.Values[0]
+	var handlers []pkg
+	exports := map[string]string{}
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for dec.More() {
+		var p pkg
+		if err := dec.Decode(&p); err != nil {
+			return err
+		}
+		exports[p.ImportPath] = p.Export
+		if !p.DepOnly {
+			handlers = append(handlers, p)
 		}
 	}
-	lit, ok := query.(*ast.BasicLit)
-	if !ok || lit.Kind != token.STRING {
-		return false
+	fs := token.NewFileSet()
+	cfg := types.Config{Importer: importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) {
+		return os.Open(exports[path])
+	})}
+	for _, p := range handlers {
+		var files []*ast.File
+		for _, name := range p.GoFiles {
+			file, err := parser.ParseFile(fs, filepath.Join(p.Dir, name), nil, parser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			files = append(files, file)
+		}
+		info := types.Info{Selections: make(map[*ast.SelectorExpr]*types.Selection)}
+		if _, err := cfg.Check(p.ImportPath, fs, files, &info); err != nil {
+			return err
+		}
+		for expr, sel := range info.Selections {
+			obj := sel.Obj()
+			if obj.Pkg() == nil || sel.Kind() == types.FieldVal {
+				continue
+			}
+			path := obj.Pkg().Path()
+			if path == "database/sql" || within(path, "github.com/jackc/pgx") || within(path, "github.com/lib/pq") {
+				return fmt.Errorf("%s CORE-HANDLER-SQL: call a domain operation instead of %s.%s", fs.Position(expr.Pos()), path, obj.Name())
+			}
+		}
 	}
-	value, _ := strconv.Unquote(lit.Value)
-	return sql.MatchString(value)
+	return nil
 }
 
 type edge struct{ pkg, file, dep string }
@@ -92,7 +120,9 @@ type edge struct{ pkg, file, dep string }
 func main() {
 	graph := map[string][]edge{}
 	var imports []edge
-	if len(os.Args) != 2 {
+	var handlers []string
+	importsOnly := len(os.Args) == 3 && os.Args[2] == "--imports-only"
+	if len(os.Args) != 2 && !importsOnly {
 		fmt.Fprintln(os.Stderr, "expected Core module path")
 		os.Exit(1)
 	}
@@ -101,6 +131,9 @@ func main() {
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if d.IsDir() && d.Name() == "handlers" {
+			handlers = append(handlers, "./"+filepath.ToSlash(path)+"/...")
 		}
 		if d.IsDir() || !strings.HasSuffix(path, ".go") {
 			return nil
@@ -120,11 +153,6 @@ func main() {
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch node := n.(type) {
-			case *ast.CallExpr:
-				if strings.Contains("/"+pkg+"/", "/handlers/") && executesSQL(node) {
-					fmt.Println(path, "CORE-HANDLER-SQL: call the domain operation instead of executing SQL")
-					failed = true
-				}
 			case *ast.FuncDecl:
 				if pkg != "internal/students/handlers" && pkg != "internal/studentapi" && node.Recv != nil && node.Name.Name == "GetStudentContext" && !strings.HasSuffix(path, "_test.go") {
 					fmt.Println(path, "CORE-ADAPTER: implement GetStudentContext in students/handlers")
@@ -167,5 +195,11 @@ func main() {
 	}
 	if failed {
 		os.Exit(1)
+	}
+	if !importsOnly {
+		if err := checkHandlers(handlers); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 }

@@ -19,7 +19,7 @@ def core_fixtures(core, binary, run):
         path = fixture / pkg / "example.go"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"package example\n{body}\n")
-        run(fixture, [str(binary), module], expected=expected)
+        run(fixture, [str(binary), module, "--imports-only"], expected=expected)
         path.unlink()
 
     for pkg, allowed, forbidden, reason in [
@@ -49,25 +49,51 @@ def core_fixtures(core, binary, run):
     bridge.write_text('package example\nimport _ "net/http"\n')
     check(STUDENTS, f'import _ "{module}/{PLATFORM}"', "CORE-TRANSPORT")
     bridge.unlink()
-    check(HANDLERS, 'const Prompt = "Select a goal"')
-    check(HANDLERS, 'func label() { ui.Query("goal") }')
-    check(HANDLERS, 'func label() { ui.Query("goal", "Select a goal") }')
-    check(
-        HANDLERS,
-        'const query = "SELECT 1"\nfunc example() { db.Query(query) }',
-        "CORE-HANDLER-SQL",
-    )
-    for call in (
-        'api.Store.DB.QueryRowContext(ctx, "/* count */ SELECT count(*) FROM core.students")',
-        "api.Store.DB.ExecContext(ctx, statement)",
-        'db.Query("SELECT 1")',
-        'db.QueryRowContext(ctx, "/* count */ SELECT 1")',
-        "db.Exec(`-- change\nUPDATE students SET active = true`)",
-    ):
-        check(HANDLERS, "func example() { " + call + " }", "CORE-HANDLER-SQL")
+    sql_fixtures(core, binary, module, run)
     method = "type API struct{}\nfunc (API) GetStudentContext() {}"
     check(HANDLERS, method)
     check("cmd/api", method, "CORE-ADAPTER")
+
+
+def sql_fixtures(core, binary, module, run):
+    # core is a disposable copy. Compile each variant before testing its diagnostic.
+    folder = core / HANDLERS
+    declarations = folder / "boundary_types.go"
+    probe = folder / "boundary_probe.go"
+    if declarations.exists() or probe.exists():
+        raise SystemExit("Reserved boundary fixture path already exists")
+    try:
+        declarations.write_text("""package handlers
+const countSQL = "SELECT count(*) FROM core.students"
+const Prompt = "Select a goal"
+type uiClient struct{}
+func (uiClient) Query(...string) {}
+func label(ui uiClient) { ui.Query("goal"); ui.Query("goal", Prompt); ui.Query("SELECT 1") }
+""")
+        run(core, [str(binary), module])
+        for statement in (
+            'api.Store.DB.QueryRowContext(ctx, "/* count */ SELECT count(*) FROM core.students")',
+            "api.Store.DB.ExecContext(ctx, statement)",
+            'db.Query("SELECT 1")',
+            'db.QueryRowContext(ctx, "/* count */ SELECT 1")',
+            "db.Exec(`-- change\nUPDATE students SET active = true`)",
+            'const query = "SELECT 1"; db.Query(query)',
+            'query := "SELECT count(*) FROM core.students"; db.QueryRowContext(ctx, query).Scan(&n)',
+            "db.QueryRowContext(ctx, countSQL).Scan(&n)",
+            "execute := db.ExecContext; execute(ctx, statement)",
+        ):
+            probe.write_text("""package handlers
+import "context"
+func (api API) probeSQL(ctx context.Context, statement string) {
+    var n int
+    db := api.Store.DB
+    _, _ = db, n
+    """ + statement + "\n}\n")
+            run(core, ["go", "build", "./internal/students/handlers"])
+            run(core, [str(binary), module], expected="CORE-HANDLER-SQL")
+    finally:
+        probe.unlink(missing_ok=True)
+        declarations.unlink(missing_ok=True)
 
 
 def future_agent(agent, run, uv):
