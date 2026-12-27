@@ -45,9 +45,11 @@ func (e StudentContextCurrentCefr) Valid() bool {
 type Error struct {
 	CorrelationId ID `json:"correlation_id"`
 	Error         struct {
-		Code      string `json:"code"`
-		Message   string `json:"message"`
-		Retryable bool   `json:"retryable"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+
+		// Retryable Retry the same call with the original key and business payload only.
+		Retryable bool `json:"retryable"`
 	} `json:"error"`
 	RequestId ID `json:"request_id"`
 }

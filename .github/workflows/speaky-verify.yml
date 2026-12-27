@@ -33,6 +33,15 @@ jobs:
           version: '0.7.8'
           enable-cache: true
           cache-dependency-glob: speaky/agent/uv.lock
+      - name: Install sqlc v1.20.0
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://downloads.sqlc.dev/sqlc_1.20.0_linux_amd64.tar.gz -o sqlc.tar.gz
+          echo "136b23d8d2b537c05fdd76ab5abd63d7429caef812e7a4d58bb0995337e4cf61  sqlc.tar.gz" | sha256sum -c -
+          mkdir sqlc-bin
+          tar -xzf sqlc.tar.gz -C sqlc-bin sqlc
+          echo "$RUNNER_TEMP/sqlc-bin" >> "$GITHUB_PATH"
       - name: Verify
         shell: bash
         run: |

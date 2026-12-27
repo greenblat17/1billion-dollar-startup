@@ -30,7 +30,11 @@ type fixture struct {
 func TestTextContract(t *testing.T) {
 	services := map[string]routers.Router{}
 	for _, service := range []string{"agent", "core"} {
-		doc, err := openapi3.NewLoader().LoadFromFile("../../../" + service + "/openapi/text-v1.yaml")
+		dir := service
+		if service == "core" {
+			dir = "core/api"
+		}
+		doc, err := openapi3.NewLoader().LoadFromFile("../../../" + dir + "/openapi/text-v1.yaml")
 		if err != nil {
 			t.Fatal(err)
 		}

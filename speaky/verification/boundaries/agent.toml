@@ -1,0 +1,16 @@
+# TG-09 should activate these contracts once the packages exist.
+[[tool.importlinter.contracts]]
+name = "Keep HTTP, SDKs and concrete adapters outside runtimes.text. Inject protocols in main."
+type = "forbidden"
+source_modules = ["speaky_agent.runtimes.text"]
+forbidden_modules = [
+    "speaky_agent.api.text", "fastapi", "livekit", "psycopg", "speaky_agent.runtimes.livekit",
+    "speaky_agent.infrastructure.speaky_core", "speaky_agent.infrastructure.persistence",
+    "speaky_agent.infrastructure.models",
+]
+
+[[tool.importlinter.contracts]]
+name = "Call runtimes.text from api.text. Configure adapters in main."
+type = "forbidden"
+source_modules = ["speaky_agent.api.text"]
+forbidden_modules = ["speaky_agent.infrastructure", "speaky_agent.runtimes.livekit", "psycopg", "livekit"]

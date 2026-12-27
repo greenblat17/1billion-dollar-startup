@@ -2,7 +2,7 @@
 // versions:
 //   sqlc v1.20.0
 
-package studentdb
+package generated
 
 import (
 	"context"

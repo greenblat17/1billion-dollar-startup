@@ -1,4 +1,4 @@
-package students_test
+package service_test
 
 import (
 	"context"
@@ -15,7 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/repository"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/service"
 )
 
 func database(t *testing.T, tracer pgx.QueryTracer) *sql.DB {
@@ -39,21 +41,21 @@ func database(t *testing.T, tracer pgx.QueryTracer) *sql.DB {
 	return db
 }
 
-func start() students.TelegramUpdate {
+func start() service.TelegramUpdate {
 	uid := 1 + rand.Int64N(1<<52-1)
-	return students.TelegramUpdate{VerifiedUserID: uid, SenderID: uid, IsStart: true}
+	return service.TelegramUpdate{VerifiedUserID: uid, SenderID: uid, IsStart: true}
 }
 
-func resolve(t *testing.T, store students.Store, update students.TelegramUpdate) students.StudentID {
+func resolve(t *testing.T, svc *service.Service, update service.TelegramUpdate) entity.StudentID {
 	t.Helper()
-	id, err := store.ResolveStudent(t.Context(), update)
+	id, err := svc.ResolveStudent(t.Context(), update)
 	if err != nil || id == "" || string(id) == strconv.FormatInt(update.SenderID, 10) {
 		t.Fatalf("expected a Core ID, got %q, err=%v", id, err)
 	}
 	return id
 }
 
-func checkRegistration(t *testing.T, db *sql.DB, uid int64, want students.StudentID) {
+func checkRegistration(t *testing.T, db *sql.DB, uid int64, want entity.StudentID) {
 	t.Helper()
 	var count int
 	var id string
@@ -72,9 +74,9 @@ func checkRegistration(t *testing.T, db *sql.DB, uid int64, want students.Studen
 func TestStartPreservesProfileAndCurrentGoal(t *testing.T) {
 	ctx := t.Context()
 	db := database(t, nil)
-	store := students.Store{DB: db}
+	svc := service.New(repository.NewPostgres(db))
 	a, b := start(), start()
-	id := resolve(t, store, a)
+	id := resolve(t, svc, a)
 	checkRegistration(t, db, a.SenderID, id)
 
 	_, err := db.ExecContext(ctx, "INSERT INTO core.students (telegram_user_id) VALUES ($1)", a.SenderID)
@@ -98,28 +100,28 @@ func TestStartPreservesProfileAndCurrentGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := resolve(t, store, a); got != id {
+	if got := resolve(t, svc, a); got != id {
 		t.Fatalf("repeat /start changed id from %q to %q", id, got)
 	}
 	a.IsStart = false
-	if got := resolve(t, store, a); got != id {
+	if got := resolve(t, svc, a); got != id {
 		t.Fatalf("message resolved to %q, want %q", got, id)
 	}
-	other := resolve(t, store, b)
+	other := resolve(t, svc, b)
 	if other == id {
 		t.Fatal("different identities resolved to the same student")
 	}
 	checkRegistration(t, db, a.SenderID, id)
 	checkRegistration(t, db, b.SenderID, other)
-	profile, err := store.Context(ctx, id)
+	profile, err := svc.GetContext(ctx, id)
 	if err != nil || profile.StudentID != id || profile.CurrentCEFR == nil || *profile.CurrentCEFR != "B2" {
 		t.Fatalf("profile changed on repeat: %+v err=%v", profile, err)
 	}
 	if profile.Goal == nil || profile.Goal.GoalID != goalID || profile.Goal.CategoryID != "fixture-category" || profile.Goal.OriginalText != "Interview" {
 		t.Fatalf("wrong active goal after repeat: %+v", profile.Goal)
 	}
-	empty, err := store.Context(ctx, other)
-	if err != nil || empty != (students.Context{StudentID: other}) {
+	empty, err := svc.GetContext(ctx, other)
+	if err != nil || empty != (entity.StudentContext{StudentID: other}) {
 		t.Fatalf("other student inherited data: %+v err=%v", empty, err)
 	}
 }
@@ -127,31 +129,31 @@ func TestStartPreservesProfileAndCurrentGoal(t *testing.T) {
 func TestResolveRejectsUntrustedOrUnregisteredMessages(t *testing.T) {
 	ctx := t.Context()
 	db := database(t, nil)
-	store := students.Store{DB: db}
+	svc := service.New(repository.NewPostgres(db))
 	known, unknown := start(), start()
-	id := resolve(t, store, known)
+	id := resolve(t, svc, known)
 	if _, err := db.ExecContext(ctx, "UPDATE core.students SET current_cefr='B1' WHERE id=$1", id); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
 		name   string
-		update students.TelegramUpdate
+		update service.TelegramUpdate
 		want   error
 	}{
-		{"ordinary message", students.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: unknown.SenderID}, sql.ErrNoRows},
-		{"unverified start", students.TelegramUpdate{SenderID: unknown.SenderID, IsStart: true}, students.ErrUntrustedIdentity},
-		{"spoofed start", students.TelegramUpdate{VerifiedUserID: known.SenderID, SenderID: unknown.SenderID, IsStart: true}, students.ErrUntrustedIdentity},
-		{"spoofed lookup", students.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: known.SenderID}, students.ErrUntrustedIdentity},
-		{"absent identity", students.TelegramUpdate{IsStart: true}, students.ErrUntrustedIdentity},
+		{"ordinary message", service.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: unknown.SenderID}, entity.ErrNotFound},
+		{"unverified start", service.TelegramUpdate{SenderID: unknown.SenderID, IsStart: true}, entity.ErrUntrustedIdentity},
+		{"spoofed start", service.TelegramUpdate{VerifiedUserID: known.SenderID, SenderID: unknown.SenderID, IsStart: true}, entity.ErrUntrustedIdentity},
+		{"spoofed lookup", service.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: known.SenderID}, entity.ErrUntrustedIdentity},
+		{"absent identity", service.TelegramUpdate{IsStart: true}, entity.ErrUntrustedIdentity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := store.ResolveStudent(t.Context(), tc.update)
+			got, err := svc.ResolveStudent(t.Context(), tc.update)
 			if got != "" || !errors.Is(err, tc.want) {
 				t.Fatalf("got id=%q err=%v, want no ID and %v", got, err, tc.want)
 			}
 			checkRegistration(t, db, unknown.SenderID, "")
 			checkRegistration(t, db, known.SenderID, id)
-			profile, err := store.Context(t.Context(), id)
+			profile, err := svc.GetContext(t.Context(), id)
 			if err != nil || profile.StudentID != id || profile.CurrentCEFR == nil || *profile.CurrentCEFR != "B1" || profile.Goal != nil {
 				t.Fatalf("existing profile changed: %+v err=%v", profile, err)
 			}
@@ -180,13 +182,13 @@ func TestRegistrationRollsBackOnDisconnectBeforeCommit(t *testing.T) {
 		}
 		disconnected = true
 	}))
-	id, err := (students.Store{DB: broken}).ResolveStudent(ctx, update)
+	id, err := service.New(repository.NewPostgres(broken)).ResolveStudent(ctx, update)
 	if !disconnected || err == nil || id != "" {
 		t.Fatalf("disconnected=%v, registration id=%q err=%v", disconnected, id, err)
 	}
 	db := database(t, nil)
 	checkRegistration(t, db, update.SenderID, "")
-	retry := resolve(t, students.Store{DB: db}, update)
+	retry := resolve(t, service.New(repository.NewPostgres(db)), update)
 	checkRegistration(t, db, update.SenderID, retry)
 }
 
@@ -209,13 +211,13 @@ func TestConcurrentStartsBeforeFirstCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	type result struct {
-		id  students.StudentID
+		id  entity.StudentID
 		err error
 	}
 	run := func(db *sql.DB) <-chan result {
 		done := make(chan result, 1)
 		go func() {
-			id, err := (students.Store{DB: db}).ResolveStudent(ctx, update)
+			id, err := service.New(repository.NewPostgres(db)).ResolveStudent(ctx, update)
 			done <- result{id, err}
 		}()
 		return done
@@ -256,20 +258,20 @@ func TestConcurrentStartsBeforeFirstCommit(t *testing.T) {
 func TestPendingDeletionCannotBeReopened(t *testing.T) {
 	ctx := t.Context()
 	db := database(t, nil)
-	store := students.Store{DB: db}
+	svc := service.New(repository.NewPostgres(db))
 	update := start()
-	id := resolve(t, store, update)
+	id := resolve(t, svc, update)
 	if _, err := db.ExecContext(ctx, "UPDATE core.students SET deletion_requested_at=now() WHERE id=$1", id); err != nil {
 		t.Fatal(err)
 	}
 	for _, isStart := range []bool{true, false} {
 		update.IsStart = isStart
-		if got, err := store.ResolveStudent(ctx, update); got != "" || !errors.Is(err, sql.ErrNoRows) {
+		if got, err := svc.ResolveStudent(ctx, update); got != "" || !errors.Is(err, entity.ErrNotFound) {
 			t.Fatalf("pending deletion resolved to %q, err=%v", got, err)
 		}
 	}
 	checkRegistration(t, db, update.SenderID, id)
-	if profile, err := store.Context(ctx, id); profile != (students.Context{}) || !errors.Is(err, sql.ErrNoRows) {
+	if profile, err := svc.GetContext(ctx, id); profile != (entity.StudentContext{}) || !errors.Is(err, entity.ErrNotFound) {
 		t.Fatalf("pending deletion returned %+v, err=%v", profile, err)
 	}
 }
