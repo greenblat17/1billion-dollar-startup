@@ -15,7 +15,12 @@ paths:
       description: >
         Core binds the internal Student ID to the verified Telegram identity.
         It freezes the input before sending and queues later messages separately.
-        Agent compares the student and exact input, including order and text.
+        Core persists request_id across restarts. Agent assigns unique turn and output
+        message IDs. Compare validated event type, student and all business fields
+        including exact text and array order. Ignore headers, JSON key order and
+        whitespace outside strings. Required nullable fields must be explicit.
+        A different request for a busy student stays queued in Core until retry.
+        Other students may proceed independently.
         Only one turn can run per student. Replaying a running request starts
         no new execution. Only the current owner can commit the response.
       parameters:
@@ -56,6 +61,10 @@ paths:
     get:
       operationId: getTextTurn
       summary: Read the original turn without starting another execution
+      description: >
+        After a lost response, look up the original request. Wait on 202.
+        On 404, any retry must reuse the frozen input and original request_id.
+        A failed lookup does not establish absence.
       parameters:
         - $ref: '#/components/parameters/CorrelationID'
         - $ref: '#/components/parameters/StudentID'
@@ -87,7 +96,9 @@ paths:
         can advance unknown to accepted for the same binding, never the reverse.
         Agent verifies the original student, request, turn and message.
         Only accepted on the saved final message can complete its bound workflow once.
-        A late receipt cannot complete a different workflow.
+        A late receipt cannot complete a different workflow. If the acknowledgement
+        is lost, retry the same receipt without duplicating history or sending again.
+        Never present an unconfirmed message to the model as delivered.
       parameters:
         - $ref: '#/components/parameters/CorrelationID'
         - $ref: '#/components/parameters/StudentID'
@@ -269,7 +280,9 @@ components:
           properties:
             code: { type: string }
             message: { type: string, minLength: 1 }
-            retryable: { type: boolean }
+            retryable:
+              type: boolean
+              description: Retry the same call with the original key and business payload only.
     NullableID:
       type: string
       nullable: true

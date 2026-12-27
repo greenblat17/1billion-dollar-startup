@@ -9,7 +9,7 @@
 | [SP-03. Frontend](SP-03-frontend.md) | v1.1 | Архитектура и интерфейс Mini App |
 | [SP-04. Testing](SP-04-testing.md) | v1.1 | Архитектура проверок и оценок |
 | [План переписывания и миграции](migration-plan.md) | 11 декабря 2026, без номера версии | Структура репозитория и этапы миграции |
-| [Текстовый контракт Core и Agent](text-contract.md) | v1 | TG-06. OpenAPI и проверка примеров текстового пилота |
+| Текстовый контракт [Core](../core/api/openapi/text-v1.yaml) и [Agent](../agent/openapi/text-v1.yaml) | v1 | TG-06. [HTTP-примеры](../verification/text/cases.json) и [доставка](../verification/text/delivery.json) |
 | [Инженерный стандарт](engineering-quality.md) | Черновик, без номера версии | Требования к изменениям, проверкам и доказательствам |
 
 Для приёмки задачи используй [цикл работы в T3 Code](engineering-quality.md#приёмка-задачи-в-t3-code), [формат доказательств](verification-evidence.md) и [инструкцию независимому ревьюеру](independent-review.md).

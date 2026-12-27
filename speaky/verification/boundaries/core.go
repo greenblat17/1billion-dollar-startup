@@ -23,7 +23,7 @@ const internal = "internal/"
 
 func within(path, root string) bool { return path == root || strings.HasPrefix(path, root+"/") }
 
-func forbidden(pkg, dep string, direct bool) string {
+func forbidden(pkg, dep string, direct, integration bool) string {
 	if within(dep, "cmd") {
 		return "CORE-CMD: move shared code out of cmd"
 	}
@@ -31,8 +31,14 @@ func forbidden(pkg, dep string, direct bool) string {
 	handler := local && within(rest, "handlers")
 	target := strings.TrimPrefix(dep, internal)
 	owner, tail, _ := strings.Cut(target, "/")
-	if direct && strings.HasPrefix(dep, internal) && within(tail, "internal") && !within(pkg, internal+owner) {
+	if within(pkg, "cmd") && strings.HasPrefix(dep, internal) && !within(dep, "internal/app") {
+		return "CORE-ENTRY: assemble dependencies in internal/app"
+	}
+	if direct && strings.HasPrefix(dep, internal) && (within(tail, "internal") || within(tail, "repository/generated")) && !within(pkg, internal+owner) {
 		return "CORE-PRIVATE: use the owning module's public operations"
+	}
+	if direct && within(tail, "repository/generated") && !within(pkg, internal+owner+"/repository") {
+		return "CORE-PRIVATE: use the repository instead of generated queries"
 	}
 	if within(pkg, "internal/platform") {
 		if strings.HasPrefix(dep, internal) && owner != "platform" {
@@ -40,13 +46,25 @@ func forbidden(pkg, dep string, direct bool) string {
 		}
 		return ""
 	}
-	if !strings.HasPrefix(pkg, internal) || domain == "studentapi" {
+	if !strings.HasPrefix(pkg, internal) || domain == "studentapi" || domain == "app" {
 		return ""
 	}
+	driver := within(dep, "database/sql") || within(dep, "github.com/jackc/pgx") || within(dep, "github.com/lib/pq")
+	if within(dep, "internal/app") {
+		return "CORE-LAYER: application assembly imports modules, never the reverse"
+	}
+	if within(rest, "entity") && strings.HasPrefix(dep, internal) && !within(dep, pkg) {
+		return "CORE-LAYER: keep entities independent"
+	}
+	if within(rest, "repository") && within(tail, "service") {
+		return "CORE-LAYER: keep services out of repositories"
+	}
 	if handler {
-		if within(dep, "database/sql") || within(dep, "github.com/jackc/pgx") || within(dep, "github.com/lib/pq") || within(tail, "internal/studentdb") {
+		if driver || within(tail, "repository") {
 			return "CORE-HANDLER-DB: call the domain operation instead of accessing SQL"
 		}
+	} else if !integration && !within(rest, "repository") && (driver || within(tail, "repository")) {
+		return "CORE-LAYER: inject the repository through the service interface"
 	} else if within(dep, "net/http") || within(dep, "github.com/go-chi/chi") || within(tail, "handlers") || within(dep, "internal/studentapi") {
 		return "CORE-TRANSPORT: move HTTP dependencies to the module's handlers"
 	}
@@ -143,6 +161,22 @@ func main() {
 		if err != nil {
 			return err
 		}
+		if within(pkg, "cmd") {
+			if d.Name() != "main.go" || file.Name.Name != "main" {
+				fmt.Println(path, "CORE-ENTRY: keep only main.go in cmd; move tests and assembly to internal/app")
+				failed = true
+			}
+			for _, decl := range file.Decls {
+				if g, ok := decl.(*ast.GenDecl); ok && g.Tok == token.IMPORT {
+					continue
+				}
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "main" && fn.Recv == nil {
+					continue
+				}
+				fmt.Println(path, "CORE-ENTRY: move application declarations to internal/app")
+				failed = true
+			}
+		}
 		for _, imp := range file.Imports {
 			name, _ := strconv.Unquote(imp.Path.Value)
 			e := edge{pkg, path, strings.TrimPrefix(name, module)}
@@ -176,13 +210,13 @@ func main() {
 			}
 			seen[e.dep] = true
 			chain += " -> " + e.dep
-			if problem := forbidden(item.pkg, e.dep, e == item); problem != "" {
+			if problem := forbidden(item.pkg, e.dep, e == item, strings.HasSuffix(item.file, "_integration_test.go")); problem != "" {
 				fmt.Println(chain, problem)
 				failed = true
 				return
 			}
 			// Domain operations encapsulate SQL. Handlers may call those operations.
-			if within(item.pkg, "internal/platform") || !strings.HasPrefix(item.pkg, internal) || strings.Contains(item.pkg+"/", "/handlers/") {
+			if within(item.pkg, "internal/platform") || within(item.pkg, "internal/app") || !strings.HasPrefix(item.pkg, internal) || strings.Contains(item.pkg+"/", "/handlers/") {
 				return
 			}
 			if strings.HasPrefix(e.dep, internal) {

@@ -276,6 +276,7 @@ def check_delivery_traces(cases):
         if name != "failed":
             assert trace["events"][-1] == "repeat-receipt"
         covered.add((name, len(sent)))
+    assert any(trace["events"][:2] == ["restart", "reserve"] for trace in traces)
     assert covered == {
         ("unknown-before", 0),
         ("unknown-before", 1),
@@ -290,9 +291,9 @@ def main():
         raise SystemExit("Assertions required")
     specs = {
         service: OpenAPI.from_file_path(
-            HERE.parents[1] / service / "openapi/text-v1.yaml"
+            HERE.parents[1] / directory / "openapi/text-v1.yaml"
         )
-        for service in ("agent", "core")
+        for service, directory in (("agent", "agent"), ("core", "core/api"))
     }
     examples = json.loads((HERE / "cases.json").read_text())
     cases = {case["name"]: case for case in examples}

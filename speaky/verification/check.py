@@ -185,10 +185,12 @@ def audit(core, agent):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("verify", "verify-boundaries", "verify-core", "verify-agent", "verify-fixtures", "audit"))
+    parser.add_argument("target", choices=("generate", "verify", "verify-boundaries", "verify-core", "verify-agent", "verify-fixtures", "audit"))
     target = parser.parse_args().target
     with tempfile.TemporaryDirectory(prefix="speaky-check-") as directory:
         context = Path(directory)
+        if target == "generate":
+            generation.generate(SPEAKY / "core", run)
         if target == "audit":
             audit(copy_service("core", context), copy_service("agent", context))
         if target in {"verify", "verify-core", "verify-boundaries", "verify-fixtures"}:
