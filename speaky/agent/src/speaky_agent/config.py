@@ -1,6 +1,16 @@
+from typing import Self
+from urllib.parse import urlsplit
+
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict
-from pydantic import SecretStr, field_validator
+from pydantic import (
+    NonNegativeInt,
+    PositiveFloat,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,3 +48,45 @@ class Settings(BaseSettings):
             ):
                 raise ValueError("Invalid PostgreSQL port")
         return value
+
+
+class TextSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        hide_input_in_errors=True, frozen=True, allow_inf_nan=False, str_min_length=1
+    )
+
+    core_to_agent_token: SecretStr
+    agent_to_core_token: SecretStr
+    core_url: str
+    openrouter_api_key: SecretStr
+    agent_model: str
+    agent_io_timeout: PositiveFloat
+    agent_turn_timeout: PositiveFloat
+    agent_lease_seconds: PositiveFloat
+    agent_max_body_bytes: PositiveInt
+    agent_model_retries: NonNegativeInt
+
+    @model_validator(mode="after")
+    def check_text(self) -> Self:
+        url = urlsplit(self.core_url)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username
+            or url.query
+            or url.fragment
+            or url.path not in ("", "/")
+        ):
+            raise ValueError("Invalid Core HTTPS origin")
+        secrets = (
+            self.core_to_agent_token,
+            self.agent_to_core_token,
+            self.openrouter_api_key,
+        )
+        if len(set(secrets)) != 3 or any(
+            not secret.get_secret_value().strip() for secret in secrets
+        ):
+            raise ValueError("Separate nonempty credentials required")
+        if self.agent_lease_seconds <= self.agent_turn_timeout:
+            raise ValueError("Lease must cover the turn")
+        return self

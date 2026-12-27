@@ -1,13 +1,19 @@
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx2
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from speaky_agent.config import Settings
+from speaky_agent.api.text import router
+from speaky_agent.config import Settings, TextSettings
+from speaky_agent.infrastructure.persistence import Postgres
+from speaky_agent.infrastructure.speaky_core import CoreClient
+from speaky_agent.runtimes.text import TextRuntime
 
 POSTGRES_TIMEOUT_SECONDS = 2.0
 
@@ -20,10 +26,51 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         raise RuntimeError(
             "DATABASE_URL must be set to a valid PostgreSQL URL"
         ) from None
-    yield
+    app.state.runtime = None
+    if not any(key.upper() in os.environ for key in TextSettings.model_fields):
+        yield
+        return
+
+    from speaky_agent.infrastructure.models import OpenRouter
+    from speaky_agent.runtimes.livekit import LiveKit
+
+    try:
+        config = TextSettings.model_validate({})
+    except ValidationError:
+        raise RuntimeError("Invalid Agent text configuration") from None
+    store = Postgres(
+        app.state.settings.database_url.get_secret_value(),
+        config.agent_io_timeout,
+        config.agent_lease_seconds,
+    )
+    await store.migrate()
+    app.state.token = config.core_to_agent_token.get_secret_value().encode()
+    app.state.io_timeout = config.agent_io_timeout
+    app.state.max_bytes = config.agent_max_body_bytes
+    provider = OpenRouter(
+        config.openrouter_api_key,
+        config.agent_model,
+        config.agent_io_timeout,
+        config.agent_model_retries,
+    )
+    async with httpx2.AsyncClient(
+        base_url=config.core_url,
+        timeout=config.agent_io_timeout,
+        headers={
+            "Authorization": "Bearer " + config.agent_to_core_token.get_secret_value()
+        },
+    ) as client:
+        app.state.runtime = TextRuntime(
+            store, CoreClient(client), LiveKit(provider), config.agent_turn_timeout
+        )
+        try:
+            yield
+        finally:
+            app.state.runtime = None
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(router)
 
 
 @app.get("/health/live")
