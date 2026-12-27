@@ -1,4 +1,4 @@
-package main
+package health
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 )
 
 func TestHealthLive(t *testing.T) {
-	router := healthRouter(func(context.Context) error {
+	router := Router(func(context.Context) error {
 		t.Fatal("liveness queried readiness")
 		return nil
 	})
@@ -22,7 +22,7 @@ func TestHealthLive(t *testing.T) {
 
 func TestHealthReady(t *testing.T) {
 	var checkError error
-	router := healthRouter(func(context.Context) error { return checkError })
+	router := Router(func(context.Context) error { return checkError })
 
 	tests := []struct {
 		name string

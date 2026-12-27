@@ -39,7 +39,7 @@ LiveKit 1.9.9 и оба API. Compose ждёт готовности БД. Одн�
 | Сервис | Адрес по умолчанию | Проверка |
 | --- | --- | --- |
 | Agent | http://127.0.0.1:18000 | Готов после асинхронного `SELECT 1`. Тайм-аут подключения и запроса вместе составляет 2 с |
-| Core | http://127.0.0.1:18080 | Готов при доступной БД, наличии схемы core и применённой миграции 1 |
+| Core | http://127.0.0.1:18080 | Готов при доступной БД, наличии схемы core и применённой миграции 2 |
 | LiveKit | http://127.0.0.1:17880 | RoomService.ListRooms с ключом local и LIVEKIT_SECRET |
 | PostgreSQL | postgres:5432 во внутренней сети | База speaky, отдельные роли agent и core |
 
@@ -47,6 +47,19 @@ LiveKit 1.9.9 и оба API. Compose ждёт готовности БД. Одн�
 `GET /health/ready` возвращает 200 при готовности и 503 при отказе.
 После восстановления БД следующий успешный запрос возвращает 200.
 LiveKit не участвует в проверке Agent. Здесь проверяется только API LiveKit.
+
+### Контекст ученика для Agent
+
+Для отдельного HTTPS-входа Core задай все пять переменных. Без них работает только HTTP-порт проверок состояния. Частичная конфигурация останавливает запуск.
+
+- `CORE_CONTEXT_ADDR` задаёт адрес и порт в приватной сети.
+- `CORE_TLS_CERT_FILE` и `CORE_TLS_KEY_FILE` указывают на файлы сертификата и ключа, доступные процессу Core.
+- `AGENT_TO_CORE_TOKEN` передавай через окружение из хранилища секретов.
+- `CORE_CONTEXT_TIMEOUT` задаёт положительную длительность Go для чтения запроса и обращения к БД. Бюджет записи ответа учитывает оба этапа. Численные параметры согласуются в TG-07.
+
+Agent вызывает [GET Student Context](core/api/openapi/text-v1.yaml) с Bearer-токеном, X-Correlation-ID и X-Student-ID из доверенного turn. /start передаёт в Go только проверенный ingress. Запись цели и обработка webhook относятся к TG-13 и TG-08.
+
+После изменения SQL, схемы БД или OpenAPI выполни `make generate` из `speaky/`. Для запуска тестов с временной БД используй `make verify-core`. [Ручной запуск Core](core/README.md).
 
 ### Проверка отказа и восстановления
 
@@ -62,10 +75,11 @@ LiveKit не участвует в проверке Agent. Здесь прове
 
 ## Проверки
 
-Установи Go версии из [core/go.mod](core/go.mod), uv 0.7.8 и Python из [agent/.python-version](agent/.python-version). Например, для установки uv через pipx используй `pipx install uv==0.7.8`. Из каталога `speaky/`:
+Для полного прогона нужны Docker Compose v2 и [sqlc v1.20.0](https://github.com/sqlc-dev/sqlc/releases/tag/v1.20.0) в PATH. Проверь версию командой `sqlc version`. Установи Go версии из [core/go.mod](core/go.mod), uv 0.7.8 и Python из [agent/.python-version](agent/.python-version). Например, для установки uv через pipx используй `pipx install uv==0.7.8`. Из каталога `speaky/`:
 
 ```sh
 uv python install "$(cat agent/.python-version)"
+make verify-boundaries  # границы реального кода без Docker и sqlc
 make verify
 ```
 
@@ -78,6 +92,21 @@ make verify
 | Статус | Проверки | Когда подключить |
 | --- | --- | --- |
 | NOT APPLICABLE | TypeScript strict, ESLint, Prettier, Knip, pnpm audit, Vitest/Playwright по применимости | Первое изменение Mini App, SP-03 и SP-04 |
-| ACTIVE | [Текстовый OpenAPI v1 и общие примеры Go и Python](docs/text-contract.md) | В make verify. Сравнение версий при следующем изменении, проверка генерации при появлении генератора |
+| ACTIVE | OpenAPI v1 [Core](core/api/openapi/text-v1.yaml) и [Agent](agent/openapi/text-v1.yaml), [общие примеры](verification/text/cases.json) | В make verify. Сравнение версий при следующем изменении, генерация getStudentContext проверяется в Core |
 | NOT APPLICABLE | Проверки владения бизнес-фактами, переходов состояний и атомарности в работающих сервисах | Карточки, которые вводят соответствующий контракт или операцию, SP-01 и SP-02 |
 | NOT APPLICABLE | Продуктовые E2E и AI evals | TG-11, TG-12 и TG-15 по своим критериям. Harness развивается по SP-04, verify-speaky после первого рабочего вертикального среза |
+
+
+### Границы и интеграционные тесты TG-21
+
+`make verify-boundaries` проверяет границы модулей, а `make verify-fixtures` запускает [примеры нарушений](verification/boundaries/__init__.py). Обе команды работают без Docker.
+
+`verify-agent` и полный прогон отдельно запускают [контракты TG-09](verification/boundaries/agent.toml)
+на синтетических пакетах. При реализации TG-09 перенеси контракты в pyproject.toml реального Agent
+и адаптируй примеры. На ревью проверь смысл операций, SQL, собранный динамически, и границы транзакций.
+
+`make verify-core` проверяет генерацию во временной копии и запускает [интеграционные тесты](verification/postgres.py) на одноразовой PostgreSQL 17 под ролью `core`. Если `make generate` сообщает о лишних файлах, проверь их вручную.
+
+Для PR с базой вне main запусти Speaky Engineering вручную через workflow_dispatch на ветке PR.
+Сверь head_sha запуска с текущим head PR, результат Speaky Verify и артефакт speaky-verify.
+После изменения head нужен новый запуск.

@@ -1141,13 +1141,15 @@ flowchart TD
  H --> K[Ack to Agent history]
 ```
 
-**Generated** означает, что ответ сохранён Agent. **Accepted** означает, что Telegram принял отправку. Это не подтверждает чтение пользователем. В текстовом MVP (TG-06, решение владельца от 26.12.2026) Core отправляет каждое сообщение в Telegram один раз. Подтверждение даёт accepted, явный отказ даёт failed, при неопределённом исходе сохраняем unknown. Продолжаем диалог без автоматической повторной отправки и новой генерации.
+**Generated** означает, что ответ сохранён Agent. **Accepted** означает, что Telegram принял отправку. Это не подтверждает чтение пользователем. В текстовом MVP (TG-06, решение владельца от 26.12.2026) Core допускает не более одной попытки отправки каждого сообщения в Telegram. Подтверждение даёт accepted, явный отказ даёт failed, при неопределённом исходе сохраняем unknown. Продолжаем диалог без автоматической повторной отправки и новой генерации.
+
+До вызова Telegram Core надёжно фиксирует начало попытки. При перезапуске до этой отметки отправляет сохранённое сообщение в порядке очереди. Если попытка начата, но исход не записан, выставляет `unknown`, даже если сбой произошёл до сетевого вызова. Это допускает потерю сообщения. При подтверждении сохраняет внешний ID в пределах чата. См. [сценарии доставки](../verification/text/delivery.json).
 
 ### 7.2. Сервисные уведомления
 
 Сервисное сообщение сообщает факт: урок состоится, оплата подтверждена или программа готова. Для него не нужно просить LLM сочинять текст и рисковать неверным временем. Agent генерирует разговорные ответы. Core планирует напоминания при создании урока; изменение записи делает старые задания неактуальными.
 
-Production webhook, local long polling; durable persist incoming update до ACK, dedup по update_id. `/start` единственный entry регистрации. Debounce группирует сообщения одного student по quiet/max window (2/8 sec только пример, TBD). Frozen batch immutable, stable request_id; сообщения во время active text/voice накапливаются, после остановки объединяются в следующий turn (V2), без отмены текущего turn. Во время voice молчим, не отправляем автоматический ответ; после gate release не ждать Initial Assessment/Observations. Core Worker синхронно ждёт Agent HTTP response, на timeout/unknown повтор того же request_id, безопасное восстановление. Следующий text возможен после durable persist предыдущего ответа для delivery, не ждёт Telegram accepted. До final delivery ack Agent продолжает по подтверждённым Core facts: не повторяет уже сохранённые цель/запись; завершает Onboarding только по accepted final message, привязанному к его существующему workflow/message ID. Поздний ack не завершает иной workflow; Core сообщает delivery facts, а Agent применяет собственный guard (CSAR-007). Если turn окончательно failed, безопасно остановить, уведомить и продолжать, не заявлять ложный business outcome.
+Production webhook, local long polling; durable persist incoming update до ACK, dedup по update_id в пределах бота. Бот и чат остаются в Core, исходный message_id уникален в пределах чата. `/start` единственный entry регистрации. Debounce группирует сообщения одного student по quiet/max window (2/8 sec только пример, TBD). Frozen batch immutable, stable request_id; сообщения во время active text/voice накапливаются, после остановки объединяются в следующий turn (V2), без отмены текущего turn. Во время voice молчим, не отправляем автоматический ответ; после gate release не ждать Initial Assessment/Observations. Core Worker синхронно ждёт Agent HTTP response, на timeout/unknown повтор того же request_id, безопасное восстановление. Следующий text возможен после durable persist предыдущего ответа для delivery, не ждёт Telegram accepted. До final delivery ack Agent продолжает по подтверждённым Core facts: не повторяет уже сохранённые цель/запись; завершает Onboarding только по accepted final message, привязанному к его существующему workflow/message ID. Поздний ack не завершает иной workflow; Core сообщает delivery facts, а Agent применяет собственный guard (CSAR-007). Если turn окончательно failed, безопасно остановить, уведомить и продолжать, не заявлять ложный business outcome.
 
 Core формирует deterministic service messages; Agent — conversational responses. Relevant delivered service messages и delivery receipts передаются Agent history без нового AI loop. Accepted Telegram означает provider accepted, не read. Durable delivery per message, порядок dialog relative, один in-flight send на chat; urgent reminders могут обойти retrying dialogue, не ломая относительный порядок остальных dialog messages. Stable payload и delivery ID, не regenerating LLM response. Для текстового MVP при unknown не повторяем отправку даже после перезапуска. Возможна потеря сообщения. Повтор receipt между сервисами допустим. За пределами текстового пилота сохраняется D1 с ограниченным повтором того же сообщения и риском дубля. Proposed statuses Pending/Sending/Accepted/Unknown/Failed/Cancelled.
 
@@ -2042,27 +2044,21 @@ flowchart LR
  U --> L[Thin LLM client]
 ```
 
+### CORE-ADR-101. Границы модулей и входы Core
+
+У Agent общий приватный HTTPS-вход с проверкой Bearer. Health доступен отдельно без токена Agent. Без настроек HTTPS запускается только health, при неполной конфигурации запуск прерывается.
+
+Для текстового пилота [TG-06](https://app.notion.com/p/433045c3d57681caad8af31eca1069e6) оба сервиса передают исходный X-Correlation-ID, проверяют принадлежность данных независимо от сервисного токена и не логируют секреты и тела сообщений. Модель не задаёт идентификаторы доступа. Ключи запросов и операций уникальны в пределах инициатора и вида операции. Если request_id недоступен, получатель назначает технический ID попытки для ошибки. Вызовы требуют конечного тайм-аута. Значения тайм-аутов, лимитов размера и частоты согласуются до настройки соответствующего сервиса.
+
+TG-08 определяет транспорт Telegram. Для webhook нужен отдельный маршрут со своей проверкой подлинности. Для `/start` регистрация получает независимо проверенный идентификатор отправителя.
+
+До утверждения Goal Map категория `fixture-category` используется только в тестах. TG-13 добавляет `updateGoal` и `getOperationResult` в ту же группу Agent, что и `getStudentContext`. Цель и результат операции сохраняются атомарно по [контракту Core](../core/api/openapi/text-v1.yaml). Вызовы внешних сервисов внутри транзакции запрещены.
+
 ### Выбранные технологии и организация кода
 
-MUST Go idiomatic modular monolith, pgx + sqlc + Goose, Chi + oapi-codegen, River contingent on spike, thin LLM Client, API/Worker same source, slog + OpenTelemetry + OpenObserve + Langfuse (R-006). Prompts/versioned catalogs in Git; typed LLM structured output and schema validation; no generic AI orchestration framework in Core. OpenRouter was proposed, exact provider/config TBD. Python Agent stack remains SP-01, TypeScript Mini App. Local compose PostgreSQL+pgvector and LiveKit from SP-01 F01; Core configuration/migrations/health/readiness integrate; target deployment unified Docker Compose including observability; separate implementation tasks after main functionality (INFRA-Q06 B), exact sizing/config TBD. Example organization SHOULD:
+MUST Go idiomatic modular monolith, pgx + sqlc + Goose, Chi + oapi-codegen, River contingent on spike, thin LLM Client, API/Worker same source, slog + OpenTelemetry + OpenObserve + Langfuse (R-006). Prompts/versioned catalogs in Git; typed LLM structured output and schema validation; no generic AI orchestration framework in Core. OpenRouter was proposed, exact provider/config TBD. Python Agent stack remains SP-01, TypeScript Mini App. Local compose PostgreSQL+pgvector and LiveKit from SP-01 F01; Core configuration/migrations/health/readiness integrate; target deployment unified Docker Compose including observability; separate implementation tasks after main functionality (INFRA-Q06 B), exact sizing/config TBD.
 
-```text
-core/
-  cmd/api/
-  cmd/worker/
-  internal/students/
-  internal/lessons/
-  internal/learning/{catalog,analysis,roadmap,execution}/
-  internal/billing/
-  internal/telegram/
-  internal/notifications/
-  internal/platform/{db,queue,llm,auth,observability}/
-  api/openapi/
-  migrations/
-  catalogs/
-  prompts/
-  tests/
-```
+Future modules include lessons, learning (catalog, analysis, roadmap, execution), billing, Telegram and notifications. Keep queue, LLM and observability infrastructure shared.
 
 Avoid artificial abstraction layers and package cycles; domain rules testable without network; use cases orchestrate tx, adapters isolate external calls. Generated sqlc and API types not domain authority; stable contracts checked in CI. No universal repository or dependency injection framework required. Deployment one API process and Worker process scalable independently, same codebase/config version; migrations before serving, graceful drain, health checks distinguish dependencies; scaling must preserve concurrency invariants. Suggested sequencing: infrastructure/catalog/model → student/lesson/telegram reliable paths → Agent contracts → learning execution/analysis/roadmap → delivery and scheduling → founder payment integration → end-to-end harness; exact implementation backlog separate, not created here. Dedicated Unified Observability integration/verification tasks follow main implementation per INFRA-Q06 B; security/payload policy verified before enabling production capture. R-005 test/evaluation requirements remain part of functional work.
 
@@ -2869,7 +2865,7 @@ No new autonomous decisions by coding-agents for these unresolved rules. In part
 
 ### 15.1. CORE-ADR register (reconstructed paraphrases)
 
-The following 100 IDs preserve the coverage of the available decision summary. They are not verbatim ADR texts. Status default agreed in discussion; later overrides identified explicitly. Section references point to consolidated effective semantics.
+The first 100 IDs preserve the coverage of the available decision summary. They are not verbatim ADR texts. Status default agreed in discussion; later overrides identified explicitly. Section references point to consolidated effective semantics.
 
 | ID | Effective decision / supersession | Section |
 |---|---|---|
@@ -2973,6 +2969,7 @@ The following 100 IDs preserve the coverage of the available decision summary. T
 | CORE-ADR-098 | Unified slog/logging + OTel Collector + OpenObserve + Langfuse; JSON, W3C, 100% sampling, retention, privacy and diagnostic access R-006 | §12–13 |
 | CORE-ADR-099 | Unit/Integration/Contract/E2E + component/system LLM Evaluations with deterministic validation + separate Judge; Git datasets and rubrics R-005 | §12–13 |
 | CORE-ADR-100 | Spikes and DoD; provider payments founder-owned; R-006.7 B deferred observability tasks and final verification, no mandatory upfront unified spike | §12–13 |
+| CORE-ADR-101 | [TG-19](https://app.notion.com/p/442045c3d57681839c51c762cb3bcb74) · Входы Core и границы транзакций, принято | §12 |
 
 ### 15.2. CR register
 

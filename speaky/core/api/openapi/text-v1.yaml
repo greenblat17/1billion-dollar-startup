@@ -38,12 +38,17 @@ paths:
       summary: Save the student's current goal
       description: >
         Agent persists operation_id and the exact business payload before calling.
-        Core checks ownership and compares student_id, category_id and original_text.
+        Agent uses the student from the saved turn and keeps operation_id across restarts.
+        Core checks ownership even on replay. Compare validated student_id, category_id
+        and exact original_text, ignoring execution, headers, JSON object key order
+        and whitespace outside strings. Required nullable fields must be explicit.
         A committed replay returns the original result even after lease expiry.
         For a new effect Core locks the student and checks the registered execution
         and deadline at Core time. An invalid or expired grant returns 403.
         Core commits the goal and result atomically. For distinct operation IDs
-        the last successful write wins and the goal ID stays the same.
+        the last successful write wins and the goal ID stays the same. No client
+        version is required. Replaying a prior write never overwrites a later one.
+        No network calls are allowed while holding the lock.
       parameters:
         - $ref: '#/components/parameters/CorrelationID'
         - $ref: '#/components/parameters/StudentID'
@@ -71,7 +76,9 @@ paths:
     get:
       operationId: getOperationResult
       summary: Recover the result of a goal write after a lost response
-      description: A missing result permits retry with the same operation ID and payload.
+      description: >
+        Wait on 202. A confirmed absence (404) permits retry with the same
+        operation ID and payload. A failed lookup does not establish absence.
       parameters:
         - $ref: '#/components/parameters/CorrelationID'
         - $ref: '#/components/parameters/StudentID'
@@ -242,7 +249,9 @@ components:
           properties:
             code: { type: string }
             message: { type: string, minLength: 1 }
-            retryable: { type: boolean }
+            retryable:
+              type: boolean
+              description: Retry the same call with the original key and business payload only.
     StudentContext:
       type: object
       additionalProperties: false

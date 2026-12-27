@@ -4,7 +4,7 @@
     "receipt": "unknown-before", "sent": [], "completed": []
   },
   {
-    "events": ["reserve", "send", "refused", "restart"],
+    "events": ["restart", "reserve", "send", "refused", "restart"],
     "receipt": "failed", "sent": [{"message_id": "m2", "text": "Что обсудим?"}], "completed": []
   },
   {
