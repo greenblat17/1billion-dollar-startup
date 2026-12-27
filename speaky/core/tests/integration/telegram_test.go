@@ -54,6 +54,7 @@ type botAPI struct {
 	updates []entity.Update
 	offsets []int64
 	status  int
+	replay  bool
 }
 
 func (b *botAPI) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -67,7 +68,7 @@ func (b *botAPI) RoundTrip(req *http.Request) (*http.Response, error) {
 	b.offsets = append(b.offsets, offset)
 	var result []string
 	for _, u := range b.updates {
-		if u.UpdateID >= offset {
+		if b.replay || u.UpdateID >= offset {
 			result = append(result, fmt.Sprintf(`{"update_id":%d,"message":{"chat":{"type":"private","id":%d},"from":{"id":%d},"message_id":%d,"text":%q}}`, u.UpdateID, u.ChatID, u.SenderID, u.MessageID, u.Text))
 		}
 	}
@@ -90,6 +91,8 @@ func TestTelegramCommitAndOffset(t *testing.T) {
 	third := message(uid, 23, "world")
 	b := &botAPI{t: t, updates: []entity.Update{first, second, third}, status: 200}
 	observer := database(t, nil)
+	const countJobs = "SELECT count(*) FROM core.river_job WHERE kind='telegram_freeze'"
+	baseline := value[int](t, observer, countJobs)
 	arrived, release := make(chan struct{}), make(chan struct{})
 	commits := 0
 	db := database(t, beforeCommit(func(ctx context.Context, c *pgx.Conn) {
@@ -119,6 +122,9 @@ func TestTelegramCommitAndOffset(t *testing.T) {
 		t.Helper()
 		n := value[int](t, observer, "SELECT count(*) FROM core.telegram_updates WHERE bot_id=$1", uid)
 		j := value[int](t, observer, `SELECT count(*) FROM core.river_job j JOIN core.telegram_turns r ON (j.args->>'turn_id')::bigint=r.id JOIN core.students s ON r.student_id=s.id WHERE s.telegram_user_id=$1`, uid)
+		if delta := value[int](t, observer, countJobs) - baseline; delta != jobs {
+			t.Fatalf("independent River job count=%d, want %d", delta, jobs)
+		}
 		if n != sources || j != jobs {
 			t.Fatalf("sources=%d jobs=%d, want %d/%d", n, j, sources, jobs)
 		}
