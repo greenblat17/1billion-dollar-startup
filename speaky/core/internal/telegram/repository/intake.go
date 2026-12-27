@@ -12,7 +12,10 @@ import (
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/repository/generated"
 )
 
-type ResolveStudent func(context.Context, *sql.Tx, dto.TelegramUpdate) (students.StudentID, error)
+type Students interface {
+	Resolve(context.Context, *sql.Tx, dto.TelegramUpdate) (students.StudentID, error)
+	LockForTurn(context.Context, *sql.Tx, students.StudentID) (bool, error)
+}
 
 func (s *Store) Accept(ctx context.Context, u entity.Update) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -36,7 +39,7 @@ func (s *Store) Accept(ctx context.Context, u entity.Update) error {
 		return tx.Commit()
 	}
 	start := u.Text == "/start"
-	student, err := s.resolve(ctx, tx, dto.TelegramUpdate{VerifiedUserID: u.ChatID, SenderID: u.SenderID, IsStart: start})
+	student, err := s.students.Resolve(ctx, tx, dto.TelegramUpdate{VerifiedUserID: u.ChatID, SenderID: u.SenderID, IsStart: start})
 	if errors.Is(err, students.ErrNotFound) {
 		return tx.Commit()
 	}

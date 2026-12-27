@@ -19,6 +19,10 @@ func NewPostgres(db *sql.DB) *Postgres { return &Postgres{db: db, queries: gener
 
 func InTransaction(tx *sql.Tx) *Postgres { return &Postgres{queries: generated.New(tx)} }
 
+func (p *Postgres) LockStudentForTurn(ctx context.Context, id entity.StudentID) (bool, error) {
+	return p.queries.LockStudentForTurn(ctx, string(id))
+}
+
 func (p *Postgres) FindStudent(ctx context.Context, userID int64) (entity.StudentID, error) {
 	id, err := findStudent(ctx, p.queries, userID)
 	return entity.StudentID(id), err

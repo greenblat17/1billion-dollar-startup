@@ -16,7 +16,13 @@ import (
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/migrations"
 )
 
-func Resolve(ctx context.Context, tx *sql.Tx, u dto.TelegramUpdate) (entity.StudentID, error) {
+type Students struct{}
+
+func (Students) LockForTurn(ctx context.Context, tx *sql.Tx, id entity.StudentID) (bool, error) {
+	return students.InTransaction(tx).LockStudentForTurn(ctx, id)
+}
+
+func (Students) Resolve(ctx context.Context, tx *sql.Tx, u dto.TelegramUpdate) (entity.StudentID, error) {
 	return service.New(students.InTransaction(tx)).ResolveStudent(ctx, u)
 }
 
@@ -24,7 +30,7 @@ func Run(ctx context.Context, db *sql.DB, command string) error {
 	if err := migrations.CheckReady(ctx, db); err != nil {
 		return err
 	}
-	store, err := repository.New(db, Resolve, time.Now)
+	store, err := repository.New(db, Students{}, time.Now)
 	if err != nil {
 		return err
 	}

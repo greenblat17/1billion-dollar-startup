@@ -13,6 +13,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"github.com/sqlc-dev/pqtype"
 
+	students "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/entity"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/repository/generated"
 )
@@ -25,14 +26,14 @@ func (FreezeArgs) Kind() string { return "telegram_freeze" }
 
 type Store struct {
 	river.WorkerDefaults[FreezeArgs]
-	db      *sql.DB
-	resolve ResolveStudent
-	now     func() time.Time
-	client  *river.Client[*sql.Tx]
+	db       *sql.DB
+	students Students
+	now      func() time.Time
+	client   *river.Client[*sql.Tx]
 }
 
-func New(db *sql.DB, resolve ResolveStudent, now func() time.Time, middleware ...rivertype.Middleware) (*Store, error) {
-	s := &Store{db: db, resolve: resolve, now: now}
+func New(db *sql.DB, students Students, now func() time.Time, middleware ...rivertype.Middleware) (*Store, error) {
+	s := &Store{db: db, students: students, now: now}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, s)
 	client, err := river.NewClient(riverdatabasesql.New(db), &river.Config{
@@ -84,6 +85,13 @@ func (s *Store) Work(ctx context.Context, job *river.Job[FreezeArgs]) error {
 	if blocked {
 		return river.JobSnooze(time.Second)
 	}
+	active, err := s.students.LockForTurn(ctx, tx, students.StudentID(turn.StudentID))
+	if err != nil {
+		return err
+	}
+	if !active {
+		return finish(ctx, tx, job, nil, river.JobCancel(errors.New("student pending deletion")))
+	}
 	rows, err := q.Sources(ctx, number(turn.ID))
 	if err != nil {
 		return err
@@ -93,13 +101,17 @@ func (s *Store) Work(ctx context.Context, job *river.Job[FreezeArgs]) error {
 		messages[i] = entity.Message{UpdateID: strconv.FormatInt(r.UpdateID, 10), MessageID: strconv.FormatInt(r.MessageID, 10), Text: r.Body}
 	}
 	payload, failure := entity.Freeze(turn.RequestID, turn.StudentID, turn.Kind, messages)
-	outcome := generated.FinishParams{ID: turn.ID, JobID: number(job.ID)}
+	return finish(ctx, tx, job, payload, failure)
+}
+
+func finish(ctx context.Context, tx *sql.Tx, job *river.Job[FreezeArgs], payload json.RawMessage, failure error) error {
+	outcome := generated.FinishParams{ID: job.Args.TurnID, JobID: number(job.ID)}
 	if failure != nil {
 		outcome.Failure = sql.NullString{String: failure.Error(), Valid: true}
 	} else {
 		outcome.Payload = pqtype.NullRawMessage{RawMessage: payload, Valid: true}
 	}
-	n, err := q.Finish(ctx, outcome)
+	n, err := generated.New(tx).Finish(ctx, outcome)
 	if err != nil {
 		return err
 	}

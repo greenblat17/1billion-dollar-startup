@@ -11,3 +11,7 @@ SELECT s.id, s.current_cefr, g.id AS goal_id, g.category_id, g.original_text
 FROM core.students AS s
 LEFT JOIN core.learning_goals AS g ON g.student_id = s.id AND g.active
 WHERE s.id = $1 AND s.deletion_requested_at IS NULL;
+
+-- name: LockStudentForTurn :one
+SELECT (deletion_requested_at IS NULL)::boolean AS active
+FROM core.students WHERE id = $1 FOR SHARE;

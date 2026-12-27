@@ -75,10 +75,14 @@ func (p *Poller) Poll(ctx context.Context) error {
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&reply) != nil || !reply.OK {
 		return errors.New("getUpdates response rejected")
 	}
-	for _, raw := range reply.Result {
-		if raw.ID <= 0 || raw.ID < p.offset {
+	// An offset acknowledges the previous poll. Telegram can restart numbering after a week of inactivity.
+	p.offset = 0
+	for i, raw := range reply.Result {
+		if raw.ID <= 0 || i > 0 && raw.ID <= reply.Result[i-1].ID {
 			return errors.New("unexpected update sequence")
 		}
+	}
+	for _, raw := range reply.Result {
 		m := raw.Message
 		u := entity.Update{BotID: p.botID, UpdateID: raw.ID}
 		if m.Chat.Type == "private" && m.Chat.ID > 0 && m.From.ID == m.Chat.ID && !m.From.Bot && m.ID > 0 {

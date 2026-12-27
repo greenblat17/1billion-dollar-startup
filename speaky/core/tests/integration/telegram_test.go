@@ -40,7 +40,7 @@ func value[T any](t *testing.T, db *sql.DB, query string, args ...any) T {
 
 func store(t *testing.T, db *sql.DB, now func() time.Time, hooks ...rivertype.Middleware) *repository.Store {
 	t.Helper()
-	s, err := repository.New(db, telegram.Resolve, now, hooks...)
+	s, err := repository.New(db, telegram.Students{}, now, hooks...)
 	must(t, err)
 	return s
 }
