@@ -17,11 +17,15 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
+from pydantic import SecretStr
 from starlette.types import Message as ASGIMessage
 from starlette.types import Receive, Scope, Send
+from test_livekit import Provider
 
+from speaky_agent.infrastructure.models import OpenRouter
 from speaky_agent.infrastructure.persistence import Postgres
 from speaky_agent.main import app
+from speaky_agent.runtimes.livekit import LiveKit
 from speaky_agent.runtimes.text import (
     Batch,
     Claim,
@@ -409,3 +413,47 @@ def test_text_lifespan_and_start(
             "SELECT body FROM agent.messages WHERE role='user'"
         ).fetchall() == [("/start",)]
     assert app.state.runtime is None
+
+
+@pytest.mark.parametrize("ending", ["stop", "length", "error", "eof", "provider_error"])
+def test_stream_completion(database: str, db: psycopg.Connection, ending: str) -> None:
+    core = Controlled()
+    api = client(database, core)
+    transport = Provider(ending)
+    model = LiveKit(OpenRouter(SecretStr("synthetic"), "synthetic", 5, 1, transport))
+    app.state.runtime = TextRuntime(Postgres(database, 5, 60), core, model, 15)
+    response = api.post(URL, json=batch("stream"))
+    read = api.get(URL + "/stream")
+    replay = api.post(URL, json=batch("stream"))
+    assert transport.closed and len(transport.requests) == 1
+    status = db.execute("SELECT status FROM agent.text_turns").fetchall()
+    if ending == "stop":
+        assert response.status_code == read.status_code == replay.status_code == 200
+        assert response.json() == read.json() == replay.json()
+        assert status == [("completed",)]
+        assert outputs(db, "stream") == response.json()["messages"]
+        assert [item["text"] for item in outputs(db, "stream")] == ["new reply"]
+    else:
+        assert response.status_code == read.status_code == replay.status_code == 500
+        assert status == [("failed",)]
+        assert not outputs(db, "stream")
+        assert not replay.json()["error"]["retryable"]
+        next_api = client(database, core)
+        assert next_api.post(URL, json=batch("next")).status_code == 200
+        assert core.calls == [(Profile("A1", "A"), [])]
+
+
+def test_encoded_request_id(database: str, db: psycopg.Connection) -> None:
+    adapter = Controlled()
+    api = client(database, adapter)
+    request = batch("abc/1")
+    original = api.post(URL, json=request)
+    assert original.status_code == 200
+    path = URL + "/abc%2F1"
+    lookup = api.get(path)
+    assert lookup.status_code == 200
+    assert lookup.json() == original.json() == api.post(URL, json=request).json()
+    foreign = api.get(path, headers={"X-Student-ID": "B"})
+    assert foreign.status_code == 403 and foreign.json()["error"]["code"] == "FORBIDDEN"
+    assert "messages" not in foreign.json()
+    assert len(adapter.calls) == 1

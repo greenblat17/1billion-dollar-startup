@@ -12,7 +12,8 @@ from speaky_agent.runtimes.text import Batch, HistoryItem, Message, Profile
 
 
 class Provider(httpx2.AsyncBaseTransport):
-    def __init__(self) -> None:
+    def __init__(self, ending: str = "stop") -> None:
+        self.ending = ending
         self.requests: list[str] = []
         self.closed = False
 
@@ -30,14 +31,20 @@ class Provider(httpx2.AsyncBaseTransport):
             }
             for delta, reason in [
                 ({"role": "assistant", "content": "new reply"}, None),
-                ({}, "stop"),
+                ({}, self.ending),
             ]
         ]
-        data = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+        data = f"data: {json.dumps(events[0])}\n\n"
+        if self.ending == "provider_error":
+            data += 'data: {"error":{"message":"provider failed","code":500}}\n\n'
+        elif self.ending != "eof":
+            data += f"data: {json.dumps(events[1])}\n\n"
+        if self.ending != "eof":
+            data += "data: [DONE]\n\n"
         return httpx2.Response(
             200,
             headers={"content-type": "text/event-stream"},
-            text=data + "data: [DONE]\n\n",
+            text=data,
         )
 
     async def aclose(self) -> None:
