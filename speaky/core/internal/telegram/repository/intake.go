@@ -28,7 +28,7 @@ func (s *Store) Accept(ctx context.Context, u entity.Update) error {
 		return err
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	seq, err := q.RecordUpdate(ctx, generated.RecordUpdateParams{BotID: u.BotID, UpdateID: u.UpdateID, ChatID: u.ChatID, MessageID: u.MessageID, Body: u.Text, ReceivedAt: now})
+	seq, err := q.RecordReceipt(ctx, generated.RecordReceiptParams{BotID: u.BotID, UpdateID: u.UpdateID, ReceivedAt: now})
 	if errors.Is(err, sql.ErrNoRows) {
 		return tx.Commit()
 	}
@@ -46,11 +46,28 @@ func (s *Store) Accept(ctx context.Context, u entity.Update) error {
 	if err != nil {
 		return err
 	}
-	id, err := s.batch(ctx, tx, string(student), start, now)
+	// Match Work's lock order. Eligibility may change while waiting for an existing turn.
+	var prev generated.CoreTelegramTurn
+	if !start {
+		prev, err = q.Latest(ctx, string(student))
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	active, err := s.students.LockForTurn(ctx, tx, student)
 	if err != nil {
 		return err
 	}
-	if err = q.AttachUpdate(ctx, generated.AttachUpdateParams{TurnID: number(id), Seq: seq}); err != nil {
+	if !active {
+		return tx.Commit()
+	}
+	id, err := s.batch(ctx, tx, string(student), start, now, prev)
+	if err != nil {
+		return err
+	}
+	if err = q.AttachUpdate(ctx, generated.AttachUpdateParams{
+		TurnID: number(id), Seq: seq, ChatID: u.ChatID, MessageID: u.MessageID, Body: u.Text,
+	}); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -58,16 +75,12 @@ func (s *Store) Accept(ctx context.Context, u entity.Update) error {
 
 func number(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: true} }
 
-func (s *Store) batch(ctx context.Context, tx *sql.Tx, student string, start bool, now time.Time) (int64, error) {
+func (s *Store) batch(ctx context.Context, tx *sql.Tx, student string, start bool, now time.Time, prev generated.CoreTelegramTurn) (int64, error) {
 	q := generated.New(tx)
 	next := generated.OpenTurnParams{StudentID: student, Kind: entity.Start, OpenedAt: now, DueAt: now}
 	if !start {
 		next.Kind = entity.Batch
 		next.DueAt = now.Add(entity.Quiet)
-		prev, err := q.Latest(ctx, student)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return 0, err
-		}
 		if prev.Kind == entity.Batch && !prev.Payload.Valid && !prev.Failure.Valid && now.Before(prev.DueAt) {
 			limit := prev.OpenedAt.Add(entity.Maximum)
 			if next.DueAt.After(limit) {

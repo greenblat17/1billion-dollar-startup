@@ -1,10 +1,12 @@
--- name: RecordUpdate :one
+-- name: RecordReceipt :one
 INSERT INTO core.telegram_updates (bot_id, update_id, chat_id, message_id, body, received_at)
-VALUES ($1,$2,$3,$4,$5,$6)
+VALUES ($1,$2,0,0,'',$3)
 ON CONFLICT (bot_id,update_id) DO NOTHING RETURNING seq;
 
 -- name: AttachUpdate :exec
-UPDATE core.telegram_updates SET turn_id = $1 WHERE seq = $2;
+UPDATE core.telegram_updates
+SET turn_id = $1, chat_id = $2, message_id = $3, body = $4
+WHERE seq = $5;
 
 -- name: LockChat :exec
 SELECT pg_advisory_xact_lock(sqlc.arg(chat_id)::bigint);

@@ -28,16 +28,27 @@ func (q *Queries) AssignJob(ctx context.Context, arg AssignJobParams) error {
 }
 
 const attachUpdate = `-- name: AttachUpdate :exec
-UPDATE core.telegram_updates SET turn_id = $1 WHERE seq = $2
+UPDATE core.telegram_updates
+SET turn_id = $1, chat_id = $2, message_id = $3, body = $4
+WHERE seq = $5
 `
 
 type AttachUpdateParams struct {
-	TurnID sql.NullInt64
-	Seq    int64
+	TurnID    sql.NullInt64
+	ChatID    int64
+	MessageID int64
+	Body      string
+	Seq       int64
 }
 
 func (q *Queries) AttachUpdate(ctx context.Context, arg AttachUpdateParams) error {
-	_, err := q.db.ExecContext(ctx, attachUpdate, arg.TurnID, arg.Seq)
+	_, err := q.db.ExecContext(ctx, attachUpdate,
+		arg.TurnID,
+		arg.ChatID,
+		arg.MessageID,
+		arg.Body,
+		arg.Seq,
+	)
 	return err
 }
 
@@ -227,30 +238,20 @@ func (q *Queries) Pending(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
-const recordUpdate = `-- name: RecordUpdate :one
+const recordReceipt = `-- name: RecordReceipt :one
 INSERT INTO core.telegram_updates (bot_id, update_id, chat_id, message_id, body, received_at)
-VALUES ($1,$2,$3,$4,$5,$6)
+VALUES ($1,$2,0,0,'',$3)
 ON CONFLICT (bot_id,update_id) DO NOTHING RETURNING seq
 `
 
-type RecordUpdateParams struct {
+type RecordReceiptParams struct {
 	BotID      int64
 	UpdateID   int64
-	ChatID     int64
-	MessageID  int64
-	Body       string
 	ReceivedAt time.Time
 }
 
-func (q *Queries) RecordUpdate(ctx context.Context, arg RecordUpdateParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, recordUpdate,
-		arg.BotID,
-		arg.UpdateID,
-		arg.ChatID,
-		arg.MessageID,
-		arg.Body,
-		arg.ReceivedAt,
-	)
+func (q *Queries) RecordReceipt(ctx context.Context, arg RecordReceiptParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, recordReceipt, arg.BotID, arg.UpdateID, arg.ReceivedAt)
 	var seq int64
 	err := row.Scan(&seq)
 	return seq, err
