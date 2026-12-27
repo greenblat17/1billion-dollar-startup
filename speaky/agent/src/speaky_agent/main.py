@@ -11,8 +11,10 @@ from pydantic import ValidationError
 
 from speaky_agent.api.text import router
 from speaky_agent.config import Settings, TextSettings
+from speaky_agent.infrastructure.models import OpenRouter
 from speaky_agent.infrastructure.persistence import Postgres
 from speaky_agent.infrastructure.speaky_core import CoreClient
+from speaky_agent.runtimes.livekit import LiveKit
 from speaky_agent.runtimes.text import TextRuntime
 
 POSTGRES_TIMEOUT_SECONDS = 2.0
@@ -30,9 +32,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not any(key.upper() in os.environ for key in TextSettings.model_fields):
         yield
         return
-
-    from speaky_agent.infrastructure.models import OpenRouter
-    from speaky_agent.runtimes.livekit import LiveKit
 
     try:
         config = TextSettings.model_validate({})
