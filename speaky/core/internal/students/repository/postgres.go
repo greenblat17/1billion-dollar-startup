@@ -10,23 +10,41 @@ import (
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/repository/generated"
 )
 
-type Postgres struct{ db *sql.DB }
+type Postgres struct {
+	db      *sql.DB
+	queries *generated.Queries
+}
 
-func NewPostgres(db *sql.DB) *Postgres { return &Postgres{db: db} }
+func NewPostgres(db *sql.DB) *Postgres { return &Postgres{db: db, queries: generated.New(db)} }
+
+func InTransaction(tx *sql.Tx) *Postgres { return &Postgres{queries: generated.New(tx)} }
 
 func (p *Postgres) FindStudent(ctx context.Context, userID int64) (entity.StudentID, error) {
-	id, err := findStudent(ctx, generated.New(p.db), userID)
+	id, err := findStudent(ctx, p.queries, userID)
 	return entity.StudentID(id), err
 }
 
 func (p *Postgres) RegisterStudent(ctx context.Context, userID int64) (entity.StudentID, error) {
+	if p.db == nil {
+		return register(ctx, p.queries, userID)
+	}
 	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return "", fmt.Errorf("begin registration: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	q := generated.New(tx)
+	id, err := register(ctx, generated.New(tx), userID)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit registration: %w", err)
+	}
+	return id, nil
+}
+
+func register(ctx context.Context, q *generated.Queries, userID int64) (entity.StudentID, error) {
 	if err := q.CreateIfAbsent(ctx, userID); err != nil {
 		return "", fmt.Errorf("register student: %w", err)
 	}
@@ -34,9 +52,6 @@ func (p *Postgres) RegisterStudent(ctx context.Context, userID int64) (entity.St
 	id, err := findStudent(ctx, q, userID)
 	if err != nil {
 		return "", fmt.Errorf("find registered student: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return "", fmt.Errorf("commit registration: %w", err)
 	}
 	return entity.StudentID(id), nil
 }
@@ -50,7 +65,7 @@ func findStudent(ctx context.Context, q *generated.Queries, userID int64) (strin
 }
 
 func (p *Postgres) ReadContext(ctx context.Context, id entity.StudentID) (entity.StudentContext, error) {
-	row, err := generated.New(p.db).ReadContext(ctx, string(id))
+	row, err := p.queries.ReadContext(ctx, string(id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return entity.StudentContext{}, entity.ErrNotFound
 	}

@@ -9,11 +9,13 @@ import (
 
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
+	"github.com/riverqueue/river/riverdriver/riverdatabasesql"
+	"github.com/riverqueue/river/rivermigrate"
 )
 
 const (
 	versionTable    = "public.goose_db_version"
-	requiredVersion = 2
+	requiredVersion = 3
 )
 
 //go:embed *.sql
@@ -35,13 +37,18 @@ func Up(ctx context.Context, db *sql.DB) error {
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply Core migrations: %w", err)
 	}
-	return nil
+	migrator, err := rivermigrate.New(riverdatabasesql.New(db), &rivermigrate.Config{Schema: "core"})
+	if err != nil {
+		return err
+	}
+	_, err = migrator.Migrate(ctx, rivermigrate.DirectionUp, nil)
+	return err
 }
 
 func CheckReady(ctx context.Context, db *sql.DB) error {
 	const query = `
 		SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'core')
-			AND COALESCE((
+			AND to_regclass('core.river_job') IS NOT NULL AND COALESCE((
 				SELECT is_applied FROM ` + versionTable + `
 				WHERE version_id = $1 ORDER BY id DESC LIMIT 1
 			), false)

@@ -7,6 +7,7 @@ from pathlib import Path
 SQLC = "v1.20.0"
 OAPI = "github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0"
 STUDENTS = Path("internal/students/repository")
+TELEGRAM = Path("internal/telegram/repository")
 DATABASE = STUDENTS / "generated"
 API = Path("internal/studentapi")
 
@@ -14,7 +15,7 @@ API = Path("internal/studentapi")
 def snapshot(core):
     return {
         path.relative_to(core): path.read_bytes()
-        for folder in (DATABASE, API)
+        for folder in (DATABASE, TELEGRAM / "generated", API)
         for path in (core / folder).rglob("*")
         if path.is_file()
     }
@@ -39,11 +40,12 @@ def build_outputs(core, run):
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory) / "core"
         shutil.copytree(core, work)
-        for folder in (DATABASE, API):
+        for folder in (DATABASE, TELEGRAM / "generated", API):
             if (work / folder).exists():
                 shutil.rmtree(work / folder)
             (work / folder).mkdir(parents=True)
-        run(work / STUDENTS, ["sqlc", "generate"])
+        for repository in (STUDENTS, TELEGRAM):
+            run(work / repository, ["sqlc", "generate"])
         run(
             work,
             [
