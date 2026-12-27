@@ -23,7 +23,7 @@ const internal = "internal/"
 
 func within(path, root string) bool { return path == root || strings.HasPrefix(path, root+"/") }
 
-func forbidden(pkg, dep string, direct, integration bool) string {
+func forbidden(pkg, dep string, direct bool) string {
 	if within(dep, "cmd") {
 		return "CORE-CMD: move shared code out of cmd"
 	}
@@ -63,7 +63,7 @@ func forbidden(pkg, dep string, direct, integration bool) string {
 		if driver || within(tail, "repository") {
 			return "CORE-HANDLER-DB: call the domain operation instead of accessing SQL"
 		}
-	} else if !integration && !within(rest, "repository") && (driver || within(tail, "repository")) {
+	} else if !within(rest, "repository") && (driver || within(tail, "repository")) {
 		return "CORE-LAYER: inject the repository through the service interface"
 	} else if within(dep, "net/http") || within(dep, "github.com/go-chi/chi") || within(tail, "handlers") || within(dep, "internal/studentapi") {
 		return "CORE-TRANSPORT: move HTTP dependencies to the module's handlers"
@@ -210,7 +210,7 @@ func main() {
 			}
 			seen[e.dep] = true
 			chain += " -> " + e.dep
-			if problem := forbidden(item.pkg, e.dep, e == item, strings.HasSuffix(item.file, "_integration_test.go")); problem != "" {
+			if problem := forbidden(item.pkg, e.dep, e == item); problem != "" {
 				fmt.Println(chain, problem)
 				failed = true
 				return

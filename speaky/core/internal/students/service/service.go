@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/dto"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 )
 
@@ -16,14 +17,7 @@ type Service struct{ repo Repository }
 
 func New(repo Repository) *Service { return &Service{repo: repo} }
 
-// VerifiedUserID comes from authenticated ingress, independently of the claimed sender.
-type TelegramUpdate struct {
-	VerifiedUserID int64
-	SenderID       int64
-	IsStart        bool
-}
-
-func (s *Service) ResolveStudent(ctx context.Context, update TelegramUpdate) (entity.StudentID, error) {
+func (s *Service) ResolveStudent(ctx context.Context, update dto.TelegramUpdate) (entity.StudentID, error) {
 	userID := update.VerifiedUserID
 	if userID <= 0 || userID != update.SenderID {
 		return "", entity.ErrUntrustedIdentity
@@ -32,4 +26,15 @@ func (s *Service) ResolveStudent(ctx context.Context, update TelegramUpdate) (en
 		return s.repo.RegisterStudent(ctx, userID)
 	}
 	return s.repo.FindStudent(ctx, userID)
+}
+
+func (s *Service) GetContext(ctx context.Context, id entity.StudentID) (entity.StudentContext, error) {
+	profile, err := s.repo.ReadContext(ctx, id)
+	if err != nil {
+		return entity.StudentContext{}, err
+	}
+	if profile.StudentID != id {
+		return entity.StudentContext{}, entity.ErrIdentityMismatch
+	}
+	return profile, nil
 }

@@ -1,4 +1,4 @@
-package service_test
+package integration_test
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/dto"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/repository"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/service"
@@ -41,12 +42,12 @@ func database(t *testing.T, tracer pgx.QueryTracer) *sql.DB {
 	return db
 }
 
-func start() service.TelegramUpdate {
+func start() dto.TelegramUpdate {
 	uid := 1 + rand.Int64N(1<<52-1)
-	return service.TelegramUpdate{VerifiedUserID: uid, SenderID: uid, IsStart: true}
+	return dto.TelegramUpdate{VerifiedUserID: uid, SenderID: uid, IsStart: true}
 }
 
-func resolve(t *testing.T, svc *service.Service, update service.TelegramUpdate) entity.StudentID {
+func resolve(t *testing.T, svc *service.Service, update dto.TelegramUpdate) entity.StudentID {
 	t.Helper()
 	id, err := svc.ResolveStudent(t.Context(), update)
 	if err != nil || id == "" || string(id) == strconv.FormatInt(update.SenderID, 10) {
@@ -137,14 +138,14 @@ func TestResolveRejectsUntrustedOrUnregisteredMessages(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		update service.TelegramUpdate
+		update dto.TelegramUpdate
 		want   error
 	}{
-		{"ordinary message", service.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: unknown.SenderID}, entity.ErrNotFound},
-		{"unverified start", service.TelegramUpdate{SenderID: unknown.SenderID, IsStart: true}, entity.ErrUntrustedIdentity},
-		{"spoofed start", service.TelegramUpdate{VerifiedUserID: known.SenderID, SenderID: unknown.SenderID, IsStart: true}, entity.ErrUntrustedIdentity},
-		{"spoofed lookup", service.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: known.SenderID}, entity.ErrUntrustedIdentity},
-		{"absent identity", service.TelegramUpdate{IsStart: true}, entity.ErrUntrustedIdentity},
+		{"ordinary message", dto.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: unknown.SenderID}, entity.ErrNotFound},
+		{"unverified start", dto.TelegramUpdate{SenderID: unknown.SenderID, IsStart: true}, entity.ErrUntrustedIdentity},
+		{"spoofed start", dto.TelegramUpdate{VerifiedUserID: known.SenderID, SenderID: unknown.SenderID, IsStart: true}, entity.ErrUntrustedIdentity},
+		{"spoofed lookup", dto.TelegramUpdate{VerifiedUserID: unknown.SenderID, SenderID: known.SenderID}, entity.ErrUntrustedIdentity},
+		{"absent identity", dto.TelegramUpdate{IsStart: true}, entity.ErrUntrustedIdentity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := svc.ResolveStudent(t.Context(), tc.update)

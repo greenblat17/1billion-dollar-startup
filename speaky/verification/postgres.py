@@ -10,15 +10,16 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = (ROOT / "core/go.mod").read_text().split()[1]
 REQUIRED = {
-    (MODULE + "/internal/students/service", name)
+    (MODULE + "/tests/integration", name)
     for name in (
         "TestStartPreservesProfileAndCurrentGoal",
         "TestResolveRejectsUntrustedOrUnregisteredMessages",
         "TestRegistrationRollsBackOnDisconnectBeforeCommit",
         "TestConcurrentStartsBeforeFirstCommit",
         "TestPendingDeletionCannotBeReopened",
+        "TestStudentContextHTTPS",
     )
-} | {(MODULE + "/internal/app/api", "TestStudentContextHTTPS")}
+}
 
 
 def evidence(output):

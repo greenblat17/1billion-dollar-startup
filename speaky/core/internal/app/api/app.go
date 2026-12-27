@@ -34,7 +34,7 @@ func Run(ctx context.Context, args []string) error {
 
 	students := service.New(repository.NewPostgres(pool))
 	private, err := httpserver.NewPrivate(os.Getenv, func(token string, timeout time.Duration) http.Handler {
-		return agentRoutes(students, token, timeout)
+		return AgentRoutes(students, token, timeout)
 	})
 	if err != nil {
 		return err
