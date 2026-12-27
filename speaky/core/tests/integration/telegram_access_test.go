@@ -73,19 +73,21 @@ func TestTelegramRecoveryAccess(t *testing.T) {
 			}
 			const info = "SELECT request_id FROM core.telegram_turns WHERE job_id=$1"
 			request := value[string](t, db, info, old)
+			must(t, s.Accept(t.Context(), message(other, 1, "active")))
+			active := jobID(t, db, other, 1)
 			var stop func()
 			first := order == "deletion-first"
 			raceDeletion(t, uid, first, func(op *sql.DB) { stop = runWorker(t, op) })
 			const failed = "SELECT failure IS NOT NULL AND payload IS NULL FROM core.telegram_turns WHERE request_id=$1"
-			waitUntil(t, func() bool { return value[bool](t, db, failed, request) })
+			waitUntil(t, func() bool { return state(t, db, active) == "completed" && value[bool](t, db, failed, request) })
 			stop()
 			current := jobID(t, db, uid, 1)
 			if (old == current) != first || value[string](t, db, info, current) != request {
 				t.Fatalf("unexpected owner or request change %d -> %d", old, current)
 			}
 			must(t, freeze(t, s, db, uid, 1))
-			must(t, s.Accept(t.Context(), message(other, 1, "active")))
-			next := jobID(t, db, other, 1)
+			must(t, s.Accept(t.Context(), message(other, 2, "restart")))
+			next := jobID(t, db, other, 2)
 			stop = runWorker(t, db)
 			waitUntil(t, func() bool { return state(t, db, next) == "completed" })
 			stop()
@@ -95,7 +97,7 @@ func TestTelegramRecoveryAccess(t *testing.T) {
 			if !first {
 				want = 2
 			}
-			if count != want || current != jobID(t, db, uid, 1) || !value[bool](t, db, failed, request) || len(frozen(t, s, db, other)) != 1 {
+			if count != want || current != jobID(t, db, uid, 1) || !value[bool](t, db, failed, request) || len(frozen(t, s, db, other)) != 2 {
 				t.Fatal("restart changed terminal state or blocked active student")
 			}
 			t.Logf("jobs=%d owner=%d -> %d, stable request, terminal without payload after restart", count, old, current)
@@ -109,10 +111,13 @@ func TestTelegramFrozenAccess(t *testing.T) {
 			db := database(t, nil)
 			uid, other := registered(t, db), registered(t, db)
 			s := store(t, db, past)
-			for _, user := range []int64{uid, other} {
-				must(t, s.Accept(t.Context(), message(user, 1, "original")))
-				must(t, freeze(t, store(t, db, time.Now), db, user, 1))
-			}
+			db.SetMaxOpenConns(12)
+			must(t, s.Accept(t.Context(), message(uid, 1, "original")))
+			must(t, s.Accept(t.Context(), message(other, 1, "active")))
+			a, b := jobID(t, db, uid, 1), jobID(t, db, other, 1)
+			stop := runWorker(t, db)
+			waitUntil(t, func() bool { return state(t, db, a) == "completed" && state(t, db, b) == "completed" })
+			stop()
 			id := value[string](t, db, "SELECT id FROM core.students WHERE telegram_user_id=$1", uid)
 			const stored = "SELECT payload::text FROM core.telegram_turns WHERE student_id=$1"
 			original := value[string](t, db, stored, id)

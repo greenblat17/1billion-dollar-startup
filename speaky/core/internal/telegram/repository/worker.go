@@ -75,6 +75,13 @@ func (s *Store) Work(ctx context.Context, job *river.Job[FreezeArgs]) error {
 	if turn.JobID != number(job.ID) {
 		return river.JobCancel(errors.New("ownership transferred"))
 	}
+	cancelled, err := s.cancelIfDeleting(ctx, tx, turn)
+	if err != nil {
+		return err
+	}
+	if cancelled {
+		return river.JobCancel(errDeleting)
+	}
 	if wait := turn.DueAt.Sub(s.now()); wait > 0 {
 		return river.JobSnooze(wait)
 	}
@@ -85,13 +92,6 @@ func (s *Store) Work(ctx context.Context, job *river.Job[FreezeArgs]) error {
 	if blocked {
 		return river.JobSnooze(time.Second)
 	}
-	active, err := s.students.LockForTurn(ctx, tx, students.StudentID(turn.StudentID))
-	if err != nil {
-		return err
-	}
-	if !active {
-		return finish(ctx, tx, job, nil, river.JobCancel(errors.New("student pending deletion")))
-	}
 	rows, err := q.Sources(ctx, number(turn.ID))
 	if err != nil {
 		return err
@@ -101,11 +101,24 @@ func (s *Store) Work(ctx context.Context, job *river.Job[FreezeArgs]) error {
 		messages[i] = entity.Message{UpdateID: strconv.FormatInt(r.UpdateID, 10), MessageID: strconv.FormatInt(r.MessageID, 10), Text: r.Body}
 	}
 	payload, failure := entity.Freeze(turn.RequestID, turn.StudentID, turn.Kind, messages)
-	return finish(ctx, tx, job, payload, failure)
+	if err := finish(ctx, tx, turn, payload, failure); err != nil {
+		return err
+	}
+	return failure
 }
 
-func finish(ctx context.Context, tx *sql.Tx, job *river.Job[FreezeArgs], payload json.RawMessage, failure error) error {
-	outcome := generated.FinishParams{ID: job.Args.TurnID, JobID: number(job.ID)}
+var errDeleting = errors.New("student pending deletion")
+
+func (s *Store) cancelIfDeleting(ctx context.Context, tx *sql.Tx, turn generated.CoreTelegramTurn) (bool, error) {
+	active, err := s.students.LockForTurn(ctx, tx, students.StudentID(turn.StudentID))
+	if err != nil || active {
+		return false, err
+	}
+	return true, finish(ctx, tx, turn, nil, errDeleting)
+}
+
+func finish(ctx context.Context, tx *sql.Tx, turn generated.CoreTelegramTurn, payload json.RawMessage, failure error) error {
+	outcome := generated.FinishParams{ID: turn.ID, JobID: turn.JobID}
 	if failure != nil {
 		outcome.Failure = sql.NullString{String: failure.Error(), Valid: true}
 	} else {
@@ -118,15 +131,27 @@ func finish(ctx context.Context, tx *sql.Tx, job *river.Job[FreezeArgs], payload
 	if n != 1 {
 		return errors.New("lost ownership")
 	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	return failure
+	return tx.Commit()
 }
 
 func (s *Store) Frozen(ctx context.Context, studentID string) ([]json.RawMessage, error) {
-	rows, err := generated.New(s.db).Frozen(ctx, studentID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	active, err := s.students.LockForTurn(ctx, tx, students.StudentID(studentID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil || !active {
+		return nil, err
+	}
+	rows, err := generated.New(tx).Frozen(ctx, studentID)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
 	turns := make([]json.RawMessage, len(rows))

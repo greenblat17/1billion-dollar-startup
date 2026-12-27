@@ -73,6 +73,10 @@ func (s *Store) recoverTurn(ctx context.Context, id int64, startup bool) error {
 			}
 		}
 	}
+	cancelled, err := s.cancelIfDeleting(ctx, tx, turn)
+	if err != nil || cancelled {
+		return err
+	}
 	if err = s.enqueue(ctx, tx, id); err != nil {
 		return err
 	}
