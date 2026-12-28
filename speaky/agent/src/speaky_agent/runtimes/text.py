@@ -54,6 +54,7 @@ class TextRuntime:
                     Scope(turn.student_id, correlation_id, deadline, owner),
                     admission,
                 )
+                await workflow.reconcile()
                 context = await self.context.load(turn.student_id, correlation_id)
                 try:
                     texts = await self.model.generate(context, turn.input, workflow)

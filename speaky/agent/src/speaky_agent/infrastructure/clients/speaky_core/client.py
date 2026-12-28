@@ -100,6 +100,17 @@ class CoreClient:
             response = await self.client.put(path, headers=_headers(scope), json=body)
         except httpx2.HTTPError:
             response = None
+        return await self._result(scope, write, response)
+
+    async def lookup_goal(self, scope: Scope, write: GoalWrite) -> bool:
+        return await self._result(scope, write, None)
+
+    async def _result(
+        self, scope: Scope, write: GoalWrite, response: httpx2.Response | None
+    ) -> bool:
+        key = str(write.operation_id)
+        if write.student != scope.student:
+            raise WriteFailed
         try:
             if (
                 response is None

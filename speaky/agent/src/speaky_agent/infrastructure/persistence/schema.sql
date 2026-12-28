@@ -39,3 +39,8 @@ ALTER TABLE agent.conversations
 ALTER TABLE agent.text_turns
     ADD COLUMN IF NOT EXISTS goal_category text,
     ADD COLUMN IF NOT EXISTS goal_text text;
+
+ALTER TABLE agent.text_turns
+    ADD COLUMN IF NOT EXISTS goal_call_id text,
+    ADD COLUMN IF NOT EXISTS goal_outcome text
+        CHECK (goal_outcome IN ('prepared', 'pending', 'confirmed', 'absent'));

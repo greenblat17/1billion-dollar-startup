@@ -36,6 +36,7 @@ class GoalCore(Protocol):
     async def execution(
         self, scope: Scope, action: Action, grant: Execution
     ) -> None: ...
+    async def lookup_goal(self, scope: Scope, write: GoalWrite) -> bool: ...
     async def save(self, scope: Scope, write: GoalWrite, grant: Execution) -> bool:
         """Return False only for confirmed absence after a lost response."""
         ...
@@ -43,9 +44,14 @@ class GoalCore(Protocol):
 
 class OnboardingStore(Protocol):
     async def stage(self, claim: Claim) -> Stage: ...
-    async def prepare(self, claim: Claim, write: GoalWrite) -> Execution: ...
+    async def prepare(
+        self, claim: Claim, write: GoalWrite, call_id: str
+    ) -> Execution: ...
+    async def begin_write(self, claim: Claim) -> None: ...
+    async def pending(self, claim: Claim) -> list[GoalWrite]: ...
+    async def resolve(self, claim: Claim, event: UUID, confirmed: bool) -> None: ...
     async def renew(self, claim: Claim) -> Execution: ...
-    async def confirm(self, claim: Claim, event: UUID) -> None: ...
+    async def confirm(self, claim: Claim, event: UUID | None) -> None: ...
 
 
 @dataclass
@@ -57,10 +63,18 @@ class Onboarding:
     grant: Execution | None = None
     _tool: asyncio.Task[object] | None = None
 
+    async def reconcile(self) -> None:
+        for write in await self.store.pending(self.claim):
+            try:
+                confirmed = await self.core.lookup_goal(self.scope, write)
+            except WriteFailed:
+                raise ConnectionError("Previous goal write is unresolved") from None
+            await self.store.resolve(self.claim, write.operation_id, confirmed)
+
     async def restore(self, goal: str | None) -> Stage:
         if goal is not None:
-            # Core may have committed before a previous Agent process stopped.
-            await self.store.confirm(self.claim, self.claim.turn_id)
+            # A pre-existing profile is not evidence of a local command.
+            await self.store.confirm(self.claim, None)
             return Stage.GOAL_KNOWN
         await self.guard(Stage.ASK_GOAL)
         return Stage.ASK_GOAL
@@ -73,21 +87,21 @@ class Onboarding:
         if self._tool is not None:
             self._tool.cancel()
 
-    async def save(self, category: Category, text: str) -> None:
+    async def save(self, category: Category, text: str, call_id: str) -> None:
         self.scope.check_active()
         self._tool = asyncio.current_task()
         try:
             # LiveKit runs tools in separate tasks and drains them on close.
             async with asyncio.timeout_at(self.scope.deadline):
-                await self._write(category, text)
+                await self._write(category, text, call_id)
         finally:
             self._tool = None
 
-    async def _write(self, category: Category, text: str) -> None:
+    async def _write(self, category: Category, text: str, call_id: str) -> None:
         write = GoalWrite(self.scope.student, self.claim.turn_id, category, text)
-        self.grant = await self.store.prepare(self.claim, write)
+        self.grant = await self.store.prepare(self.claim, write, call_id)
         await self.core.execution(self.scope, "register", self.grant)
-        await self.guard(Stage.ASK_GOAL)
+        await self.store.begin_write(self.claim)
         if not await self.core.save(self.scope, write, self.grant):
             # Extend a still-live claim for the one permitted retry.
             self.scope.check_active()

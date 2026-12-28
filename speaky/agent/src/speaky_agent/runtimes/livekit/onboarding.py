@@ -2,7 +2,7 @@ import json
 from dataclasses import dataclass
 from enum import Enum, auto
 
-from livekit.agents import Agent, function_tool
+from livekit.agents import Agent, RunContext, function_tool
 
 from speaky_agent.domain.onboarding import Category, Stage, WriteFailed
 from speaky_agent.domain.profile import Profile
@@ -48,7 +48,7 @@ class GoalTool:
     outcome: Outcome = Outcome.UNUSED
 
     @function_tool
-    async def save_goal(self, category: Category) -> str:
+    async def save_goal(self, context: RunContext[None], category: Category) -> str:
         """Save one explicitly stated learning goal. work: работа, study: учёба,
         travel: поездки, relocation: переезд, exams: экзамены, everyday: общение.
         Use other only for a clear different goal. Never guess.
@@ -57,7 +57,7 @@ class GoalTool:
             raise RuntimeError("Only one goal per turn")
         self.outcome = Outcome.STARTED
         try:
-            await self.workflow.save(category, self.text)
+            await self.workflow.save(category, self.text, context.function_call.call_id)
         except WriteFailed:
             self.outcome = Outcome.FAILED
             return "Goal not confirmed"

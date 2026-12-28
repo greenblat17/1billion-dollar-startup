@@ -272,7 +272,7 @@ def test_stale_step_stops_until_recovery(
             "SELECT onboarding_version FROM agent.conversations"
         ).fetchone() == (1,)
         with pytest.raises(RuntimeError, match="Stale goal write"):
-            await tool.workflow.save("travel", "stale")
+            await tool.workflow.save("travel", "stale", "stale-call")
         stale_action_denied = True
         return Stage.ASK_GOAL
 
