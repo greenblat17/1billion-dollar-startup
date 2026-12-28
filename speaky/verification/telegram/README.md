@@ -1,0 +1,61 @@
+# Проверьте два текстовых хода через Telegram Bot API
+
+Нужны Git, Docker с Compose v2, OpenSSL с `req -addext` и uv с Python 3.12.10.
+Запускайте из корня чистого checkout. Укажите доступный для записи каталог вне checkout.
+
+```sh
+uv run --no-project --python 3.12.10 python speaky/verification/telegram/run.py --out /tmp/tg11-reports
+```
+
+Повторите команду. Каждый запуск создаёт собственный проект Compose с внутренней сетью,
+томом PostgreSQL и одноразовыми ключами. Порты на хосте не открываются.
+Образы Core и Agent собираются из checkout. Используйте локальный Docker с доступом
+к каталогу репозитория и временным файлам. Ключи Telegram и OpenRouter не нужны.
+
+## Проверьте результат
+
+Откройте два файла `tg11-*.json` по путям из вывода. У обоих должен быть статус
+`PASS`, код выхода 0 и `cleanup=verified`. Сверьте разные имена ресурсов в
+`resources`, идентификаторы учеников и случайные клички питомцев.
+
+1. В `history` найдите регистрацию через `/start`, сообщение с кличкой и вопрос без клички.
+   Запрос [history.sql](history.sql) выполняется в транзакции `READ ONLY`.
+   Он связывает обновление Core, три задания River, запрос и ход Agent,
+   сохранённые реплики и доставку по их идентификаторам.
+2. Сравните `model_inputs` с историей. Это пользовательские реплики из запросов
+   настоящего Agent через LiveKit Agents к тестовому OpenRouter.
+   Для ответа на вопрос модель извлекает кличку из предыдущей реплики в запросе.
+3. Сверьте `telegram` с ответами Agent и внешними ID в Core.
+   Тестовый HTTPS-сервер выдаёт следующий update после `sendMessage`.
+   Сетевые имена Telegram и OpenRouter указывают на этот сервер только внутри проекта.
+4. Проверьте `delivery_ack_404`. В базе TG-10 Agent отвечает 404 на `delivery-acks`.
+   Core сохраняет `outcome=accepted`, `receipt_status=failed` и River завершает
+   задание доставки как `discarded`. Драйвер показывает число 404 и проверяет его
+   соответствие числу таких отказов. PASS подтверждает путь до внешнего Telegram
+   и историю. Подтверждение доставки со стороны Agent остаётся отдельной задачей.
+
+## Проверьте диагностику
+
+Выполните каждую команду отдельно. Ожидайте код выхода 1, статус `FAIL`
+и сохранённый отчёт с `cleanup=verified`.
+
+```sh
+uv run --no-project --python 3.12.10 python speaky/verification/telegram/run.py --out /tmp/tg11-reports --case disconnect
+uv run --no-project --python 3.12.10 python speaky/verification/telegram/run.py --out /tmp/tg11-reports --case unreadable
+uv run --no-project --python 3.12.10 python speaky/verification/telegram/run.py --out /tmp/tg11-reports --case wrong-expectation
+```
+
+| Случай | Что сверить |
+| --- | --- |
+| `disconnect` | Соединение закрыто до ответа на `getUpdates`. Core сообщает `getUpdates transport failed`. |
+| `unreadable` | Telegram вернул HTTP 200 и некорректный JSON. Core сообщает `getUpdates decode failed`. |
+| `wrong-expectation` | Правильная кличка в ответе отличается от ожидаемой `wrong`. Причина содержит `Expected pet name wrong`. |
+
+Для первых двух случаев сравните `injected` из журнала HTTPS-сервера и `observed`
+из журнала Core. Отсутствие обязательного инструмента даёт `BLOCKED`.
+При аварийном прерывании проверьте ресурсы по имени проекта из первой строки вывода.
+Штатная очистка удаляет контейнеры, сеть, том и локальные теги сборки этого запуска.
+JSON остаётся в указанном каталоге.
+
+Сценарий проверяет передачу контекста с управляемой моделью. Качество ответов
+реальной модели, голос, onboarding и реальный Telegram в него не входят.
