@@ -153,6 +153,7 @@ def run(report, tls):
     ):
         env[name] = secrets.token_hex(32)
     env.update(
+        COMPOSE_PROJECT_NAME=project,
         TG11_TLS=str(tls),
         TG11_BOT="101:" + secrets.token_hex(24),
         TG11_CHAT=str(report["chat"]),
