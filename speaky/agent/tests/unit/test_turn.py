@@ -53,7 +53,7 @@ def test_cleanup_failure_preserves_cancellation(
         repo.fail.side_effect = ConnectionError("private db failure")
         context = AsyncMock()
         context.load.side_effect = load
-        runtime = TextRuntime(TurnService(repo), context, AsyncMock(), 10)
+        runtime = TextRuntime(TurnService(repo), context, AsyncMock(), 10, AsyncMock())
         turn = Turn(
             RequestID("r"), StudentID("s"), Start(UpdateID("1"), MessageID("2"))
         )

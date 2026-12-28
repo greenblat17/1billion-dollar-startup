@@ -7,7 +7,7 @@ from pydantic import SecretStr
 
 
 class TurnClient(AsyncOpenAI):
-    """One generation per client. LiveKit 1.9.7 drops the provider finish reason."""
+    """One turn per client. LiveKit 1.9.7 drops the provider finish reason."""
 
     finish_reason: str | None = None
 
@@ -19,8 +19,19 @@ class TurnClient(AsyncOpenAI):
         )
         if isinstance(item, ChatCompletionChunk):
             for choice in item.choices:
-                if self.finish_reason is not None or choice.index != 0:
-                    raise ValueError("Unexpected choice after model output")
+                if choice.index != 0:
+                    raise ValueError("Unexpected model choice")
+                if self.finish_reason is not None:
+                    # OpenRouter repeats the terminal choice in its usage trailer.
+                    delta = choice.delta.model_dump(exclude_none=True)
+                    if (
+                        item.usage is None
+                        or choice.finish_reason != self.finish_reason
+                        or delta.pop("content", "") != ""
+                        or delta.pop("role", "assistant") != "assistant"
+                        or delta
+                    ):
+                        raise ValueError("Unexpected choice after model output")
                 self.finish_reason = choice.finish_reason
         return item
 

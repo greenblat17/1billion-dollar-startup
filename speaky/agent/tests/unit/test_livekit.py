@@ -1,4 +1,5 @@
 import asyncio
+from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
@@ -7,7 +8,8 @@ from pydantic import SecretStr
 
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import MessageID, UpdateID
-from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.onboarding import Stage
+from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.domain.turn import Batch, Message
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.runtimes.livekit.session import LiveKit
@@ -28,9 +30,11 @@ def test_real_livekit_session_with_synthetic_provider() -> None:
     outputs = asyncio.run(
         asyncio.wait_for(
             adapter.generate(
-                Profile("B1", "travel"),
-                [HistoryItem("assistant", "old draft")],
+                StudentContext(
+                    Profile("B1", "travel"), (HistoryItem("assistant", "old draft"),)
+                ),
                 incoming,
+                AsyncMock(restore=AsyncMock(return_value=Stage.GOAL_KNOWN)),
             ),
             15,
         )
@@ -70,6 +74,13 @@ def test_real_session_closes_on_provider_failure() -> None:
     )
     with pytest.raises(APIConnectionError):
         asyncio.run(
-            asyncio.wait_for(adapter.generate(Profile(None, None), [], incoming), 15)
+            asyncio.wait_for(
+                adapter.generate(
+                    StudentContext(Profile(None, None), ()),
+                    incoming,
+                    AsyncMock(restore=AsyncMock(return_value=Stage.ASK_GOAL)),
+                ),
+                15,
+            )
         )
     assert transport.closed

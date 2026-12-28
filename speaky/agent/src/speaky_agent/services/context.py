@@ -5,8 +5,10 @@ from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.profile import Profile, StudentContext
 
+from .onboarding import GoalCore
 
-class Core(Protocol):
+
+class Core(GoalCore, Protocol):
     async def context(self, student_id: StudentID, correlation_id: str) -> Profile: ...
 
 

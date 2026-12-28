@@ -29,3 +29,13 @@ CREATE TABLE IF NOT EXISTS agent.messages (
 CREATE INDEX IF NOT EXISTS messages_by_turn ON agent.messages (turn_id, sequence_no);
 CREATE UNIQUE INDEX IF NOT EXISTS unique_output_id
     ON agent.messages (message_id) WHERE role = 'assistant';
+
+ALTER TABLE agent.conversations
+    ADD COLUMN IF NOT EXISTS onboarding_version smallint NOT NULL DEFAULT 0
+        CHECK (onboarding_version IN (0, 1)),
+    ADD COLUMN IF NOT EXISTS goal_event uuid,
+    ADD COLUMN IF NOT EXISTS execution_epoch bigint NOT NULL DEFAULT 0;
+
+ALTER TABLE agent.text_turns
+    ADD COLUMN IF NOT EXISTS goal_category text,
+    ADD COLUMN IF NOT EXISTS goal_text text;
