@@ -57,6 +57,7 @@ type Receipt struct {
 }
 
 var (
+	ErrRunning         = errors.New("agent turn still running")
 	ErrRetry           = errors.New("temporary Agent failure")
 	ErrNotFound        = errors.New("agent request not found")
 	ErrRejected        = errors.New("agent rejected request")
@@ -83,6 +84,8 @@ type Delivery struct {
 	Attempts      int32
 	Blocked       bool
 }
+
+func (d Delivery) IsNotice() bool { return d.MessageID == "" }
 
 type ReceiptStatus string
 

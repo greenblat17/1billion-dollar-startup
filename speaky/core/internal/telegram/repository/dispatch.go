@@ -83,22 +83,24 @@ func (p *Postgres) BeginRequest(ctx context.Context, id entity.TurnID) error {
 	return generated.New(tx).BeginRequest(ctx, int64(id))
 }
 
-func (p *Postgres) RetrySubmission(ctx context.Context, t entity.Task) error {
-	return changed(generated.New(p.pool).RetrySubmission(ctx, generated.RetrySubmissionParams{
+func (p *Postgres) RetryRequest(ctx context.Context, t entity.Task, lookup bool) error {
+	return changed(generated.New(p.pool).RetryRequest(ctx, generated.RetryRequestParams{
+		Lookup: lookup,
 		TurnID: int64(t.TurnID),
 		JobID:  validInt64(int64(t.JobID)),
 	}))
 }
 
-func (p *Postgres) FinishResponse(ctx context.Context, t entity.Task, reply entity.Reply, failure error) error {
+func (p *Postgres) FinishResponse(ctx context.Context, t entity.Task, attempts int32, reply entity.Reply, failure error) error {
 	tx, err := db.RequireTransaction(ctx, p.pool)
 	if err != nil {
 		return err
 	}
 	q := generated.New(tx)
 	params := generated.FinishResponseParams{
-		TurnID: int64(t.TurnID),
-		JobID:  validInt64(int64(t.JobID)),
+		Attempts: attempts,
+		TurnID:   int64(t.TurnID),
+		JobID:    validInt64(int64(t.JobID)),
 	}
 	if failure != nil {
 		params.Failure = sql.NullString{String: failure.Error(), Valid: true}
@@ -109,21 +111,33 @@ func (p *Postgres) FinishResponse(ctx context.Context, t entity.Task, reply enti
 		return err
 	}
 	for i, m := range reply.Messages {
-		id, err := q.AddDelivery(ctx, generated.AddDeliveryParams{
+		if err := p.enqueueDelivery(ctx, tx, generated.AddDeliveryParams{
 			TurnID:        int64(t.TurnID),
 			PositionIndex: int32(i),
-			MessageID:     string(m.ID),
+			MessageID:     sql.NullString{String: string(m.ID), Valid: true},
 			Body:          m.Text,
 			WorkflowID:    m.WorkflowID,
-		})
-		if err != nil {
-			return err
-		}
-		if err := p.Replace(ctx, entity.Task{Dispatch: entity.Dispatch{TurnID: t.TurnID, DeliveryID: entity.DeliveryID(id)}}); err != nil {
+		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (p *Postgres) EnqueueNotice(ctx context.Context, turn entity.TurnID, body string) error {
+	tx, err := db.RequireTransaction(ctx, p.pool)
+	if err != nil {
+		return err
+	}
+	return p.enqueueDelivery(ctx, tx, generated.AddDeliveryParams{TurnID: int64(turn), Body: body})
+}
+
+func (p *Postgres) enqueueDelivery(ctx context.Context, tx *sql.Tx, params generated.AddDeliveryParams) error {
+	id, err := generated.New(tx).AddDelivery(ctx, params)
+	if err != nil {
+		return err
+	}
+	return p.Replace(ctx, entity.Task{Dispatch: entity.Dispatch{TurnID: entity.TurnID(params.TurnID), DeliveryID: entity.DeliveryID(id)}})
 }
 
 func (p *Postgres) LockDelivery(ctx context.Context, t entity.Task) (entity.Delivery, error) {
@@ -142,7 +156,7 @@ func (p *Postgres) LockDelivery(ctx context.Context, t entity.Task) (entity.Deli
 		Receipt: entity.Receipt{
 			StudentID: r.StudentID, RequestID: r.RequestID,
 			TurnID: entity.AgentTurnID(r.AgentTurnID.String), DeliveryID: t.DeliveryID,
-			MessageID: entity.AgentMessageID(r.MessageID), WorkflowID: r.WorkflowID,
+			MessageID: entity.AgentMessageID(r.MessageID.String), WorkflowID: r.WorkflowID,
 			Result: entity.Result{Outcome: entity.Outcome(r.Outcome.String), ExternalID: r.ExternalID},
 		},
 		ChatID: entity.ChatID(r.ChatID), BotID: entity.BotID(r.BotID), Text: r.Body,

@@ -15,7 +15,7 @@ import (
 
 const (
 	versionTable    = "public.goose_db_version"
-	requiredVersion = 4
+	requiredVersion = 5
 )
 
 //go:embed *.sql

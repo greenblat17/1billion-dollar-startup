@@ -24,8 +24,8 @@ func (r TurnResponse) Reply(req entity.Request, running bool) (entity.Reply, err
 	if r.StudentID != req.StudentID || r.RequestID != req.RequestID {
 		return reply, entity.ErrInvalidResponse
 	}
-	if running && r.Status == "running" {
-		return reply, entity.ErrRetry
+	if running && r.Status == "running" && r.TurnID == "" && r.Messages == nil && r.Workflow == nil && r.Final == nil {
+		return reply, entity.ErrRunning
 	}
 	var workflow *string
 	var final *entity.AgentMessageID

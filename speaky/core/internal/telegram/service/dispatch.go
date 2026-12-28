@@ -15,8 +15,9 @@ type DispatchRepository interface {
 	Replace(context.Context, entity.Task) error
 	LockResponse(context.Context, entity.Task) (entity.Submission, error)
 	BeginRequest(context.Context, entity.TurnID) error
-	RetrySubmission(context.Context, entity.Task) error
-	FinishResponse(context.Context, entity.Task, entity.Reply, error) error
+	RetryRequest(context.Context, entity.Task, bool) error
+	FinishResponse(context.Context, entity.Task, int32, entity.Reply, error) error
+	EnqueueNotice(context.Context, entity.TurnID, string) error
 	LockDelivery(context.Context, entity.Task) (entity.Delivery, error)
 	Reserve(context.Context, entity.DeliveryID, time.Time) error
 	Record(context.Context, entity.Dispatch, entity.Result) error
@@ -103,9 +104,12 @@ func (s *Dispatcher) generate(ctx context.Context, t entity.Task) error {
 			return errBlocked
 		default:
 			sub = r
+			if r.Lookup {
+				return nil
+			}
 			return s.repo.BeginRequest(ctx, t.TurnID)
 		}
-		return s.repo.FinishResponse(ctx, t, entity.Reply{}, terminal)
+		return s.finish(ctx, t, r.Attempts, entity.Reply{}, terminal)
 	})
 	if err != nil {
 		return err
@@ -114,14 +118,15 @@ func (s *Dispatcher) generate(ctx context.Context, t entity.Task) error {
 		return terminal
 	}
 	reply, callErr := s.agent.Turn(ctx, sub.Request)
-	if errors.Is(callErr, entity.ErrNotFound) && sub.Lookup {
-		if err := s.repo.RetrySubmission(ctx, t); err != nil {
-			return err
-		}
-		return entity.ErrRetry
+	if errors.Is(callErr, entity.ErrRunning) {
+		return entity.ErrRunning
 	}
-	if errors.Is(callErr, entity.ErrRetry) {
+	missing := sub.Lookup && errors.Is(callErr, entity.ErrNotFound)
+	if missing || errors.Is(callErr, entity.ErrRetry) {
 		if sub.Attempts+1 < s.maxCalls {
+			if err := s.repo.RetryRequest(ctx, t, !missing); err != nil {
+				return err
+			}
 			return entity.ErrRetry
 		}
 		callErr = errExhausted
@@ -135,12 +140,24 @@ func (s *Dispatcher) generate(ctx context.Context, t entity.Task) error {
 			reply = entity.Reply{}
 			callErr = ErrDeleting
 		}
-		return s.repo.FinishResponse(ctx, t, reply, callErr)
+		return s.finish(ctx, t, sub.Attempts+1, reply, callErr)
 	})
 	if err != nil {
 		return err
 	}
 	return callErr
+}
+
+const failureNotice = "Не удалось получить ответ. Попробуйте ещё раз позже."
+
+func (s *Dispatcher) finish(ctx context.Context, t entity.Task, attempts int32, reply entity.Reply, failure error) error {
+	if err := s.repo.FinishResponse(ctx, t, attempts, reply, failure); err != nil {
+		return err
+	}
+	if failure == nil || errors.Is(failure, ErrDeleting) {
+		return nil
+	}
+	return s.repo.EnqueueNotice(ctx, t.TurnID, failureNotice)
 }
 
 func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
@@ -157,6 +174,11 @@ func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
 		}); err != nil {
 			return err
 		}
+	}
+	if d.IsNotice() {
+		return nil
+	}
+	if d.Outcome == "" {
 		d, err = s.prepare(ctx, t)
 		if err != nil {
 			return err
@@ -218,6 +240,9 @@ func (s *Dispatcher) prepare(ctx context.Context, t entity.Task) (entity.Deliver
 				return err
 			}
 		}
+		if d.IsNotice() {
+			return nil
+		}
 		if d.Attempts >= s.maxCalls {
 			terminal = errExhausted
 			return s.repo.FinishReceipt(ctx, t, entity.Rejected)
@@ -230,4 +255,6 @@ func (s *Dispatcher) prepare(ctx context.Context, t entity.Task) (entity.Deliver
 	return d, terminal
 }
 
-func ShouldWait(err error) bool { return errors.Is(err, errBlocked) || errors.Is(err, entity.ErrRetry) }
+func ShouldWait(err error) bool {
+	return errors.Is(err, errBlocked) || errors.Is(err, entity.ErrRetry) || errors.Is(err, entity.ErrRunning)
+}

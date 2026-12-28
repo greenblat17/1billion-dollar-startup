@@ -21,7 +21,7 @@ VALUES ($1,$2,$3,$4,$5) RETURNING delivery_id
 type AddDeliveryParams struct {
 	TurnID        int64
 	PositionIndex int32
-	MessageID     string
+	MessageID     sql.NullString
 	Body          string
 	WorkflowID    string
 }
@@ -88,7 +88,7 @@ func (q *Queries) BeginReceipt(ctx context.Context, deliveryID string) error {
 }
 
 const beginRequest = `-- name: BeginRequest :exec
-UPDATE core.telegram_responses SET attempts=attempts+1, lookup=true WHERE turn_id=$1
+UPDATE core.telegram_responses SET lookup=true WHERE turn_id=$1
 `
 
 func (q *Queries) BeginRequest(ctx context.Context, turnID int64) error {
@@ -115,7 +115,7 @@ func (q *Queries) Blocked(ctx context.Context, arg BlockedParams) (bool, error) 
 
 const confirmLate = `-- name: ConfirmLate :execrows
 UPDATE core.telegram_deliveries SET outcome='accepted',external_id=$1,receipt_status=NULL,receipt_attempts=0,job_id=$2
-WHERE delivery_id=$3 AND outcome='unknown' AND receipt_status IS DISTINCT FROM 'cancelled'
+WHERE delivery_id=$3 AND message_id IS NOT NULL AND outcome='unknown' AND receipt_status IS DISTINCT FROM 'cancelled'
 `
 
 type ConfirmLateParams struct {
@@ -205,13 +205,14 @@ func (q *Queries) FinishReceipt(ctx context.Context, arg FinishReceiptParams) (i
 }
 
 const finishResponse = `-- name: FinishResponse :execrows
-UPDATE core.telegram_responses SET agent_turn_id=$1, failure=$2
-WHERE turn_id=$3 AND job_id=$4 AND failure IS NULL AND agent_turn_id IS NULL
+UPDATE core.telegram_responses SET agent_turn_id=$1, failure=$2, attempts=$3
+WHERE turn_id=$4 AND job_id=$5 AND failure IS NULL AND agent_turn_id IS NULL
 `
 
 type FinishResponseParams struct {
 	AgentTurnID sql.NullString
 	Failure     sql.NullString
+	Attempts    int32
 	TurnID      int64
 	JobID       sql.NullInt64
 }
@@ -220,6 +221,7 @@ func (q *Queries) FinishResponse(ctx context.Context, arg FinishResponseParams) 
 	result, err := q.db.ExecContext(ctx, finishResponse,
 		arg.AgentTurnID,
 		arg.Failure,
+		arg.Attempts,
 		arg.TurnID,
 		arg.JobID,
 	)
@@ -297,6 +299,7 @@ JOIN core.telegram_responses r ON d.turn_id=r.turn_id
 JOIN core.telegram_turns t ON t.id=d.turn_id
 JOIN core.telegram_updates u ON u.turn_id=t.id
 WHERE d.delivery_id=$1 AND d.job_id=$2 AND d.receipt_status IS NULL
+AND (d.message_id IS NOT NULL OR d.outcome IS NULL)
 ORDER BY u.seq LIMIT 1 FOR UPDATE OF d
 `
 
@@ -309,7 +312,7 @@ type LockDeliveryRow struct {
 	DeliveryID      string
 	TurnID          int64
 	PositionIndex   int32
-	MessageID       string
+	MessageID       sql.NullString
 	Body            string
 	WorkflowID      string
 	JobID           sql.NullInt64
@@ -463,7 +466,8 @@ func (q *Queries) Pending(ctx context.Context) ([]int64, error) {
 
 const recordDelivery = `-- name: RecordDelivery :execrows
 UPDATE core.telegram_deliveries SET outcome=$1,external_id=$2
-WHERE delivery_id=$3 AND reserved_until IS NOT NULL AND outcome IS NULL AND receipt_status IS NULL
+WHERE delivery_id=$3 AND reserved_until IS NOT NULL AND receipt_status IS NULL
+AND (outcome IS NULL OR (message_id IS NULL AND outcome='unknown' AND $1='accepted'))
 `
 
 type RecordDeliveryParams struct {
@@ -502,6 +506,7 @@ func (q *Queries) RecordReceipt(ctx context.Context, arg RecordReceiptParams) (i
 const replaceDeliveryJob = `-- name: ReplaceDeliveryJob :execrows
 UPDATE core.telegram_deliveries SET job_id = $1 WHERE delivery_id = $2
 AND job_id IS NOT DISTINCT FROM $3::bigint AND receipt_status IS NULL
+AND (message_id IS NOT NULL OR outcome IS NULL)
 `
 
 type ReplaceDeliveryJobParams struct {
@@ -555,18 +560,19 @@ func (q *Queries) ReserveDelivery(ctx context.Context, arg ReserveDeliveryParams
 	return result.RowsAffected()
 }
 
-const retrySubmission = `-- name: RetrySubmission :execrows
-UPDATE core.telegram_responses SET lookup=false
-WHERE turn_id=$1 AND job_id=$2 AND failure IS NULL AND agent_turn_id IS NULL
+const retryRequest = `-- name: RetryRequest :execrows
+UPDATE core.telegram_responses SET lookup=$1, attempts=attempts+1
+WHERE turn_id=$2 AND job_id=$3 AND failure IS NULL AND agent_turn_id IS NULL
 `
 
-type RetrySubmissionParams struct {
+type RetryRequestParams struct {
+	Lookup bool
 	TurnID int64
 	JobID  sql.NullInt64
 }
 
-func (q *Queries) RetrySubmission(ctx context.Context, arg RetrySubmissionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retrySubmission, arg.TurnID, arg.JobID)
+func (q *Queries) RetryRequest(ctx context.Context, arg RetryRequestParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryRequest, arg.Lookup, arg.TurnID, arg.JobID)
 	if err != nil {
 		return 0, err
 	}
@@ -611,7 +617,7 @@ SELECT r.turn_id, ''::text AS delivery_id, r.job_id
 FROM core.telegram_responses r WHERE r.agent_turn_id IS NULL AND r.failure IS NULL
 UNION ALL
 SELECT d.turn_id, d.delivery_id, d.job_id FROM core.telegram_deliveries d
-WHERE d.receipt_status IS NULL
+WHERE d.receipt_status IS NULL AND (d.message_id IS NOT NULL OR d.outcome IS NULL)
 `
 
 type UnfinishedDispatchesRow struct {
