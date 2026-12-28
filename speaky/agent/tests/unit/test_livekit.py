@@ -6,6 +6,7 @@ from livekit.agents import APIConnectionError
 from pydantic import SecretStr
 
 from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.ids import MessageID, UpdateID
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import Batch, Message
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
@@ -18,7 +19,11 @@ def test_real_livekit_session_with_synthetic_provider() -> None:
     transport = Provider()
     adapter = LiveKit(OpenRouter(SecretStr("synthetic"), "synthetic", 5, 0, transport))
     incoming = Batch(
-        messages=(Message(update_id="1", message_id="2", text="latest input"),),
+        messages=(
+            Message(
+                update_id=UpdateID("1"), message_id=MessageID("2"), text="latest input"
+            ),
+        ),
     )
     outputs = asyncio.run(
         asyncio.wait_for(
@@ -57,7 +62,11 @@ def test_real_session_closes_on_provider_failure() -> None:
     transport = FailingProvider()
     adapter = LiveKit(OpenRouter(SecretStr("synthetic"), "synthetic", 5, 0, transport))
     incoming = Batch(
-        messages=(Message(update_id="1", message_id="2", text="latest input"),),
+        messages=(
+            Message(
+                update_id=UpdateID("1"), message_id=MessageID("2"), text="latest input"
+            ),
+        ),
     )
     with pytest.raises(APIConnectionError):
         asyncio.run(

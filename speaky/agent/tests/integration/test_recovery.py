@@ -11,6 +11,7 @@ from starlette.types import Message as ASGIMessage
 from starlette.types import Receive, Scope, Send
 
 from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.ids import MessageID
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import Batch, Claim, Completed, Output, Start
 from speaky_agent.infrastructure.persistence.database import Database
@@ -133,7 +134,7 @@ def test_crash_and_restart(
                     claim,
                     Completed(
                         turn_id=claim.turn_id,
-                        messages=(Output(message_id="late", text="late"),),
+                        messages=(Output(message_id=MessageID("late"), text="late"),),
                     ),
                 )
             )

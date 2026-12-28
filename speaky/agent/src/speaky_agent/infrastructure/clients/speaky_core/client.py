@@ -3,6 +3,7 @@ from urllib.parse import quote
 import httpx2
 from pydantic import ValidationError
 
+from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.profile import Profile
 
 from .dto import Context
@@ -12,7 +13,7 @@ class CoreClient:
     def __init__(self, client: httpx2.AsyncClient):
         self.client = client
 
-    async def context(self, student_id: str, correlation_id: str) -> Profile:
+    async def context(self, student_id: StudentID, correlation_id: str) -> Profile:
         path = f"/internal/core/v1/students/{quote(student_id, safe='')}/context"
         try:
             response = await self.client.get(

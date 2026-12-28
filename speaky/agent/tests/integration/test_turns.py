@@ -1,13 +1,12 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from speaky_agent.api.text import TextDependencies, get_text_dependencies
 from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.ids import MessageID, RequestID, StudentID, UpdateID
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import Batch, Completed, Message, Turn
 from speaky_agent.main import create_app
@@ -129,9 +128,18 @@ def test_runtime_without_http_or_sdk(database: str, db: psycopg.Connection) -> N
     adapter = Controlled()
     runtime = controlled_runtime(database, adapter)
     turn = Turn(
-        request_id="plain",
-        student_id="A",
-        input=Batch(messages=tuple(Message(**item) for item in MESSAGES)),
+        request_id=RequestID("plain"),
+        student_id=StudentID("A"),
+        input=Batch(
+            messages=tuple(
+                Message(
+                    UpdateID(item["update_id"]),
+                    MessageID(item["message_id"]),
+                    item["text"],
+                )
+                for item in MESSAGES
+            )
+        ),
     )
     result = asyncio.run(runtime.run(turn, "trace"))
     assert isinstance(result, Completed)
@@ -146,18 +154,10 @@ def test_runtime_without_http_or_sdk(database: str, db: psycopg.Connection) -> N
 
 
 def test_text_lifespan_and_start(db: psycopg.Connection, text_env: None) -> None:
-    app = create_app()
+    adapter = Controlled()
+    app = create_app(core=adapter, model=adapter)
     with TestClient(app, base_url="https://agent", headers=HEADERS) as api:
-        deps: TextDependencies = app.state.text
-        adapter = Controlled()
-        runtime = replace(
-            deps.runtime,
-            context=replace(deps.runtime.context, core=adapter),
-            model=adapter,
-        )
-        app.dependency_overrides[get_text_dependencies] = lambda: replace(
-            deps, runtime=runtime
-        )
+        assert app.state.text is not None
         start = {
             "request_id": "start",
             "student_id": "A",
@@ -197,9 +197,18 @@ def test_cancelled_turn_releases_student(database: str, db: psycopg.Connection) 
     adapter.release.clear()
     runtime = controlled_runtime(database, adapter)
     turn = Turn(
-        request_id="cancelled",
-        student_id="A",
-        input=Batch(messages=tuple(Message(**item) for item in MESSAGES)),
+        request_id=RequestID("cancelled"),
+        student_id=StudentID("A"),
+        input=Batch(
+            messages=tuple(
+                Message(
+                    UpdateID(item["update_id"]),
+                    MessageID(item["message_id"]),
+                    item["text"],
+                )
+                for item in MESSAGES
+            )
+        ),
     )
 
     async def cancel_generation() -> None:

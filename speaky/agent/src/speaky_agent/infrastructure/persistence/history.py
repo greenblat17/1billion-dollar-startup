@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.ids import StudentID
 
 from .database import Database
 
@@ -9,7 +10,7 @@ from .database import Database
 class PostgresHistoryRepository:
     database: Database
 
-    async def history(self, student_id: str) -> list[HistoryItem]:
+    async def history(self, student_id: StudentID) -> list[HistoryItem]:
         async with self.database.transaction() as db:
             rows = await db.execute(
                 """SELECT role, body FROM agent.messages m JOIN agent.text_turns t ON t.id=m.turn_id

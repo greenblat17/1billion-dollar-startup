@@ -7,17 +7,15 @@ import psycopg
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from speaky_agent.api.text import TextDependencies, get_text_dependencies
+from speaky_agent.api.dependencies import TextDependencies, get_text_dependencies
+from speaky_agent.dependencies import build_runtime
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.persistence.database import Database
-from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
 from speaky_agent.runtimes.text import Model, TextRuntime
-from speaky_agent.services.context import ContextService
-from speaky_agent.services.turn import TurnService
 
 URL = "/internal/agent/v1/text-turns"
 HEADERS = {
@@ -88,9 +86,9 @@ def controlled_runtime(
     timeout: float = 30,
 ) -> TextRuntime:
     db = Database(database, 5)
-    return TextRuntime(
-        turns=TurnService(PostgresTurnRepository(db, 60)),
-        context=ContextService(adapter, PostgresHistoryRepository(db)),
+    return build_runtime(
+        PostgresTurnRepository(db, 60),
+        core=adapter,
         model=model if model is not None else adapter,
         timeout=timeout,
     )

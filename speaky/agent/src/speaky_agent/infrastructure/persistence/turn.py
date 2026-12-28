@@ -1,43 +1,21 @@
 from dataclasses import dataclass
-from uuid import uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
 
+from speaky_agent.domain.ids import RequestID, StudentID
 from speaky_agent.domain.turn import (
-    Batch,
     Claim,
     Completed,
-    Message,
-    Output,
     Result,
-    Start,
     Turn,
     TurnError,
-    TurnState,
+    claim_turn,
+    replay_decision,
 )
 
 from .database import Database
-
-
-def stored_input(incoming: Start | Batch) -> dict[str, object]:
-    if isinstance(incoming, Start):
-        return {
-            "type": "start",
-            "update_id": incoming.update_id,
-            "message_id": incoming.message_id,
-        }
-    return {
-        "type": "batch",
-        "messages": [
-            {
-                "update_id": item.update_id,
-                "message_id": item.message_id,
-                "text": item.text,
-            }
-            for item in incoming.messages
-        ],
-    }
+from .turn_mapper import completed_turn, stored_input
 
 
 @dataclass(frozen=True)
@@ -48,8 +26,8 @@ class PostgresTurnRepository:
     async def _read(
         self,
         db: psycopg.AsyncConnection,
-        student_id: str,
-        request_id: str,
+        student_id: StudentID,
+        request_id: RequestID,
         turn: Turn | None = None,
     ) -> Result:
         cursor = await db.execute(
@@ -60,24 +38,22 @@ class PostgresTurnRepository:
         if row is None:
             return TurnError.MISSING
         student, original, turn_id, status = row
-        if student != student_id:
-            return TurnError.FORBIDDEN
-        if turn and original != stored_input(turn.input):
-            return TurnError.CONFLICT
-        if status != "completed":
-            return TurnState.RUNNING if status == "running" else TurnState.FAILED
+        decision = replay_decision(
+            owner=StudentID(student),
+            student=student_id,
+            matches_input=turn is None or original == stored_input(turn.input),
+            status=status,
+        )
+        if decision is not None:
+            return decision
         cursor = await db.execute(
             """SELECT message_id, body FROM agent.messages
                WHERE turn_id=%s AND role='assistant' ORDER BY sequence_no""",
             (turn_id,),
         )
-        rows = await cursor.fetchall()
-        return Completed(
-            turn_id=turn_id,
-            messages=tuple(Output(message_id=i, text=t) for i, t in rows),
-        )
+        return completed_turn(turn_id, await cursor.fetchall())
 
-    async def lookup(self, student_id: str, request_id: str) -> Result:
+    async def lookup(self, student_id: StudentID, request_id: RequestID) -> Result:
         async with self.database.transaction() as db:
             return await self._read(db, student_id, request_id)
 
@@ -102,9 +78,9 @@ class PostgresTurnRepository:
                 "SELECT 1 FROM agent.text_turns WHERE student_id=%s AND status='running'",
                 student,
             )
-            if await busy.fetchone():
-                return TurnError.BUSY
-            claim = Claim(uuid4(), uuid4())
+            claim = claim_turn(busy=await busy.fetchone() is not None)
+            if isinstance(claim, TurnError):
+                return claim
             await db.execute(
                 """INSERT INTO agent.text_turns (id,request_id,student_id,input,status,owner,expires_at)
                    VALUES (%s,%s,%s,%s,'running',%s,clock_timestamp()+%s*interval '1 second')""",
@@ -117,10 +93,7 @@ class PostgresTurnRepository:
                     self.lease,
                 ),
             )
-            incoming = turn.input
-            for item in (
-                incoming.messages if isinstance(incoming, Batch) else (incoming,)
-            ):
+            for item in turn.messages:
                 await db.execute(
                     """INSERT INTO agent.messages (turn_id,role,message_id,update_id,body)
                        VALUES (%s,'user',%s,%s,%s)""",
@@ -128,7 +101,7 @@ class PostgresTurnRepository:
                         claim.turn_id,
                         item.message_id,
                         item.update_id,
-                        item.text if isinstance(item, Message) else "/start",
+                        item.text,
                     ),
                 )
             return claim

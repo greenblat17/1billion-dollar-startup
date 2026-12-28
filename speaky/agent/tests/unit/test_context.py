@@ -3,6 +3,7 @@ import asyncio
 import httpx2
 import pytest
 
+from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.profile import Profile
 from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
 
@@ -25,7 +26,7 @@ def test_context_uses_current_student_and_trace() -> None:
         async with httpx2.AsyncClient(
             base_url="https://core", transport=httpx2.MockTransport(respond)
         ) as http:
-            return await CoreClient(http).context("A", "trace")
+            return await CoreClient(http).context(StudentID("A"), "trace")
 
     assert asyncio.run(read()) == Profile("A2", "travel")
 
@@ -45,7 +46,7 @@ def test_context_rejects_foreign_or_missing_facts(data: dict[str, str | None]) -
         async with httpx2.AsyncClient(
             base_url="https://core", transport=httpx2.MockTransport(respond)
         ) as http:
-            await CoreClient(http).context("A", "trace")
+            await CoreClient(http).context(StudentID("A"), "trace")
 
     with pytest.raises(ConnectionError):
         asyncio.run(read())

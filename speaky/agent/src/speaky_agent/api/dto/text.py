@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from speaky_agent.domain.ids import MessageID, RequestID, StudentID, UpdateID
 from speaky_agent.domain.turn import Batch, Completed, Message, Start, Turn
 
 
@@ -39,17 +40,24 @@ class TurnRequest(RequestDTO):
     def to_domain(self) -> Turn:
         if isinstance(self.input, StartRequest):
             incoming = Start(
-                update_id=self.input.update_id, message_id=self.input.message_id
+                update_id=UpdateID(self.input.update_id),
+                message_id=MessageID(self.input.message_id),
             )
         else:
             incoming = Batch(
                 messages=tuple(
-                    Message(update_id=m.update_id, message_id=m.message_id, text=m.text)
+                    Message(
+                        update_id=UpdateID(m.update_id),
+                        message_id=MessageID(m.message_id),
+                        text=m.text,
+                    )
                     for m in self.input.messages
                 )
             )
         return Turn(
-            request_id=self.request_id, student_id=self.student_id, input=incoming
+            request_id=RequestID(self.request_id),
+            student_id=StudentID(self.student_id),
+            input=incoming,
         )
 
 
@@ -82,7 +90,7 @@ class CompletedResponse(BaseModel):
             student_id=student_id,
             turn_id=result.turn_id,
             messages=tuple(
-                OutputResponse(message_id=m.message_id, text=m.text)
+                OutputResponse(message_id=MessageID(m.message_id), text=m.text)
                 for m in result.messages
             ),
         )
