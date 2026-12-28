@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from speaky_agent.domain.ids import RequestID, StudentID
-from speaky_agent.domain.onboarding import Scope
 from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.turn import (
     Batch,
@@ -15,7 +14,7 @@ from speaky_agent.domain.turn import (
     TurnError,
 )
 from speaky_agent.services.context import ContextService
-from speaky_agent.services.onboarding import Onboarding, OnboardingStore
+from speaky_agent.services.onboarding import Onboarding, OnboardingStore, Scope
 from speaky_agent.services.turn import TurnService
 
 logger = logging.getLogger(__name__)
@@ -44,14 +43,18 @@ class TextRuntime:
             return admission
 
         try:
-            async with asyncio.timeout(self.timeout):
-                context = await self.context.load(turn.student_id, correlation_id)
+            deadline = asyncio.get_running_loop().time() + self.timeout
+            owner = asyncio.current_task()
+            if owner is None:
+                raise RuntimeError("Text turn requires a running task")
+            async with asyncio.timeout_at(deadline):
                 workflow = Onboarding(
                     self.context.core,
                     self.onboarding,
-                    Scope(turn.student_id, correlation_id),
+                    Scope(turn.student_id, correlation_id, deadline, owner),
                     admission,
                 )
+                context = await self.context.load(turn.student_id, correlation_id)
                 try:
                     texts = await self.model.generate(context, turn.input, workflow)
                 finally:

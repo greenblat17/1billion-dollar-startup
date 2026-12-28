@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -74,7 +75,11 @@ class LiveKit:
                 await start(session, agent)
                 await onboarding.guard(applied)
                 handle = session.generate_reply(user_input=user)
-                await handle
+                try:
+                    await handle
+                except asyncio.CancelledError:
+                    onboarding.cancel_tool()
+                    raise
                 if error := handle.exception():
                     raise error
                 if tool.outcome != Outcome.UNUSED:

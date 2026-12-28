@@ -10,10 +10,10 @@ from speaky_agent.domain.onboarding import (
     Action,
     Execution,
     GoalWrite,
-    Scope,
     WriteFailed,
 )
 from speaky_agent.domain.profile import Profile
+from speaky_agent.services.onboarding import Scope
 
 from .dto import Context, GoalSaved, NotFound, Operation, Running
 
@@ -66,6 +66,8 @@ class CoreClient:
         key = f"{grant.turn_id}:{action}"
         body = {"operation_id": key, "action": action, "execution": _execution(grant)}
         for attempt in range(2):
+            if action != "release":
+                scope.check_active()
             try:
                 response = await self.client.put(
                     path, headers=_headers(scope), json=body
@@ -93,6 +95,7 @@ class CoreClient:
             "original_text": write.text,
             "execution": _execution(grant),
         }
+        scope.check_active()
         try:
             response = await self.client.put(path, headers=_headers(scope), json=body)
         except httpx2.HTTPError:
@@ -134,6 +137,7 @@ class CoreClient:
                 if pending.student_id != scope.student or pending.operation_id != key:
                     raise WriteFailed
                 await asyncio.sleep(0.25)
+            scope.check_active()
             response = await self.client.get(
                 f"/internal/core/v1/operations/{key}", headers=_headers(scope)
             )

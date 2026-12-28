@@ -35,9 +35,3 @@ class GoalWrite:
 
 class WriteFailed(Exception):
     """The runtime cannot confirm the write to the student."""
-
-
-@dataclass(frozen=True)
-class Scope:
-    student: StudentID
-    correlation_id: str
