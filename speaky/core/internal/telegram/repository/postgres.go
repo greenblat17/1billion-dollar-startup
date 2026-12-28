@@ -16,6 +16,7 @@ import (
 )
 
 type Jobs interface {
+	Dispatch(context.Context, *sql.Tx, entity.Dispatch) (entity.JobID, error)
 	Insert(context.Context, *sql.Tx, entity.TurnID) (entity.JobID, error)
 	NeedsReplacement(context.Context, *sql.Tx, entity.JobID, bool) (bool, error)
 }
@@ -215,7 +216,15 @@ func (p *Postgres) Finish(ctx context.Context, turn entity.Turn, payload json.Ra
 	if n != 1 {
 		return errors.New("lost ownership")
 	}
-	return nil
+	if failure != nil {
+		return nil
+	}
+	job, err := p.jobs.Dispatch(ctx, tx, entity.Dispatch{TurnID: turn.ID})
+	if err != nil {
+		return err
+	}
+	return generated.New(tx).CreateResponse(ctx, generated.CreateResponseParams{TurnID: int64(turn.ID), JobID: validInt64(int64(job))})
+
 }
 
 func (p *Postgres) Frozen(ctx context.Context, student students.StudentID) ([]json.RawMessage, error) {

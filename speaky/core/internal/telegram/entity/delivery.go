@@ -3,8 +3,7 @@ package entity
 import (
 	"encoding/json"
 	"errors"
-
-	students "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
+	"time"
 )
 
 type DeliveryID string
@@ -18,7 +17,7 @@ type Dispatch struct {
 
 type Request struct {
 	RequestID string
-	StudentID students.StudentID
+	StudentID string
 	Payload   json.RawMessage
 	Lookup    bool
 }
@@ -49,7 +48,7 @@ type Result struct {
 
 type Receipt struct {
 	RequestID  string
-	StudentID  students.StudentID
+	StudentID  string
 	TurnID     AgentTurnID
 	DeliveryID DeliveryID
 	MessageID  AgentMessageID
@@ -59,7 +58,38 @@ type Receipt struct {
 
 var (
 	ErrRetry           = errors.New("temporary Agent failure")
-	ErrNotFound        = errors.New("Agent request not found")
-	ErrRejected        = errors.New("Agent rejected request")
+	ErrNotFound        = errors.New("agent request not found")
+	ErrRejected        = errors.New("agent rejected request")
 	ErrInvalidResponse = errors.New("invalid Agent response")
 )
+
+type Task struct {
+	Dispatch
+	JobID JobID
+}
+
+type Submission struct {
+	Request
+	Attempts int32
+	Blocked  bool
+}
+
+type Delivery struct {
+	Receipt
+	BotID         BotID
+	ChatID        ChatID
+	Text          string
+	ReservedUntil time.Time
+	Attempts      int32
+	Blocked       bool
+}
+
+type ReceiptStatus string
+
+const (
+	Confirmed ReceiptStatus = "confirmed"
+	Rejected  ReceiptStatus = "failed"
+	Cancelled ReceiptStatus = "cancelled"
+)
+
+var ErrSuperseded = errors.New("dispatch superseded")

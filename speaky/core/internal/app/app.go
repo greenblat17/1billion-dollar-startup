@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"os"
-	"time"
 
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/db"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/health"
@@ -37,7 +36,7 @@ func Run(ctx context.Context, args []string) error {
 		}
 		deps := NewDependencies(pool)
 		if args[0] == "worker" {
-			runner, err := deps.NewTelegramWorker(time.Now)
+			runner, err := deps.NewTextWorker(os.Getenv, nil, nil)
 			if err != nil {
 				return err
 			}

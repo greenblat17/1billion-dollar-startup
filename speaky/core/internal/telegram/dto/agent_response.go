@@ -2,6 +2,7 @@ package dto
 
 import (
 	"encoding/json"
+
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/entity"
 )
 
@@ -20,7 +21,7 @@ type TurnResponse struct {
 
 func (r TurnResponse) Reply(req entity.Request, running bool) (entity.Reply, error) {
 	var reply entity.Reply
-	if r.StudentID != string(req.StudentID) || r.RequestID != req.RequestID {
+	if r.StudentID != req.StudentID || r.RequestID != req.RequestID {
 		return reply, entity.ErrInvalidResponse
 	}
 	if running && r.Status == "running" {
@@ -65,7 +66,7 @@ type DeliveryAck struct {
 }
 
 func Ack(r entity.Receipt) DeliveryAck {
-	a := DeliveryAck{RequestID: r.RequestID, StudentID: string(r.StudentID), TurnID: r.TurnID, DeliveryID: r.DeliveryID, MessageID: r.MessageID, Outcome: r.Outcome}
+	a := DeliveryAck{RequestID: r.RequestID, StudentID: r.StudentID, TurnID: r.TurnID, DeliveryID: r.DeliveryID, MessageID: r.MessageID, Outcome: r.Outcome}
 	if r.WorkflowID != "" {
 		a.WorkflowID = &r.WorkflowID
 		a.FinalID = &r.MessageID

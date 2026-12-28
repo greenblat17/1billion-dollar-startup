@@ -23,10 +23,20 @@ type Client struct {
 
 func New(base, token string, timeout time.Duration, transport http.RoundTripper) (*Client, error) {
 	u, err := url.Parse(base)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || token == "" || strings.ContainsAny(token, " \r\n\t") || timeout <= 0 {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		token == "" || strings.ContainsAny(token, " \r\n\t") || timeout <= 0 {
 		return nil, errors.New("invalid Agent URL, token or timeout")
 	}
-	return &Client{base: strings.TrimRight(base, "/") + "/internal/agent/v1", token: token, http: http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &Client{
+		base:  strings.TrimRight(base, "/") + "/internal/agent/v1",
+		token: token,
+		http: http.Client{
+			Timeout:       timeout,
+			Transport:     transport,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}, nil
 }
 
 func (c *Client) Turn(ctx context.Context, req entity.Request) (entity.Reply, error) {
@@ -36,7 +46,7 @@ func (c *Client) Turn(ctx context.Context, req entity.Request) (entity.Reply, er
 		body = nil
 	}
 	var response dto.TurnResponse
-	status, err := c.call(ctx, path, req.RequestID, string(req.StudentID), body, &response)
+	status, err := c.call(ctx, path, req.RequestID, req.StudentID, body, &response)
 	if err != nil {
 		return entity.Reply{}, err
 	}
@@ -53,7 +63,7 @@ func (c *Client) Ack(ctx context.Context, r entity.Receipt) error {
 		MessageID  entity.AgentMessageID `json:"message_id"`
 		Status     string                `json:"status"`
 	}
-	status, err := c.call(ctx, "/delivery-acks", r.RequestID, string(r.StudentID), body, &response)
+	status, err := c.call(ctx, "/delivery-acks", r.RequestID, r.StudentID, body, &response)
 	if err != nil {
 		return err
 	}
