@@ -44,6 +44,8 @@ def test_stop_blocks_late_effects(
                 json.loads(request.content).get("action")
                 if request.content
                 else "lookup"
+                if "/operations/" in request.url.path
+                else None
             )
             if action == ("register" if delay == "cancel" else delay):
                 entered.set()
