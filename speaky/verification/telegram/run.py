@@ -100,6 +100,10 @@ def verify(compose, report):
     require(sends[-1]["text"] == "Your pet is named " + expected, f"Expected pet name {expected}")
 
 
+def build_tags(project):
+    return (f"{project}-core:latest", f"{project}-agent:latest")
+
+
 def resources(project):
     result = {}
     for kind in ("container", "network", "volume"):
@@ -115,16 +119,25 @@ def resources(project):
             "--filter",
             "label=com.docker.compose.project=" + project,
         ).splitlines()
+    result["image"] = command(
+        "docker",
+        "image",
+        "ls",
+        "--filter",
+        f"reference={project}*:latest",
+        "--format",
+        "{{.Repository}}:{{.Tag}}",
+    ).splitlines()
     return result
 
 
 def cleanup(compose, project):
     compose("down", "-v", "--timeout", "3")
-    for service in ("core", "agent"):
-        image = project + "-" + service
-        if command("docker", "image", "ls", "-q", image):
-            command("docker", "image", "rm", image)
-    require(not any(resources(project).values()), "Cleanup left project resources")
+    for tag in build_tags(project):
+        if command("docker", "image", "ls", "-q", tag):
+            command("docker", "image", "rm", tag)
+    remaining = resources(project)
+    require(not any(remaining.values()), f"Cleanup left project resources: {remaining}")
 
 
 def run(report, tls):
@@ -193,6 +206,10 @@ def run(report, tls):
         compose("up", "-d", "--no-build")
         report["resources"] = resources(project)
         require(all(report["resources"].values()), "Missing isolated resources")
+        require(
+            set(report["resources"]["image"]) == set(build_tags(project)),
+            "Expected Core and Agent build tags",
+        )
         report["versions"]["postgres"] = compose("exec", "-T", "postgres", "postgres", "--version")
         observe(compose, report)
         verify(compose, report)
