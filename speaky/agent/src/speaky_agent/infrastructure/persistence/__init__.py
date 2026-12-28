@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -161,11 +161,11 @@ class Postgres:
                 (claim.turn_id, claim.owner),
             )
 
-    async def recover(self, stopped_owner: UUID) -> bool:
+    async def close_interrupted_turns(self) -> None:
+        """Only during exclusive startup, before accepting requests."""
         async with self.transaction() as db:
-            result = await db.execute(
-                """UPDATE agent.text_turns SET status = 'failed', owner = NULL
-                   WHERE status = 'running' AND owner = %s AND expires_at <= clock_timestamp()""",
-                (stopped_owner,),
+            # Wait out any final commit from the stopped process before taking a snapshot.
+            await db.execute("LOCK TABLE agent.text_turns IN SHARE ROW EXCLUSIVE MODE")
+            await db.execute(
+                "UPDATE agent.text_turns SET status='failed', owner=NULL WHERE status='running'"
             )
-            return result.rowcount == 1

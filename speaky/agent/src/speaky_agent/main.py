@@ -1,4 +1,5 @@
 import asyncio
+import fcntl
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -37,12 +38,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         config = TextSettings.model_validate({})
     except ValidationError:
         raise RuntimeError("Invalid Agent text configuration") from None
+    with config.agent_lock_file.open("r+b") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Another text Agent is running") from None
+        async with text_runtime(app, config):
+            yield
+
+
+@asynccontextmanager
+async def text_runtime(app: FastAPI, config: TextSettings) -> AsyncIterator[None]:
     store = Postgres(
         app.state.settings.database_url.get_secret_value(),
         config.agent_io_timeout,
         config.agent_lease_seconds,
     )
     await store.migrate()
+    await store.close_interrupted_turns()
     app.state.token = config.core_to_agent_token.get_secret_value().encode()
     app.state.io_timeout = config.agent_io_timeout
     app.state.max_bytes = config.agent_max_body_bytes

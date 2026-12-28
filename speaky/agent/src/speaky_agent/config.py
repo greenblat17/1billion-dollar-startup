@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict
 from pydantic import (
+    FilePath,
     NonNegativeInt,
     PositiveFloat,
     PositiveInt,
@@ -59,6 +60,7 @@ class TextSettings(BaseSettings):
     agent_to_core_token: SecretStr
     core_url: str
     openrouter_api_key: SecretStr
+    agent_lock_file: FilePath
     agent_model: str
     agent_io_timeout: PositiveFloat
     agent_turn_timeout: PositiveFloat
@@ -68,6 +70,8 @@ class TextSettings(BaseSettings):
 
     @model_validator(mode="after")
     def check_text(self) -> Self:
+        if not self.agent_lock_file.is_absolute():
+            raise ValueError("Agent lock file path must be absolute")
         url = urlsplit(self.core_url)
         if (
             url.scheme != "https"

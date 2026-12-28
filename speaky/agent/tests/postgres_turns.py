@@ -10,6 +10,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing.connection import Connection
+from pathlib import Path
 from threading import Event
 from typing import Any
 
@@ -279,21 +280,26 @@ def interrupted_request(database: str, stage: str, pipe: Connection) -> None:
 
         await app(scope, receive, intercept)
 
-    client(database, Paused())
-    TestClient(lose_response, base_url="https://agent", headers=HEADERS).post(
-        URL, json=batch("lost")
-    )
+    with TestClient(app):
+        client(database, Paused())
+        TestClient(lose_response, base_url="https://agent", headers=HEADERS).post(
+            URL, json=batch("lost")
+        )
 
 
-@pytest.mark.parametrize("stage", ["running", "completed"])
-def test_crash_and_restart(database: str, db: psycopg.Connection, stage: str) -> None:
+@pytest.mark.parametrize("stage", ["running", "expired", "completed"])
+def test_crash_and_restart(
+    database: str, db: psycopg.Connection, stage: str, text_env: None
+) -> None:
     ctx = multiprocessing.get_context("spawn")
     reader, writer = ctx.Pipe(duplex=False)
-    worker = ctx.Process(target=interrupted_request, args=(database, stage, writer))
+    worker = ctx.Process(
+        target=interrupted_request,
+        args=(database, "running" if stage == "expired" else stage, writer),
+    )
     worker.start()
     writer.close()
     adapter = Controlled()
-    api = client(database, adapter)
     store = Postgres(database, 5, 60)
     original = None
     try:
@@ -309,13 +315,23 @@ def test_crash_and_restart(database: str, db: psycopg.Connection, stage: str) ->
         row = db.execute(
             "SELECT id,owner,status FROM agent.text_turns WHERE request_id='lost'"
         ).fetchone()
-        assert row and row[2] == stage
+        assert row and row[2] == ("running" if stage == "expired" else stage)
         claim = Claim(row[0], row[1])
-        if stage == "running":
-            assert not asyncio.run(store.recover(claim.owner))
-            db.execute(
-                "UPDATE agent.text_turns SET expires_at=clock_timestamp()-interval '1 second'"
-            )
+        if stage != "completed":
+            if stage == "expired":
+                db.execute(
+                    "UPDATE agent.text_turns SET expires_at=clock_timestamp()-interval '1 second'"
+                )
+            else:
+                assert db.execute(
+                    "SELECT expires_at > clock_timestamp() FROM agent.text_turns"
+                ).fetchone() == (True,)
+            with (
+                pytest.raises(RuntimeError, match="Another text Agent"),
+                TestClient(app),
+            ):
+                pytest.fail("A concurrent Agent started")
+            api = client(database, adapter)
             assert api.post(URL, json=batch("lost")).status_code == 202
             assert api.post(URL, json=batch("next")).status_code == 409
             assert not adapter.calls and worker.is_alive()
@@ -324,10 +340,19 @@ def test_crash_and_restart(database: str, db: psycopg.Connection, stage: str) ->
         worker.join(timeout=10)
         reader.close()
     assert worker.exitcode is not None and worker.exitcode < 0
+    for _ in range(2):
+        with TestClient(app, base_url="https://agent", headers=HEADERS) as restarted:
+            recovered = restarted.get(URL + "/lost")
+            if stage == "completed":
+                assert recovered.status_code == 200 and recovered.json() == original
+            else:
+                assert recovered.status_code == 500
+                assert not recovered.json()["error"]["retryable"]
     api = client(database, adapter)
-    if stage == "running":
-        assert asyncio.run(store.recover(claim.owner))
-        assert not asyncio.run(store.recover(claim.owner))
+    if stage != "completed":
+        assert db.execute("SELECT status, owner FROM agent.text_turns").fetchall() == [
+            ("failed", None)
+        ]
         with pytest.raises(RuntimeError, match="ownership"):
             asyncio.run(
                 store.complete(
@@ -377,10 +402,12 @@ def test_crash_and_restart(database: str, db: psycopg.Connection, stage: str) ->
         assert not adapter.calls
 
 
-def test_text_lifespan_and_start(
-    database: str, db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def text_env(database: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    lock = tmp_path / "agent.lock"
+    lock.touch()
     for key, value in {
+        "AGENT_LOCK_FILE": str(lock),
         "DATABASE_URL": database,
         "CORE_TO_AGENT_TOKEN": "test-core",
         "AGENT_TO_CORE_TOKEN": "test-agent",
@@ -394,6 +421,9 @@ def test_text_lifespan_and_start(
         "AGENT_MAX_BODY_BYTES": "4096",
     }.items():
         monkeypatch.setenv(key, value)
+
+
+def test_text_lifespan_and_start(db: psycopg.Connection, text_env: None) -> None:
     with TestClient(app, base_url="https://agent", headers=HEADERS) as api:
         runtime: TextRuntime = app.state.runtime
         adapter = Controlled()
