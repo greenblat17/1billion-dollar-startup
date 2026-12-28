@@ -1,57 +1,62 @@
 package entity
 
 import (
-	"encoding/json"
 	"errors"
 	"time"
 )
 
+type TurnID int64
+type JobID int64
+type Kind string
+
 const (
-	Quiet   = 2 * time.Second
-	Maximum = 8 * time.Second
-	Start   = "start"
-	Batch   = "batch"
+	BatchQuietPeriod      = 2 * time.Second
+	MaxBatchDuration      = 8 * time.Second
+	Start            Kind = "start"
+	Batch            Kind = "batch"
 )
 
-type Update struct {
-	BotID, UpdateID, ChatID, SenderID, MessageID int64
-	Text                                         string
-}
-
-type Message struct {
-	UpdateID  string `json:"update_id"`
-	MessageID string `json:"message_id"`
-	Text      string `json:"text"`
-}
-
-type Input struct {
-	Type      string    `json:"type"`
-	UpdateID  string    `json:"update_id,omitempty"`
-	MessageID string    `json:"message_id,omitempty"`
-	Messages  []Message `json:"messages,omitempty"`
-}
-
 type Turn struct {
-	RequestID string `json:"request_id"`
-	StudentID string `json:"student_id"`
-	Input     Input  `json:"input"`
+	ID        TurnID
+	JobID     JobID
+	RequestID string
+	Kind      Kind
+	OpenedAt  time.Time
+	DueAt     time.Time
 }
 
-func Freeze(requestID, studentID, kind string, messages []Message) (json.RawMessage, error) {
-	input := Input{Type: kind}
+type TurnPlan struct {
+	Kind     Kind
+	OpenedAt time.Time
+	Extend   TurnID
+	DueAt    time.Time
+}
+
+// PlanBatch opens a new batch unless the latest turn can still accept messages.
+func PlanBatch(previous *Turn, now time.Time) TurnPlan {
+	due := now.Add(BatchQuietPeriod)
+	if previous == nil || previous.Kind != Batch || !now.Before(previous.DueAt) {
+		return TurnPlan{Kind: Batch, OpenedAt: now, DueAt: due}
+	}
+	limit := previous.OpenedAt.Add(MaxBatchDuration)
+	if due.After(limit) {
+		due = limit
+	}
+	return TurnPlan{Kind: Batch, OpenedAt: previous.OpenedAt, Extend: previous.ID, DueAt: due}
+}
+
+func (kind Kind) ValidateSources(messages []Message) error {
 	switch {
 	case kind == Start && len(messages) == 1 && messages[0].Text == "/start":
-		input.UpdateID = messages[0].UpdateID
-		input.MessageID = messages[0].MessageID
+		return nil
 	case kind == Batch && len(messages) > 0:
 		for _, m := range messages {
 			if m.Text == "" || m.Text == "/start" {
-				return nil, errors.New("invalid batch source")
+				return errors.New("invalid batch source")
 			}
 		}
-		input.Messages = messages
+		return nil
 	default:
-		return nil, errors.New("invalid turn sources")
+		return errors.New("invalid turn sources")
 	}
-	return json.Marshal(Turn{RequestID: requestID, StudentID: studentID, Input: input})
 }

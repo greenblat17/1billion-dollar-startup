@@ -15,11 +15,15 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/app"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/dto"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
-	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/repository"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/service"
 )
+
+func studentService(pool *sql.DB) *service.Service {
+	return app.NewDependencies(pool).Students
+}
 
 func database(t *testing.T, tracer pgx.QueryTracer) *sql.DB {
 	t.Helper()
@@ -75,7 +79,7 @@ func checkRegistration(t *testing.T, db *sql.DB, uid int64, want entity.StudentI
 func TestStartPreservesProfileAndCurrentGoal(t *testing.T) {
 	ctx := t.Context()
 	db := database(t, nil)
-	svc := service.New(repository.NewPostgres(db))
+	svc := studentService(db)
 	a, b := start(), start()
 	id := resolve(t, svc, a)
 	checkRegistration(t, db, a.SenderID, id)
@@ -130,7 +134,7 @@ func TestStartPreservesProfileAndCurrentGoal(t *testing.T) {
 func TestResolveRejectsUntrustedOrUnregisteredMessages(t *testing.T) {
 	ctx := t.Context()
 	db := database(t, nil)
-	svc := service.New(repository.NewPostgres(db))
+	svc := studentService(db)
 	known, unknown := start(), start()
 	id := resolve(t, svc, known)
 	if _, err := db.ExecContext(ctx, "UPDATE core.students SET current_cefr='B1' WHERE id=$1", id); err != nil {
@@ -183,13 +187,13 @@ func TestRegistrationRollsBackOnDisconnectBeforeCommit(t *testing.T) {
 		}
 		disconnected = true
 	}))
-	id, err := service.New(repository.NewPostgres(broken)).ResolveStudent(ctx, update)
+	id, err := studentService(broken).ResolveStudent(ctx, update)
 	if !disconnected || err == nil || id != "" {
 		t.Fatalf("disconnected=%v, registration id=%q err=%v", disconnected, id, err)
 	}
 	db := database(t, nil)
 	checkRegistration(t, db, update.SenderID, "")
-	retry := resolve(t, service.New(repository.NewPostgres(db)), update)
+	retry := resolve(t, studentService(db), update)
 	checkRegistration(t, db, update.SenderID, retry)
 }
 
@@ -218,7 +222,7 @@ func TestConcurrentStartsBeforeFirstCommit(t *testing.T) {
 	run := func(db *sql.DB) <-chan result {
 		done := make(chan result, 1)
 		go func() {
-			id, err := service.New(repository.NewPostgres(db)).ResolveStudent(ctx, update)
+			id, err := studentService(db).ResolveStudent(ctx, update)
 			done <- result{id, err}
 		}()
 		return done
@@ -259,7 +263,7 @@ func TestConcurrentStartsBeforeFirstCommit(t *testing.T) {
 func TestPendingDeletionCannotBeReopened(t *testing.T) {
 	ctx := t.Context()
 	db := database(t, nil)
-	svc := service.New(repository.NewPostgres(db))
+	svc := studentService(db)
 	update := start()
 	id := resolve(t, svc, update)
 	if _, err := db.ExecContext(ctx, "UPDATE core.students SET deletion_requested_at=now() WHERE id=$1", id); err != nil {

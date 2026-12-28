@@ -23,7 +23,7 @@ func TestTelegramSequenceReset(t *testing.T) {
 	}))
 	now := time.Now().Add(-8 * 24 * time.Hour)
 	b := &botAPI{t: t, updates: []entity.Update{message(uid, 9000, "/start")}, status: 200}
-	p := b.poller(store(t, db, func() time.Time { return now }))
+	p := b.poller(telegramService(t, db, func() time.Time { return now }))
 	must(t, p.Poll(ctx))
 	b.updates = nil
 	must(t, p.Poll(ctx))
@@ -62,7 +62,7 @@ func TestTelegramDeletionRestart(t *testing.T) {
 	db := database(t, nil)
 	db.SetMaxOpenConns(12)
 	uid, other := registered(t, db), registered(t, db)
-	s := store(t, db, past)
+	s := telegramService(t, db, past)
 	must(t, s.Accept(t.Context(), message(uid, 1, "original")))
 	job := jobID(t, db, uid, 1)
 	_, err := db.ExecContext(t.Context(), markDeletion, uid)
@@ -88,8 +88,8 @@ func TestTelegramDeletionDuringFreeze(t *testing.T) {
 	ctx := t.Context()
 	db, worker, observer := database(t, nil), database(t, nil), database(t, nil)
 	uid := registered(t, db)
-	s := store(t, worker, time.Now)
-	must(t, store(t, worker, past).Accept(ctx, message(uid, 1, "original")))
+	s := telegramService(t, worker, time.Now)
+	must(t, telegramService(t, worker, past).Accept(ctx, message(uid, 1, "original")))
 	owner := value[int](t, db, "SELECT pg_backend_pid()")
 	pid := value[int](t, worker, "SELECT pg_backend_pid()")
 	tx, err := db.BeginTx(ctx, nil)
@@ -98,7 +98,7 @@ func TestTelegramDeletionDuringFreeze(t *testing.T) {
 	_, err = tx.ExecContext(ctx, markDeletion, uid)
 	must(t, err)
 	done := make(chan error, 1)
-	go func() { done <- freeze(t, s, worker, uid, 1) }()
+	go func() { done <- freeze(t.Context(), s, worker, uid, 1) }()
 	waitUntil(t, func() bool {
 		select {
 		case err := <-done:
@@ -108,9 +108,7 @@ func TestTelegramDeletionDuringFreeze(t *testing.T) {
 		return value[bool](t, observer, "SELECT $1 = ANY(pg_blocking_pids($2))", owner, pid)
 	})
 	must(t, tx.Commit())
-	if err := <-done; err == nil {
-		t.Fatal("expected cancellation")
-	}
+	requireDeletionCancellation(t, <-done)
 	if len(frozen(t, s, db, uid)) != 0 || !value[bool](t, db, "SELECT failure IS NOT NULL AND payload IS NULL FROM core.telegram_turns WHERE job_id=$1", jobID(t, db, uid, 1)) {
 		t.Fatal("missing terminal outcome")
 	}

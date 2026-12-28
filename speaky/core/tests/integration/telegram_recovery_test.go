@@ -16,7 +16,8 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverdatabasesql"
 	"github.com/riverqueue/river/rivertype"
 
-	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/repository"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/app"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/worker"
 )
 
 func past() time.Time { return time.Now().Add(-time.Hour) }
@@ -24,7 +25,8 @@ func past() time.Time { return time.Now().Add(-time.Hour) }
 func runWorker(t *testing.T, db *sql.DB, hooks ...rivertype.Middleware) func() {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	s := store(t, db, time.Now, hooks...)
+	s, err := app.NewDependencies(db).NewTelegramWorker(time.Now, hooks...)
+	must(t, err)
 	done := make(chan error, 1)
 	go func() { done <- s.Run(ctx); close(done) }()
 	stop := func() {
@@ -54,7 +56,7 @@ func TestTelegramOrderAndFailure(t *testing.T) {
 	db := database(t, nil)
 	db.SetMaxOpenConns(12)
 	a, b := registered(t, db), registered(t, db)
-	s := store(t, db, past)
+	s := telegramService(t, db, past)
 	for _, uid := range []int64{a, b} {
 		for id := int64(1); id <= 2; id++ {
 			must(t, s.Accept(t.Context(), message(uid, id, "/start")))
@@ -104,8 +106,8 @@ func TestTelegramOrderAndFailure(t *testing.T) {
 func crashWorker(t *testing.T, target string) {
 	db := database(t, nil)
 	db.SetMaxOpenConns(12)
-	s := store(t, db, time.Now, river.WorkerMiddlewareFunc(func(ctx context.Context, j *rivertype.JobRow, next func(context.Context) error) error {
-		var args repository.FreezeArgs
+	s, err := app.NewDependencies(db).NewTelegramWorker(time.Now, river.WorkerMiddlewareFunc(func(ctx context.Context, j *rivertype.JobRow, next func(context.Context) error) error {
+		var args worker.FreezeArgs
 		if err := json.Unmarshal(j.EncodedArgs, &args); err != nil {
 			return err
 		}
@@ -121,6 +123,7 @@ func crashWorker(t *testing.T, target string) {
 		}
 		return next(ctx)
 	}))
+	must(t, err)
 	t.Fatal(s.Run(t.Context()))
 }
 
@@ -143,14 +146,14 @@ func TestTelegramHandover(t *testing.T) {
 	db := database(t, nil)
 	db.SetMaxOpenConns(12)
 	uid := registered(t, db)
-	s := store(t, db, past)
+	s := telegramService(t, db, past)
 	for id := int64(1); id <= 2; id++ {
 		must(t, s.Accept(t.Context(), message(uid, id, fmt.Sprint(id))))
 	}
 	original := jobID(t, db, uid, 1)
 	request := value[string](t, db, "SELECT request_id FROM core.telegram_turns WHERE job_id=$1", original)
 	workers := river.NewWorkers()
-	river.AddWorker(workers, s)
+	river.AddWorker(workers, worker.NewFreeze(s))
 	release := make(chan struct{})
 	w1, err := river.NewClient(riverdatabasesql.New(db), &river.Config{Schema: "core", Workers: workers, PollOnly: true, Queues: map[string]river.QueueConfig{"telegram": {MaxWorkers: 1}}, Middleware: []rivertype.Middleware{river.WorkerMiddlewareFunc(func(ctx context.Context, j *rivertype.JobRow, next func(context.Context) error) error {
 		if j.ID == original {
@@ -205,8 +208,8 @@ func TestTelegramHandover(t *testing.T) {
 	next := jobID(t, db, uid, 3)
 	runWorker(t, db)
 	waitUntil(t, func() bool { return state(t, db, next) == "completed" })
-	restarted := store(t, db, time.Now)
-	must(t, freeze(t, restarted, db, uid, 1))
+	restarted := telegramService(t, db, time.Now)
+	must(t, freeze(t.Context(), restarted, db, uid, 1))
 	expectBatches(t, restarted, db, uid, []int64{1, 2}, []int64{3})
 	if !reflect.DeepEqual(before, frozen(t, restarted, db, uid)[:1]) || jobID(t, db, uid, 1) != third {
 		t.Fatal("frozen batch changed")

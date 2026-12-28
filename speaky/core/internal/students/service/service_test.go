@@ -15,7 +15,7 @@ func (mismatchedRepository) ReadContext(context.Context, entity.StudentID) (enti
 }
 
 func TestGetContextRejectsAnotherStudentsData(t *testing.T) {
-	profile, err := New(mismatchedRepository{}).GetContext(t.Context(), "requested")
+	profile, err := New(mismatchedRepository{}, nil).GetContext(t.Context(), "requested")
 	if !errors.Is(err, entity.ErrIdentityMismatch) || profile != (entity.StudentContext{}) {
 		t.Fatalf("unexpected profile %v, error %v", profile, err)
 	}

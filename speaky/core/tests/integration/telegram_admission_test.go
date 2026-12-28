@@ -37,7 +37,7 @@ func TestTelegramDeletionFreezeIntake(t *testing.T) {
 	defer cancel()
 	del, work, ing, obs := database(t, nil), database(t, nil), database(t, nil), database(t, nil)
 	uid, other := registered(t, obs), registered(t, obs)
-	s := store(t, obs, past)
+	s := telegramService(t, obs, past)
 	must(t, s.Accept(ctx, message(uid, 1, "first")))
 	first := jobID(t, obs, uid, 1)
 	did := value[int](t, del, "SELECT pg_backend_pid()")
@@ -49,27 +49,25 @@ func TestTelegramDeletionFreezeIntake(t *testing.T) {
 	_, err = tx.ExecContext(ctx, markDeletion, uid)
 	must(t, err)
 
-	worker := store(t, work, time.Now)
+	worker := telegramService(t, work, time.Now)
 	frozenDone := make(chan error, 1)
-	go func() { frozenDone <- freeze(t, worker, work, uid, 1) }()
+	go func() { frozenDone <- freeze(t.Context(), worker, work, uid, 1) }()
 	waitForBlock(t, obs, did, wid, frozenDone)
 	api := &botAPI{t: t, updates: []entity.Update{message(uid, 2, "during")}, status: 200}
-	poller := api.poller(store(t, ing, time.Now))
+	poller := api.poller(telegramService(t, ing, time.Now))
 	intakeDone := make(chan error, 1)
 	go func() { intakeDone <- poller.Poll(ctx) }()
 	waitForBlock(t, obs, wid, iid, intakeDone)
 
 	must(t, s.Accept(ctx, message(other, 1, "independent")))
-	must(t, freeze(t, store(t, obs, time.Now), obs, other, 1))
+	must(t, freeze(t.Context(), telegramService(t, obs, time.Now), obs, other, 1))
 	if len(frozen(t, s, obs, other)) != 1 {
 		t.Fatal("other student did not complete")
 	}
 	const jobs = "SELECT count(*) FROM core.river_job WHERE kind='telegram_freeze'"
 	before := value[int](t, obs, jobs)
 	must(t, tx.Commit())
-	if err := <-frozenDone; err == nil {
-		t.Fatal("freeze passed deletion fence")
-	}
+	requireDeletionCancellation(t, <-frozenDone)
 	must(t, <-intakeDone)
 	api.updates = []entity.Update{message(uid, 3, "after"), message(uid, 4, "/start")}
 	must(t, poller.Poll(ctx))
@@ -80,7 +78,7 @@ func TestTelegramDeletionFreezeIntake(t *testing.T) {
 	}
 
 	replay := &botAPI{t: t, status: 200, updates: []entity.Update{message(uid, 2, "during"), message(uid, 3, "after"), message(uid, 4, "/start")}}
-	must(t, replay.poller(store(t, ing, time.Now)).Poll(ctx))
+	must(t, replay.poller(telegramService(t, ing, time.Now)).Poll(ctx))
 	for _, id := range []int64{2, 3, 4} {
 		checkReceipt(t, obs, uid, id)
 	}
@@ -111,7 +109,7 @@ func TestTelegramDeletionBeforeAdmission(t *testing.T) {
 			del, ing, obs := database(t, nil), database(t, nil), database(t, nil)
 			uid := registered(t, obs)
 			now := time.Now().UTC().Truncate(time.Microsecond)
-			s := store(t, ing, func() time.Time { return now })
+			s := telegramService(t, ing, func() time.Time { return now })
 			if tc.open {
 				must(t, s.Accept(ctx, message(uid, 1, "before")))
 				now = now.Add(time.Second)
@@ -154,7 +152,7 @@ func TestTelegramAdmissionBeforeDeletion(t *testing.T) {
 		case <-ctx.Done():
 		}
 	}))
-	s := store(t, ing, past)
+	s := telegramService(t, ing, past)
 	intakeDone := make(chan error, 1)
 	go func() { intakeDone <- s.Accept(ctx, message(uid, 1, "before")) }()
 	var iid int
@@ -175,7 +173,8 @@ func TestTelegramAdmissionBeforeDeletion(t *testing.T) {
 	if !value[bool](t, obs, "SELECT turn_id IS NOT NULL AND body='before' FROM core.telegram_updates WHERE bot_id=$1", uid) {
 		t.Fatal("lost admitted input")
 	}
-	if err := freeze(t, store(t, obs, time.Now), obs, uid, 1); err == nil || len(frozen(t, s, obs, uid)) != 0 {
+	requireDeletionCancellation(t, freeze(t.Context(), telegramService(t, obs, time.Now), obs, uid, 1))
+	if len(frozen(t, s, obs, uid)) != 0 {
 		t.Fatal("published deleted student's turn")
 	}
 	t.Log("deletion waited for intake commit; later freeze denied")

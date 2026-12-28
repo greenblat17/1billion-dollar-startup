@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	students "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 )
 
 // Hold the target transaction until PostgreSQL confirms the second is waiting.
@@ -70,7 +72,7 @@ func TestTelegramRecoveryAccess(t *testing.T) {
 			db := database(t, nil)
 			db.SetMaxOpenConns(12)
 			uid, other := registered(t, db), registered(t, db)
-			s := store(t, db, past)
+			s := telegramService(t, db, past)
 			must(t, s.Accept(t.Context(), message(uid, 1, "interrupted")))
 			old := jobID(t, db, uid, 1)
 			w := child(t, "before")
@@ -104,7 +106,7 @@ func TestTelegramRecoveryAccess(t *testing.T) {
 			if (old == current) != first || value[string](t, db, info, current) != request {
 				t.Fatalf("unexpected owner or request change %d -> %d", old, current)
 			}
-			must(t, freeze(t, s, db, uid, 1))
+			must(t, freeze(t.Context(), s, db, uid, 1))
 			must(t, s.Accept(t.Context(), message(other, 2, "restart")))
 			next := jobID(t, db, other, 2)
 			stop = runWorker(t, db)
@@ -129,7 +131,7 @@ func TestTelegramFrozenAccess(t *testing.T) {
 		t.Run(order, func(t *testing.T) {
 			db := database(t, nil)
 			uid, other := registered(t, db), registered(t, db)
-			s := store(t, db, past)
+			s := telegramService(t, db, past)
 			db.SetMaxOpenConns(12)
 			must(t, s.Accept(t.Context(), message(uid, 1, "original")))
 			must(t, s.Accept(t.Context(), message(other, 1, "active")))
@@ -144,9 +146,9 @@ func TestTelegramFrozenAccess(t *testing.T) {
 			done := make(chan error, 1)
 			var count int
 			raceDeletion(t, uid, first, nil, func(op *sql.DB) {
-				reader := store(t, op, time.Now)
+				reader := telegramService(t, op, time.Now)
 				go func() {
-					rows, err := reader.Frozen(t.Context(), id)
+					rows, err := reader.Frozen(t.Context(), students.StudentID(id))
 					count = len(rows)
 					done <- err
 				}()
@@ -155,7 +157,7 @@ func TestTelegramFrozenAccess(t *testing.T) {
 			if (count == 0) != first || count > 1 {
 				t.Fatalf("unexpected concurrent read count %d", count)
 			}
-			reader := store(t, database(t, nil), time.Now)
+			reader := telegramService(t, database(t, nil), time.Now)
 			if len(frozen(t, reader, db, uid)) != 0 || len(frozen(t, reader, db, other)) != 1 || value[string](t, db, stored, id) != original {
 				t.Fatal("access after deletion, changed payload or blocked active student")
 			}
@@ -168,11 +170,12 @@ func TestTelegramDeletionBeforeQuiet(t *testing.T) {
 	db := database(t, nil)
 	uid := registered(t, db)
 	now := time.Now()
-	s := store(t, db, func() time.Time { return now })
+	s := telegramService(t, db, func() time.Time { return now })
 	must(t, s.Accept(t.Context(), message(uid, 1, "pending")))
 	_, err := db.ExecContext(t.Context(), markDeletion, uid)
 	must(t, err)
-	if err := freeze(t, s, db, uid, 1); err == nil || !value[bool](t, db, "SELECT failure IS NOT NULL AND payload IS NULL FROM core.telegram_turns WHERE job_id=$1", jobID(t, db, uid, 1)) {
-		t.Fatalf("expected terminal cancellation before quiet window, got %v", err)
+	requireDeletionCancellation(t, freeze(t.Context(), s, db, uid, 1))
+	if !value[bool](t, db, "SELECT failure IS NOT NULL AND payload IS NULL FROM core.telegram_turns WHERE job_id=$1", jobID(t, db, uid, 1)) {
+		t.Fatal("expected terminal cancellation before quiet window")
 	}
 }
