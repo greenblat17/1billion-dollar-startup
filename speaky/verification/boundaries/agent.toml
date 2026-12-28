@@ -1,4 +1,4 @@
-# TG-09 should activate these contracts once the packages exist.
+# TG-21 required contracts and negative cases for real Agent modules.
 [[tool.importlinter.contracts]]
 name = "Keep HTTP, SDKs and concrete adapters outside runtimes.text. Inject protocols in main."
 type = "forbidden"

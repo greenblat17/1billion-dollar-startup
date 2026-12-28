@@ -121,45 +121,20 @@ func (api probeAPI) probeSQL(ctx context.Context, statement string) {
         declarations.unlink(missing_ok=True)
 
 
-def future_agent(agent, run, uv):
-    print("TG-09 synthetic packages only", flush=True)
+def agent_fixtures(agent, run, uv):
     source = agent / "src/speaky_agent"
-    config = (HERE / "agent.toml").read_text()
-    with (agent / "pyproject.toml").open("a") as project:
-        project.write("\n" + config)
-
-    for name in (
-        "api",
-        "runtimes",
-        "runtimes/livekit",
-        "infrastructure",
-        "infrastructure/speaky_core",
-        "infrastructure/persistence",
-        "infrastructure/models",
-    ):
-        package = source / name
-        package.mkdir()
-        (package / "__init__.py").touch()
-    runtime = source / "runtimes/text.py"
-    api = source / "api/text.py"
-    runtime.write_text("from typing import Protocol\n")
-    api.write_text("from speaky_agent.runtimes import text\n")
-    (source / "infrastructure/persistence/__init__.py").write_text(
-        "from speaky_agent.runtimes import text\n"
-    )
-    command = uv + ["lint-imports", "--no-cache"]
-    run(agent, command)
-    for path, contract in zip(
-        (runtime, api),
-        tomllib.loads(config)["tool"]["importlinter"]["contracts"],
-        strict=True,
-    ):
+    config = tomllib.loads((agent / "pyproject.toml").read_text())
+    contracts = config["tool"]["importlinter"]["contracts"]
+    required = tomllib.loads((HERE / "agent.toml").read_text())["tool"]["importlinter"]["contracts"]
+    for contract in required:
+        if contract not in contracts:
+            raise SystemExit(f"Required Agent boundary missing: {contract['name']}")
+        module = contract["source_modules"][0]
+        path = source / (module.removeprefix("speaky_agent.").replace(".", "/") + ".py")
         allowed = path.read_text()
+        command = uv + ["lint-imports", "--no-cache"]
+        run(agent, command)
         for dep in contract["forbidden_modules"]:
-            path.write_text(f"import {dep}\n")
-            run(
-                agent,
-                command,
-                expected=f"{contract['source_modules'][0]} is not allowed to import {dep}",
-            )
+            path.write_text(allowed + f"\nimport {dep}\n")
+            run(agent, command, expected=f"{module} is not allowed to import {dep}")
         path.write_text(allowed)

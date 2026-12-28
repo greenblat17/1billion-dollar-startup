@@ -4,6 +4,8 @@ version = "0.0.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115,<1",
+    "httpx2>=2,<3",
+    "livekit-agents[openai]==1.9.7",
     "psycopg[binary]>=3.2.6,<4",
     "pydantic-settings>=2.8,<3",
     "uvicorn>=0.34,<1",
@@ -17,7 +19,6 @@ build-backend = "hatchling.build"
 dev = [
     "editables==0.6",
     "hatchling==1.29.0",
-    "httpx2>=2,<3",
     "import-linter==2.9",
     "pip-audit==2.9.0",
     "pyright[nodejs]==1.1.407",
@@ -57,3 +58,19 @@ name = "Agent uses public service contracts and no Legacy code"
 type = "forbidden"
 source_modules = ["speaky_agent"]
 forbidden_modules = ["legacy", "app", "ai_service", "core", "speaky_core"]
+
+[[tool.importlinter.contracts]]
+name = "Keep HTTP, SDKs and concrete adapters outside runtimes.text. Inject protocols in main."
+type = "forbidden"
+source_modules = ["speaky_agent.runtimes.text"]
+forbidden_modules = [
+    "speaky_agent.api.text", "fastapi", "livekit", "psycopg", "speaky_agent.runtimes.livekit",
+    "speaky_agent.infrastructure.speaky_core", "speaky_agent.infrastructure.persistence",
+    "speaky_agent.infrastructure.models",
+]
+
+[[tool.importlinter.contracts]]
+name = "Call runtimes.text from api.text. Configure adapters in main."
+type = "forbidden"
+source_modules = ["speaky_agent.api.text"]
+forbidden_modules = ["speaky_agent.infrastructure", "speaky_agent.runtimes.livekit", "psycopg", "livekit"]
