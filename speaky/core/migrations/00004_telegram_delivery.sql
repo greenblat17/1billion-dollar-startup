@@ -16,7 +16,7 @@ CREATE TABLE core.telegram_deliveries (
     delivery_id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
     turn_id bigint NOT NULL REFERENCES core.telegram_responses(turn_id),
     position_index integer NOT NULL,
-    message_id text NOT NULL UNIQUE,
+    message_id text UNIQUE,
     body text NOT NULL,
     workflow_id text NOT NULL,
     job_id bigint UNIQUE,
@@ -26,6 +26,11 @@ CREATE TABLE core.telegram_deliveries (
     receipt_attempts integer NOT NULL DEFAULT 0,
     receipt_status text CHECK (receipt_status IN ('confirmed','failed','cancelled')),
     UNIQUE (turn_id, position_index),
+    CONSTRAINT telegram_message_origin CHECK (
+        message_id <> '' AND message_id IS NOT NULL
+        OR (message_id IS NULL AND workflow_id = '' AND receipt_attempts = 0
+            AND (receipt_status IS NULL OR receipt_status = 'cancelled'))
+    ),
     CHECK (outcome IS NULL OR reserved_until IS NOT NULL),
     CHECK ((outcome IS NOT DISTINCT FROM 'accepted') = (external_id <> '')),
     CHECK (receipt_status IS NULL OR receipt_status = 'cancelled' OR outcome IS NOT NULL)
