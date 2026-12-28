@@ -29,6 +29,7 @@ func forbidden(pkg, dep string, direct bool) string {
 	}
 	domain, rest, local := strings.Cut(strings.TrimPrefix(pkg, internal), "/")
 	handler := local && within(rest, "handlers")
+	client := local && within(rest, "clients")
 	target := strings.TrimPrefix(dep, internal)
 	owner, tail, _ := strings.Cut(target, "/")
 	if within(pkg, "cmd") && strings.HasPrefix(dep, internal) && !within(dep, "internal/app") {
@@ -65,15 +66,17 @@ func forbidden(pkg, dep string, direct bool) string {
 		}
 	} else if !within(rest, "repository") && (driver || within(tail, "repository")) {
 		return "CORE-LAYER: inject the repository through the service interface"
-	} else if within(dep, "net/http") || within(dep, "github.com/go-chi/chi") || within(tail, "handlers") || within(dep, "internal/studentapi") {
-		return "CORE-TRANSPORT: move HTTP dependencies to the module's handlers"
+	} else if within(dep, "github.com/go-chi/chi") || within(tail, "handlers") || within(dep, "internal/studentapi") {
+		return "CORE-TRANSPORT: keep inbound HTTP in handlers"
+	} else if !client && (within(dep, "net/http") || within(tail, "clients")) {
+		return "CORE-TRANSPORT: keep HTTP in handlers or clients and inject clients through interfaces"
 	}
 	return ""
 }
 
 // Use the compiler's export data so aliases, method values and cross-file
 // declarations resolve to the actual SQL method, regardless of query text.
-func checkHandlers(dirs []string) error {
+func checkTransportSQL(dirs []string) error {
 	if len(dirs) == 0 {
 		return nil
 	}
@@ -89,7 +92,7 @@ func checkHandlers(dirs []string) error {
 		GoFiles                 []string
 		DepOnly                 bool
 	}
-	var handlers []pkg
+	var packages []pkg
 	exports := map[string]string{}
 	dec := json.NewDecoder(bytes.NewReader(out))
 	for dec.More() {
@@ -99,14 +102,14 @@ func checkHandlers(dirs []string) error {
 		}
 		exports[p.ImportPath] = p.Export
 		if !p.DepOnly {
-			handlers = append(handlers, p)
+			packages = append(packages, p)
 		}
 	}
 	fs := token.NewFileSet()
 	cfg := types.Config{Importer: importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) {
 		return os.Open(exports[path])
 	})}
-	for _, p := range handlers {
+	for _, p := range packages {
 		var files []*ast.File
 		for _, name := range p.GoFiles {
 			file, err := parser.ParseFile(fs, filepath.Join(p.Dir, name), nil, parser.SkipObjectResolution)
@@ -138,7 +141,7 @@ type edge struct{ pkg, file, dep string }
 func main() {
 	graph := map[string][]edge{}
 	var imports []edge
-	var handlers []string
+	var transportDirs []string
 	importsOnly := len(os.Args) == 3 && os.Args[2] == "--imports-only"
 	if len(os.Args) != 2 && !importsOnly {
 		fmt.Fprintln(os.Stderr, "expected Core module path")
@@ -150,8 +153,8 @@ func main() {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && d.Name() == "handlers" {
-			handlers = append(handlers, "./"+filepath.ToSlash(path)+"/...")
+		if d.IsDir() && (d.Name() == "handlers" || d.Name() == "clients") {
+			transportDirs = append(transportDirs, "./"+filepath.ToSlash(path)+"/...")
 		}
 		if d.IsDir() || !strings.HasSuffix(path, ".go") {
 			return nil
@@ -231,7 +234,7 @@ func main() {
 		os.Exit(1)
 	}
 	if !importsOnly {
-		if err := checkHandlers(handlers); err != nil {
+		if err := checkTransportSQL(transportDirs); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

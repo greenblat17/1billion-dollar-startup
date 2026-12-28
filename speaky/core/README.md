@@ -16,8 +16,9 @@ TG07_TEST_DATABASE_URL="$DATABASE_URL" go test -race -count=1 -v ./...
 
 ## Приём сообщений Telegram
 
-В `internal/telegram` пакет `handlers/botapi` отвечает за HTTP и формат Bot API,
-а `handlers` управляет offset. Telegram Service вызывает Students Service напрямую.
+В `internal/telegram` пакет `handlers` принимает обновления и управляет offset.
+Исходящие HTTP-запросы к Telegram Bot API выполняет `clients/botapi`, к Agent —
+`clients/agent`. Telegram Service вызывает Students Service напрямую.
 Менеджер транзакций в `internal/platform/db` передаёт транзакцию через контекст.
 Вложенные вызовы `WithinTransaction` для того же пула используют общую транзакцию.
 Только внешний вызов подтверждает изменения при успехе или откатывает их при ошибке.

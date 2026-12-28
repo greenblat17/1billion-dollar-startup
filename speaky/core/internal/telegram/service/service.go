@@ -21,7 +21,7 @@ type StudentService interface {
 	LockForTurn(context.Context, students.StudentID) (bool, error)
 }
 
-type Repository interface {
+type IntakeRepository interface {
 	Pending(context.Context) ([]entity.TurnID, error)
 	LockChat(context.Context, entity.ChatID) error
 	RecordReceipt(context.Context, entity.Update, time.Time) (int64, bool, error)
@@ -37,13 +37,13 @@ type Repository interface {
 }
 
 type Service struct {
-	repo     Repository
+	repo     IntakeRepository
 	students StudentService
 	tx       TransactionManager
 	now      func() time.Time
 }
 
-func New(repo Repository, students StudentService, tx TransactionManager, now func() time.Time) *Service {
+func New(repo IntakeRepository, students StudentService, tx TransactionManager, now func() time.Time) *Service {
 	return &Service{repo: repo, students: students, tx: tx, now: now}
 }
 
