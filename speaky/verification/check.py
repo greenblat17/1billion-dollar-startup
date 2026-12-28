@@ -213,7 +213,7 @@ def main():
             if target in {"verify", "verify-agent"}:
                 agent_checks(agent)
                 if target == "verify":
-                    run(agent, UV + ["pytest", "-v", "tests/postgres_turns.py"])
+                    run(agent, UV + ["pytest", "-v", "tests/integration"])
             if target == "verify-boundaries":
                 run(agent, UV + ["lint-imports", "--no-cache"])
                 run(agent, UV + ["ruff", "check", "--select", "TID251", "."])

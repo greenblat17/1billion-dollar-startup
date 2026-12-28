@@ -1,45 +1,46 @@
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum, auto
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class Value(BaseModel):
+class ContractModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", str_min_length=1)
 
 
-class Start(Value):
+class Start(ContractModel):
     type: Literal["start"]
     update_id: str
     message_id: str
 
 
-class Message(Value):
+class Message(ContractModel):
     update_id: str
     message_id: str
     text: str
 
 
-class Batch(Value):
+class Batch(ContractModel):
     type: Literal["batch"]
     messages: tuple[Message, ...] = Field(min_length=1)
 
 
-class Turn(Value):
+class Turn(ContractModel):
     request_id: str
     student_id: str
     input: Start | Batch = Field(discriminator="type")
 
 
-class Output(Value):
+class Output(ContractModel):
     message_id: str
     text: str
 
 
-class Completed(Value):
+class Completed(ContractModel):
     turn_id: UUID
     messages: tuple[Output, ...] = Field(min_length=1)
 
@@ -50,19 +51,21 @@ class Claim:
     owner: UUID
 
 
-class Outcome(StrEnum):
-    RUNNING = "running"
-    CLOSED = "failed"
-    FORBIDDEN = "FORBIDDEN"
-    BUSY = "TURN_IN_PROGRESS"
-    CONFLICT = "IDEMPOTENCY_CONFLICT"
-    MISSING = "NOT_FOUND"
-    FAILED = "INTERNAL_ERROR"
-    UNAVAILABLE = "SERVICE_UNAVAILABLE"
-    TIMEOUT = "UPSTREAM_TIMEOUT"
+class TurnState(Enum):
+    RUNNING = auto()
+    FAILED = auto()
 
 
-type Result = Completed | Outcome
+class TurnError(Enum):
+    FORBIDDEN = auto()
+    BUSY = auto()
+    CONFLICT = auto()
+    MISSING = auto()
+    UNAVAILABLE = auto()
+    TIMEOUT = auto()
+
+
+type Result = Completed | TurnState | TurnError
 
 
 @dataclass(frozen=True)
@@ -91,7 +94,7 @@ class Core(Protocol):
 
 class Model(Protocol):
     async def generate(
-        self, profile: Profile, history: list[HistoryItem], incoming: Start | Batch
+        self, profile: Profile, history: Sequence[HistoryItem], incoming: Start | Batch
     ) -> list[str]: ...
 
 
@@ -123,14 +126,10 @@ class TextRuntime:
                 )
                 await self.store.complete(claim, result)
                 return result
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, Exception) as exc:
             await self.store.fail(claim)
+            if isinstance(exc, TimeoutError):
+                return TurnError.TIMEOUT
+            if isinstance(exc, ConnectionError):
+                return TurnError.UNAVAILABLE
             raise
-        except TimeoutError:
-            error = Outcome.TIMEOUT
-        except ConnectionError:
-            error = Outcome.UNAVAILABLE
-        except Exception:
-            error = Outcome.FAILED
-        await self.store.fail(claim)
-        return error

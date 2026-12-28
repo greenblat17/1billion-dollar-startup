@@ -3,7 +3,7 @@ import asyncio
 import httpx2
 import pytest
 
-from speaky_agent.infrastructure.speaky_core import CoreClient
+from speaky_agent.infrastructure.speaky_core.client import CoreClient
 from speaky_agent.runtimes.text import Profile
 
 

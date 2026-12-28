@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from speaky_agent.main import app
+from speaky_agent.main import create_app
 
 
 @pytest.mark.parametrize(
@@ -23,7 +23,10 @@ def test_invalid_database_url_prevents_startup(
     else:
         monkeypatch.setenv("DATABASE_URL", url)
 
-    with pytest.raises(RuntimeError, match="DATABASE_URL") as error, TestClient(app):
+    with (
+        pytest.raises(RuntimeError, match="DATABASE_URL") as error,
+        TestClient(create_app()),
+    ):
         pytest.fail("The Agent started with an invalid DATABASE_URL")
 
     assert "synthetic-secret" not in str(error.value)

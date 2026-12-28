@@ -10,12 +10,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from speaky_agent.api.text import router
+from speaky_agent.api.text import TextDependencies, router
 from speaky_agent.config import Settings, TextSettings
-from speaky_agent.infrastructure.models import OpenRouter
-from speaky_agent.infrastructure.persistence import Postgres
-from speaky_agent.infrastructure.speaky_core import CoreClient
-from speaky_agent.runtimes.livekit import LiveKit
+from speaky_agent.infrastructure.models.openrouter import OpenRouter
+from speaky_agent.infrastructure.persistence.postgres import Postgres
+from speaky_agent.infrastructure.speaky_core.client import CoreClient
+from speaky_agent.runtimes.livekit.session import LiveKit
 from speaky_agent.runtimes.text import TextRuntime
 
 POSTGRES_TIMEOUT_SECONDS = 2.0
@@ -24,12 +24,13 @@ POSTGRES_TIMEOUT_SECONDS = 2.0
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
-        app.state.settings = Settings.model_validate({})
+        settings = Settings.model_validate({})
     except ValidationError:
         raise RuntimeError(
             "DATABASE_URL must be set to a valid PostgreSQL URL"
         ) from None
-    app.state.runtime = None
+    app.state.settings = settings
+    app.state.text = None
     if not any(key.upper() in os.environ for key in TextSettings.model_fields):
         yield
         return
@@ -43,22 +44,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("Another text Agent is running") from None
-        async with text_runtime(app, config):
-            yield
+        async with text_runtime(settings, config) as runtime:
+            app.state.text = TextDependencies(
+                runtime=runtime,
+                token=config.core_to_agent_token.get_secret_value().encode(),
+                io_timeout=config.agent_io_timeout,
+                max_bytes=config.agent_max_body_bytes,
+            )
+            try:
+                yield
+            finally:
+                app.state.text = None
 
 
 @asynccontextmanager
-async def text_runtime(app: FastAPI, config: TextSettings) -> AsyncIterator[None]:
+async def text_runtime(
+    settings: Settings, config: TextSettings
+) -> AsyncIterator[TextRuntime]:
     store = Postgres(
-        app.state.settings.database_url.get_secret_value(),
+        settings.database_url.get_secret_value(),
         config.agent_io_timeout,
         config.agent_lease_seconds,
     )
     await store.migrate()
     await store.close_interrupted_turns()
-    app.state.token = config.core_to_agent_token.get_secret_value().encode()
-    app.state.io_timeout = config.agent_io_timeout
-    app.state.max_bytes = config.agent_max_body_bytes
     provider = OpenRouter(
         config.openrouter_api_key,
         config.agent_model,
@@ -72,20 +81,11 @@ async def text_runtime(app: FastAPI, config: TextSettings) -> AsyncIterator[None
             "Authorization": "Bearer " + config.agent_to_core_token.get_secret_value()
         },
     ) as client:
-        app.state.runtime = TextRuntime(
+        yield TextRuntime(
             store, CoreClient(client), LiveKit(provider), config.agent_turn_timeout
         )
-        try:
-            yield
-        finally:
-            app.state.runtime = None
 
 
-app = FastAPI(lifespan=lifespan)
-app.include_router(router)
-
-
-@app.get("/health/live")
 async def live() -> dict[str, str]:
     return {"status": "ok"}
 
@@ -105,7 +105,6 @@ async def check_postgres(settings: Settings) -> None:
             await asyncio.gather(query, return_exceptions=True)
 
 
-@app.get("/health/ready")
 async def ready(request: Request) -> JSONResponse:
     settings: Settings = request.app.state.settings
     try:
@@ -116,3 +115,14 @@ async def ready(request: Request) -> JSONResponse:
             content={"status": "not_ready", "checks": {"postgres": "unavailable"}},
         )
     return JSONResponse(content={"status": "ready", "checks": {"postgres": "ok"}})
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(lifespan=lifespan)
+    app.include_router(router)
+    app.get("/health/live")(live)
+    app.get("/health/ready")(ready)
+    return app
+
+
+app = create_app()
