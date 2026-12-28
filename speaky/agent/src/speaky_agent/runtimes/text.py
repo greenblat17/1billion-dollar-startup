@@ -1,83 +1,21 @@
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import Enum, auto
-from typing import Literal, Protocol
-from uuid import UUID, uuid4
+from typing import Protocol
+from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
-
-
-class ContractModel(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid", str_min_length=1)
-
-
-class Start(ContractModel):
-    type: Literal["start"]
-    update_id: str
-    message_id: str
-
-
-class Message(ContractModel):
-    update_id: str
-    message_id: str
-    text: str
-
-
-class Batch(ContractModel):
-    type: Literal["batch"]
-    messages: tuple[Message, ...] = Field(min_length=1)
-
-
-class Turn(ContractModel):
-    request_id: str
-    student_id: str
-    input: Start | Batch = Field(discriminator="type")
-
-
-class Output(ContractModel):
-    message_id: str
-    text: str
-
-
-class Completed(ContractModel):
-    turn_id: UUID
-    messages: tuple[Output, ...] = Field(min_length=1)
-
-
-@dataclass(frozen=True)
-class Claim:
-    turn_id: UUID
-    owner: UUID
-
-
-class TurnState(Enum):
-    RUNNING = auto()
-    FAILED = auto()
-
-
-class TurnError(Enum):
-    FORBIDDEN = auto()
-    BUSY = auto()
-    CONFLICT = auto()
-    MISSING = auto()
-    UNAVAILABLE = auto()
-    TIMEOUT = auto()
-
-
-type Result = Completed | TurnState | TurnError
-
-
-@dataclass(frozen=True)
-class Profile:
-    level: str | None
-    goal: str | None
-
-
-@dataclass(frozen=True)
-class HistoryItem:
-    role: Literal["user", "assistant"]
-    text: str
+from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.turn import (
+    Batch,
+    Claim,
+    Completed,
+    Output,
+    Result,
+    Start,
+    Turn,
+    TurnError,
+)
 
 
 class Store(Protocol):

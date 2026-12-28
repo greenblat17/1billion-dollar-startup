@@ -1,22 +1,11 @@
-from typing import Literal
 from urllib.parse import quote
 
 import httpx2
 from pydantic import ValidationError
 
-from speaky_agent.runtimes.text import ContractModel, Profile
+from speaky_agent.domain.profile import Profile
 
-
-class Goal(ContractModel):
-    goal_id: str
-    category_id: str
-    original_text: str
-
-
-class Context(ContractModel):
-    student_id: str
-    current_cefr: Literal["A1", "A2", "B1", "B2", "C1"] | None
-    goal: Goal | None
+from .dto import Context
 
 
 class CoreClient:

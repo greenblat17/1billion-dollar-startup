@@ -16,6 +16,13 @@ uv run --locked uvicorn speaky_agent.main:app --port 8000
 uv run --locked pytest
 ```
 
+## Структура Agent
+
+- [main.py](src/speaky_agent/main.py) собирает приложение и управляет временем жизни зависимостей. [api/health.py](src/speaky_agent/api/health.py) обслуживает проверки здоровья.
+- [api/dto/text.py](src/speaky_agent/api/dto/text.py) преобразует входные данные HTTP в доменный ход и формирует DTO ответов. Формат ответа Core описан отдельно в [speaky_core/dto.py](src/speaky_agent/infrastructure/speaky_core/dto.py).
+- [domain/](src/speaky_agent/domain/) содержит неизменяемые модели хода, профиля и истории. [runtimes/text.py](src/speaky_agent/runtimes/text.py) определяет сценарий и интерфейсы Store, Core и Model.
+- [postgres.py](src/speaky_agent/infrastructure/persistence/postgres.py) определяет формат JSONB для сверки повторных запросов. Изменение HTTP DTO не должно менять сравнение с уже сохранённым входом.
+
 ## Текстовый ход TG-09
 
 Core владеет профилем ученика и формирует неизменяемый вход. Agent владеет беседой, ходами и сообщениями.

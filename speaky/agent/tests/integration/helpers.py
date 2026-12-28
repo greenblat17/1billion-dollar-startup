@@ -8,16 +8,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from speaky_agent.api.text import TextDependencies, get_text_dependencies
+from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.persistence.postgres import Postgres
 from speaky_agent.main import create_app
-from speaky_agent.runtimes.text import (
-    Batch,
-    HistoryItem,
-    Model,
-    Profile,
-    Start,
-    TextRuntime,
-)
+from speaky_agent.runtimes.text import Model, TextRuntime
 
 URL = "/internal/agent/v1/text-turns"
 HEADERS = {

@@ -13,8 +13,10 @@ from livekit.agents import (
 from livekit.agents.voice.run_result import RunResult
 from livekit.plugins.openai import LLM
 
+from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.models.openrouter import OpenRouter
-from speaky_agent.runtimes.text import Batch, HistoryItem, Profile, Start
 
 
 class TextSession(Protocol):

@@ -10,18 +10,12 @@ from fastapi.testclient import TestClient
 from starlette.types import Message as ASGIMessage
 from starlette.types import Receive, Scope, Send
 
+from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.turn import Batch, Claim, Completed, Output, Start
 from speaky_agent.infrastructure.persistence.postgres import Postgres
 from speaky_agent.main import create_app
-from speaky_agent.runtimes.text import (
-    Batch,
-    Claim,
-    Completed,
-    HistoryItem,
-    Output,
-    Profile,
-    Start,
-    TextRuntime,
-)
+from speaky_agent.runtimes.text import TextRuntime
 
 from .helpers import (
     HEADERS,

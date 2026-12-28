@@ -8,18 +8,39 @@ from uuid import uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
-from speaky_agent.runtimes.text import (
+from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.turn import (
     Batch,
     Claim,
     Completed,
-    HistoryItem,
     Message,
     Output,
     Result,
+    Start,
     Turn,
     TurnError,
     TurnState,
 )
+
+
+def stored_input(incoming: Start | Batch) -> dict[str, object]:
+    if isinstance(incoming, Start):
+        return {
+            "type": "start",
+            "update_id": incoming.update_id,
+            "message_id": incoming.message_id,
+        }
+    return {
+        "type": "batch",
+        "messages": [
+            {
+                "update_id": item.update_id,
+                "message_id": item.message_id,
+                "text": item.text,
+            }
+            for item in incoming.messages
+        ],
+    }
 
 
 @dataclass(frozen=True)
@@ -56,7 +77,7 @@ class Postgres:
         student, original, turn_id, status = row
         if student != student_id:
             return TurnError.FORBIDDEN
-        if turn and original != turn.input.model_dump(mode="json"):
+        if turn and original != stored_input(turn.input):
             return TurnError.CONFLICT
         if status != "completed":
             return TurnState.RUNNING if status == "running" else TurnState.FAILED
@@ -106,7 +127,7 @@ class Postgres:
                     claim.turn_id,
                     turn.request_id,
                     turn.student_id,
-                    Jsonb(turn.input.model_dump(mode="json")),
+                    Jsonb(stored_input(turn.input)),
                     claim.owner,
                     self.lease,
                 ),

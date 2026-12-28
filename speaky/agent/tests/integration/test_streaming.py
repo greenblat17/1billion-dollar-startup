@@ -2,9 +2,9 @@ import psycopg
 import pytest
 from pydantic import SecretStr
 
+from speaky_agent.domain.profile import Profile
 from speaky_agent.infrastructure.models.openrouter import OpenRouter
 from speaky_agent.runtimes.livekit.session import LiveKit
-from speaky_agent.runtimes.text import Profile
 
 from ..provider import Provider
 from .helpers import URL, Controlled, batch, client, outputs

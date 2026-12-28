@@ -9,17 +9,18 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
-from speaky_agent.runtimes.text import (
-    Batch,
-    Completed,
-    Result,
-    TextRuntime,
-    Turn,
-    TurnError,
-    TurnState,
+from speaky_agent.api.dto.text import (
+    CompletedResponse,
+    Envelope,
+    ErrorDetail,
+    ErrorResponse,
+    RunningResponse,
+    TurnRequest,
 )
+from speaky_agent.domain.turn import Batch, Completed, Result, TurnError, TurnState
+from speaky_agent.runtimes.text import TextRuntime
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/internal/agent/v1/text-turns")
@@ -40,10 +41,6 @@ async def get_text_dependencies(request: Request) -> TextDependencies | None:
 Dependencies = Annotated[TextDependencies | None, Depends(get_text_dependencies)]
 
 
-class Envelope(BaseModel):
-    request_id: str
-
-
 @dataclass(frozen=True)
 class RequestContext:
     request_id: str
@@ -53,16 +50,16 @@ class RequestContext:
     def error(self, status: int, code: str, *, terminal: bool = False) -> JSONResponse:
         return JSONResponse(
             status_code=status,
-            content={
-                "request_id": self.request_id or str(uuid4()),
-                "correlation_id": self.trace or str(uuid4()),
-                "error": {
-                    "code": code,
-                    "message": code.lower().replace("_", " "),
-                    "retryable": not terminal
+            content=ErrorResponse(
+                request_id=self.request_id or str(uuid4()),
+                correlation_id=self.trace or str(uuid4()),
+                error=ErrorDetail(
+                    code=code,
+                    message=code.lower().replace("_", " "),
+                    retryable=not terminal
                     and (status >= 500 or code == "TURN_IN_PROGRESS"),
-                },
-            },
+                ),
+            ).model_dump(mode="json"),
         )
 
     def authorize(self, request: Request, token: bytes) -> JSONResponse | None:
@@ -86,20 +83,17 @@ class RequestContext:
         return None
 
     def response(self, result: Result) -> JSONResponse:
-        identity = {"request_id": self.request_id, "student_id": self.student}
         match result:
             case Completed():
-                return JSONResponse(
-                    {
-                        **identity,
-                        **result.model_dump(mode="json"),
-                        "status": "completed",
-                        "workflow_instance_id": None,
-                        "final_message_id": None,
-                    }
+                body = CompletedResponse.from_domain(
+                    result, request_id=self.request_id, student_id=self.student
                 )
+                return JSONResponse(body.model_dump(mode="json"))
             case TurnState.RUNNING:
-                return JSONResponse({**identity, "status": "running"}, status_code=202)
+                running = RunningResponse(
+                    request_id=self.request_id, student_id=self.student
+                )
+                return JSONResponse(running.model_dump(mode="json"), status_code=202)
             case TurnState.FAILED:
                 return self.error(500, "INTERNAL_ERROR", terminal=True)
             case TurnError.FORBIDDEN:
@@ -182,7 +176,7 @@ async def submit(request: Request, deps: Dependencies) -> JSONResponse:
     if error := ctx.authorize(request, deps.token):
         return error
     try:
-        turn = Turn.model_validate_json(body)
+        turn = TurnRequest.model_validate_json(body).to_domain()
     except ValidationError as exc:
         if any(e["type"] in ("string_too_short", "too_short") for e in exc.errors()):
             return ctx.error(422, "VALIDATION_ERROR")

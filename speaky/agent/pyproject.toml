@@ -79,3 +79,19 @@ name = "Call runtimes.text from api.text. Configure adapters in main."
 type = "forbidden"
 source_modules = ["speaky_agent.api.text"]
 forbidden_modules = ["speaky_agent.infrastructure", "speaky_agent.runtimes.livekit", "psycopg", "livekit"]
+
+[[tool.importlinter.contracts]]
+name = "Keep domain models independent of services, adapters and transport libraries"
+type = "forbidden"
+source_modules = ["speaky_agent.domain"]
+forbidden_modules = [
+    "speaky_agent.api", "speaky_agent.runtimes", "speaky_agent.infrastructure",
+    "speaky_agent.config", "speaky_agent.main", "fastapi", "livekit", "psycopg",
+    "pydantic", "httpx2", "openai",
+]
+
+[[tool.importlinter.contracts]]
+name = "Keep HTTP DTOs and Pydantic outside the text runtime"
+type = "forbidden"
+source_modules = ["speaky_agent.runtimes.text"]
+forbidden_modules = ["speaky_agent.api.dto", "pydantic"]

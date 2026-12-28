@@ -7,15 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from speaky_agent.api.text import TextDependencies, get_text_dependencies
+from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.turn import Batch, Completed, Message, Turn
 from speaky_agent.infrastructure.persistence.postgres import Postgres
 from speaky_agent.main import create_app
-from speaky_agent.runtimes.text import (
-    Completed,
-    HistoryItem,
-    Profile,
-    TextRuntime,
-    Turn,
-)
+from speaky_agent.runtimes.text import TextRuntime
 
 from .helpers import HEADERS, MESSAGES, URL, Controlled, batch, client, outputs
 
@@ -124,12 +121,21 @@ def test_failures(
 def test_runtime_without_http_or_sdk(database: str, db: psycopg.Connection) -> None:
     adapter = Controlled()
     runtime = TextRuntime(Postgres(database, 5, 60), adapter, adapter, 30)
-    turn = Turn.model_validate(batch("plain"))
+    turn = Turn(
+        request_id="plain",
+        student_id="A",
+        input=Batch(messages=tuple(Message(**item) for item in MESSAGES)),
+    )
     result = asyncio.run(runtime.run(turn, "trace"))
     assert isinstance(result, Completed)
+    assert db.execute(
+        "SELECT input FROM agent.text_turns WHERE request_id='plain'"
+    ).fetchone() == ({"type": "batch", "messages": MESSAGES},)
     assert asyncio.run(runtime.run(turn, "trace")) == result
     assert adapter.closed == 1
-    assert outputs(db, "plain") == result.model_dump(mode="json")["messages"]
+    assert outputs(db, "plain") == [
+        {"message_id": m.message_id, "text": m.text} for m in result.messages
+    ]
 
 
 def test_text_lifespan_and_start(db: psycopg.Connection, text_env: None) -> None:
@@ -148,6 +154,9 @@ def test_text_lifespan_and_start(db: psycopg.Connection, text_env: None) -> None
         }
         response = api.post(URL, json=start)
         assert response.status_code == 200
+        assert db.execute(
+            "SELECT input FROM agent.text_turns WHERE request_id='start'"
+        ).fetchone() == (start["input"],)
         assert api.post(URL, json=start).json() == response.json()
         assert adapter.closed == 1
         assert db.execute(
