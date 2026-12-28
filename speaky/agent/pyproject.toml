@@ -70,8 +70,8 @@ type = "forbidden"
 source_modules = ["speaky_agent.runtimes.text"]
 forbidden_modules = [
     "speaky_agent.api.text", "fastapi", "livekit", "psycopg", "speaky_agent.runtimes.livekit",
-    "speaky_agent.infrastructure.speaky_core", "speaky_agent.infrastructure.persistence",
-    "speaky_agent.infrastructure.models",
+    "speaky_agent.infrastructure.clients.speaky_core", "speaky_agent.infrastructure.persistence",
+    "speaky_agent.infrastructure.clients.openrouter",
 ]
 
 [[tool.importlinter.contracts]]

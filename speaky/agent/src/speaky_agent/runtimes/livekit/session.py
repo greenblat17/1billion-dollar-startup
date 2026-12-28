@@ -16,7 +16,7 @@ from livekit.plugins.openai import LLM
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import Batch, Start
-from speaky_agent.infrastructure.models.openrouter import OpenRouter
+from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 
 
 class TextSession(Protocol):

@@ -11,11 +11,11 @@ from speaky_agent.api.health import router as health_router
 from speaky_agent.api.text import TextDependencies
 from speaky_agent.api.text import router as text_router
 from speaky_agent.config import Settings, TextSettings
-from speaky_agent.infrastructure.models.openrouter import OpenRouter
+from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
+from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
-from speaky_agent.infrastructure.speaky_core.client import CoreClient
 from speaky_agent.runtimes.livekit.session import LiveKit
 from speaky_agent.runtimes.text import TextRuntime
 from speaky_agent.services.context import ContextService

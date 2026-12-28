@@ -19,7 +19,7 @@ uv run --locked pytest
 ## Структура Agent
 
 - [main.py](src/speaky_agent/main.py) собирает приложение и управляет временем жизни зависимостей. [api/health.py](src/speaky_agent/api/health.py) обслуживает проверки здоровья.
-- [api/dto/text.py](src/speaky_agent/api/dto/text.py) преобразует входные данные HTTP в доменный ход и формирует DTO ответов. Формат ответа Core описан отдельно в [speaky_core/dto.py](src/speaky_agent/infrastructure/speaky_core/dto.py).
+- [api/dto/text.py](src/speaky_agent/api/dto/text.py) преобразует входные данные HTTP в доменный ход и формирует DTO ответов. Формат ответа Core описан отдельно в [speaky_core/dto.py](src/speaky_agent/infrastructure/clients/speaky_core/dto.py).
 - [domain/](src/speaky_agent/domain/) содержит неизменяемые модели хода, профиля и истории. [runtimes/text.py](src/speaky_agent/runtimes/text.py) управляет порядком шагов, тайм-аутом и вызовом модели.
 - [TurnService](src/speaky_agent/services/turn.py) управляет допуском и завершением хода. [ContextService](src/speaky_agent/services/context.py) загружает профиль из Core и историю завершённых ходов. Интерфейсы репозиториев описаны рядом с потребляющими их сервисами.
 - [Database](src/speaky_agent/infrastructure/persistence/database.py) открывает соединения, ограничивает время транзакций и применяет схему. [PostgresHistoryRepository](src/speaky_agent/infrastructure/persistence/history.py) читает историю. Сообщения и статус хода записывает один репозиторий в общей транзакции.
@@ -33,12 +33,12 @@ Core владеет профилем ученика и формирует неи
 1. [main.py](src/speaky_agent/main.py) собирает зависимости и открывает HTTPS-клиент Core на время работы API.
 2. [api/text.py](src/speaky_agent/api/text.py) принимает `POST /internal/agent/v1/text-turns`. Он проверяет HTTPS, Bearer, заголовки и тело запроса.
 3. [TextRuntime.run](src/speaky_agent/runtimes/text.py) запрашивает допуск через `TurnService`. Короткая транзакция сериализует запросы по `request_id`, затем по ученику. Она сохраняет ход и все исходные сообщения до вызова модели. Частичный уникальный индекс запрещает второй активный ход.
-4. [CoreClient](src/speaky_agent/infrastructure/speaky_core/client.py) читает текущий контекст через API TG-07. Сценарий добавляет историю завершённых ходов ученика. [LiveKit](src/speaky_agent/runtimes/livekit/session.py) создаёт AgentSession для одного хода и закрывает её до записи результата. Во время сетевых вызовов SQL-транзакция закрыта.
+4. [CoreClient](src/speaky_agent/infrastructure/clients/speaky_core/client.py) читает текущий контекст через API TG-07. Сценарий добавляет историю завершённых ходов ученика. [LiveKit](src/speaky_agent/runtimes/livekit/session.py) создаёт AgentSession для одного хода и закрывает её до записи результата. Во время сетевых вызовов SQL-транзакция закрыта.
 5. Agent сохраняет ответы в порядке генерации и проверяет владельца и срок его полномочий при завершении хода. Только после commit API возвращает 200. Ранее созданные ответы попадают в историю с указанием, что доставка не подтверждена. Доставка и подтверждения относятся к TG-10, приветствие и сбор цели к TG-14.
 
 При повторе Agent сверяет ученика и исходный вход. Чужой ученик получает 403. Изменение текста, порядка или идентификаторов даёт 409. Тот же запрос получает 202 во время исполнения или исходный ответ после завершения. Другой запрос занятого ученика получает 409 TURN_IN_PROGRESS. После потери ответа Core может прочитать ход через `GET /internal/agent/v1/text-turns/{request_id}`. Чтение и повтор не запускают модель.
 
-Для замены модели реализуй `Model.generate` и передай адаптер в `TextRuntime` в main.py. [OpenRouter](src/speaky_agent/infrastructure/models/openrouter.py) отвечает за клиента провайдера. Сохранение и повтор остаются в одном сценарии.
+Для замены модели реализуй `Model.generate` и передай адаптер в `TextRuntime` в main.py. [OpenRouter](src/speaky_agent/infrastructure/clients/openrouter/client.py) отвечает за клиента провайдера. Сохранение и повтор остаются в одном сценарии.
 
 LiveKit 1.9.7 не передаёт исходный `finish_reason` в результат сессии. Для проверки завершения потока `TurnClient` переопределяет приватный метод `_process_response_data` OpenAI SDK. Версия SDK закреплена в `pyproject.toml`. При её обновлении запусти [проверки потока](tests/integration/test_streaming.py) и [тесты LiveKit](tests/unit/test_livekit.py).
 

@@ -8,7 +8,7 @@ from pydantic import SecretStr
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import Batch, Message
-from speaky_agent.infrastructure.models.openrouter import OpenRouter
+from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.runtimes.livekit.session import LiveKit
 
 from ..provider import Provider

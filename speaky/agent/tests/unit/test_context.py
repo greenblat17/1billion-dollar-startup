@@ -4,7 +4,7 @@ import httpx2
 import pytest
 
 from speaky_agent.domain.profile import Profile
-from speaky_agent.infrastructure.speaky_core.client import CoreClient
+from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
 
 
 def test_context_uses_current_student_and_trace() -> None:
