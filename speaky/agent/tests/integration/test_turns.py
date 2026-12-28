@@ -10,11 +10,18 @@ from speaky_agent.api.text import TextDependencies, get_text_dependencies
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import Batch, Completed, Message, Turn
-from speaky_agent.infrastructure.persistence.postgres import Postgres
 from speaky_agent.main import create_app
-from speaky_agent.runtimes.text import TextRuntime
 
-from .helpers import HEADERS, MESSAGES, URL, Controlled, batch, client, outputs
+from .helpers import (
+    HEADERS,
+    MESSAGES,
+    URL,
+    Controlled,
+    batch,
+    client,
+    controlled_runtime,
+    outputs,
+)
 
 
 def test_admission_order_and_isolation(database: str, db: psycopg.Connection) -> None:
@@ -101,7 +108,7 @@ def test_failures(
             assert "test-core" not in caplog.text + response.text
         if fault == "rollback":
             assert "CheckViolation" in caplog.text
-            assert "Postgres.complete:" in caplog.text
+            assert "PostgresTurnRepository.complete:" in caplog.text
         assert response.json()["error"]["code"] == (
             "SERVICE_UNAVAILABLE" if status == 503 else "INTERNAL_ERROR"
         )
@@ -120,7 +127,7 @@ def test_failures(
 
 def test_runtime_without_http_or_sdk(database: str, db: psycopg.Connection) -> None:
     adapter = Controlled()
-    runtime = TextRuntime(Postgres(database, 5, 60), adapter, adapter, 30)
+    runtime = controlled_runtime(database, adapter)
     turn = Turn(
         request_id="plain",
         student_id="A",
@@ -143,7 +150,11 @@ def test_text_lifespan_and_start(db: psycopg.Connection, text_env: None) -> None
     with TestClient(app, base_url="https://agent", headers=HEADERS) as api:
         deps: TextDependencies = app.state.text
         adapter = Controlled()
-        runtime = replace(deps.runtime, core=adapter, model=adapter)
+        runtime = replace(
+            deps.runtime,
+            context=replace(deps.runtime.context, core=adapter),
+            model=adapter,
+        )
         app.dependency_overrides[get_text_dependencies] = lambda: replace(
             deps, runtime=runtime
         )
@@ -179,3 +190,32 @@ def test_encoded_request_id(database: str, db: psycopg.Connection) -> None:
     assert foreign.status_code == 403 and foreign.json()["error"]["code"] == "FORBIDDEN"
     assert "messages" not in foreign.json()
     assert len(adapter.calls) == 1
+
+
+def test_cancelled_turn_releases_student(database: str, db: psycopg.Connection) -> None:
+    adapter = Controlled()
+    adapter.release.clear()
+    runtime = controlled_runtime(database, adapter)
+    turn = Turn(
+        request_id="cancelled",
+        student_id="A",
+        input=Batch(messages=tuple(Message(**item) for item in MESSAGES)),
+    )
+
+    async def cancel_generation() -> None:
+        task = asyncio.create_task(runtime.run(turn, "trace"))
+        try:
+            assert await asyncio.to_thread(adapter.entered.wait, 10)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        finally:
+            adapter.release.set()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(cancel_generation())
+    assert db.execute("SELECT status,owner FROM agent.text_turns").fetchall() == [
+        ("failed", None)
+    ]
+    assert not outputs(db, "cancelled")
+    assert client(database, adapter).post(URL, json=batch("next")).status_code == 200

@@ -1,0 +1,37 @@
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Protocol
+from uuid import uuid4
+
+from speaky_agent.domain.turn import Claim, Completed, Output, Result, Turn
+
+
+class TurnRepository(Protocol):
+    async def admit(self, turn: Turn) -> Claim | Result: ...
+    async def lookup(self, student_id: str, request_id: str) -> Result: ...
+    async def complete(self, claim: Claim, result: Completed) -> None: ...
+    async def fail(self, claim: Claim) -> None: ...
+
+
+@dataclass(frozen=True)
+class TurnService:
+    repository: TurnRepository
+
+    async def lookup(self, student_id: str, request_id: str) -> Result:
+        return await self.repository.lookup(student_id, request_id)
+
+    async def admit(self, turn: Turn) -> Claim | Result:
+        return await self.repository.admit(turn)
+
+    async def fail(self, claim: Claim) -> None:
+        await self.repository.fail(claim)
+
+    async def complete(self, claim: Claim, texts: Sequence[str]) -> Completed:
+        result = Completed(
+            turn_id=claim.turn_id,
+            messages=tuple(
+                Output(message_id=str(uuid4()), text=text) for text in texts
+            ),
+        )
+        await self.repository.complete(claim, result)
+        return result

@@ -12,7 +12,7 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from speaky_agent.infrastructure.persistence.postgres import Postgres
+from speaky_agent.infrastructure.persistence.database import Database
 
 
 @pytest.fixture(scope="session")
@@ -61,7 +61,7 @@ def database() -> Iterator[str]:
 
 @pytest.fixture
 def db(database: str) -> Iterator[psycopg.Connection]:
-    asyncio.run(Postgres(database, 5, 60).migrate())
+    asyncio.run(Database(database, 5).migrate())
     with psycopg.connect(database, autocommit=True) as db:
         db.execute("TRUNCATE agent.conversations, agent.text_turns, agent.messages")
         yield db

@@ -1,14 +1,9 @@
-import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
 from uuid import uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.turn import (
     Batch,
     Claim,
@@ -21,6 +16,8 @@ from speaky_agent.domain.turn import (
     TurnError,
     TurnState,
 )
+
+from .database import Database
 
 
 def stored_input(incoming: Start | Batch) -> dict[str, object]:
@@ -44,21 +41,9 @@ def stored_input(incoming: Start | Batch) -> dict[str, object]:
 
 
 @dataclass(frozen=True)
-class Postgres:
-    dsn: str = field(repr=False)
-    timeout: float
+class PostgresTurnRepository:
+    database: Database
     lease: float
-
-    @asynccontextmanager
-    async def transaction(self) -> AsyncIterator[psycopg.AsyncConnection]:
-        async with asyncio.timeout(self.timeout):
-            async with await psycopg.AsyncConnection.connect(self.dsn) as db:
-                yield db
-
-    async def migrate(self) -> None:
-        async with self.transaction() as db:
-            await db.execute("SELECT pg_advisory_xact_lock(8799301)")
-            await db.execute(Path(__file__).with_name("schema.sql").read_bytes())
 
     async def _read(
         self,
@@ -93,11 +78,11 @@ class Postgres:
         )
 
     async def lookup(self, student_id: str, request_id: str) -> Result:
-        async with self.transaction() as db:
+        async with self.database.transaction() as db:
             return await self._read(db, student_id, request_id)
 
     async def admit(self, turn: Turn) -> Claim | Result:
-        async with self.transaction() as db:
+        async with self.database.transaction() as db:
             await db.execute(
                 "SELECT pg_advisory_xact_lock(1, hashtext(%s))", (turn.request_id,)
             )
@@ -148,17 +133,8 @@ class Postgres:
                 )
             return claim
 
-    async def history(self, student_id: str) -> list[HistoryItem]:
-        async with self.transaction() as db:
-            rows = await db.execute(
-                """SELECT role, body FROM agent.messages m JOIN agent.text_turns t ON t.id=m.turn_id
-                   WHERE t.student_id=%s AND t.status='completed' ORDER BY sequence_no""",
-                (student_id,),
-            )
-            return [HistoryItem(role, text) for role, text in await rows.fetchall()]
-
     async def complete(self, claim: Claim, result: Completed) -> None:
-        async with self.transaction() as db:
+        async with self.database.transaction() as db:
             for output in result.messages:
                 await db.execute(
                     """INSERT INTO agent.messages (turn_id,role,message_id,body)
@@ -174,7 +150,7 @@ class Postgres:
                 raise RuntimeError("Turn ownership expired")
 
     async def fail(self, claim: Claim) -> None:
-        async with self.transaction() as db:
+        async with self.database.transaction() as db:
             await db.execute(
                 """UPDATE agent.text_turns SET status='failed',owner=NULL
                    WHERE id=%s AND owner=%s AND status='running'""",
@@ -183,7 +159,7 @@ class Postgres:
 
     async def close_interrupted_turns(self) -> None:
         """Only during exclusive startup, before accepting requests."""
-        async with self.transaction() as db:
+        async with self.database.transaction() as db:
             # Wait out any final commit from the stopped process before taking a snapshot.
             await db.execute("LOCK TABLE agent.text_turns IN SHARE ROW EXCLUSIVE MODE")
             await db.execute(

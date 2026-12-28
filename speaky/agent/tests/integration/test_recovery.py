@@ -13,9 +13,9 @@ from starlette.types import Receive, Scope, Send
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import Batch, Claim, Completed, Output, Start
-from speaky_agent.infrastructure.persistence.postgres import Postgres
+from speaky_agent.infrastructure.persistence.database import Database
+from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
-from speaky_agent.runtimes.text import TextRuntime
 
 from .helpers import (
     HEADERS,
@@ -25,6 +25,7 @@ from .helpers import (
     batch,
     client,
     controlled_app,
+    controlled_runtime,
     outputs,
 )
 
@@ -51,7 +52,7 @@ def interrupted_request(database: str, stage: str, pipe: Connection) -> None:
         await app(scope, receive, intercept)
 
     adapter = Paused()
-    app = controlled_app(TextRuntime(Postgres(database, 5, 60), adapter, adapter, 30))
+    app = controlled_app(controlled_runtime(database, adapter))
     with TestClient(app):
         TestClient(lose_response, base_url="https://agent", headers=HEADERS).post(
             URL, json=batch("lost")
@@ -71,7 +72,7 @@ def test_crash_and_restart(
     worker.start()
     writer.close()
     adapter = Controlled()
-    store = Postgres(database, 5, 60)
+    store = PostgresTurnRepository(Database(database, 5), 60)
     original = None
     try:
         assert reader.poll(30) and reader.recv() == "model"

@@ -2,32 +2,19 @@ import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
-from uuid import uuid4
 
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import (
     Batch,
     Claim,
-    Completed,
-    Output,
     Result,
     Start,
     Turn,
     TurnError,
 )
-
-
-class Store(Protocol):
-    async def admit(self, turn: Turn) -> Claim | Result: ...
-    async def lookup(self, student_id: str, request_id: str) -> Result: ...
-    async def history(self, student_id: str) -> list[HistoryItem]: ...
-    async def complete(self, claim: Claim, result: Completed) -> None: ...
-    async def fail(self, claim: Claim) -> None: ...
-
-
-class Core(Protocol):
-    async def context(self, student_id: str, correlation_id: str) -> Profile: ...
+from speaky_agent.services.context import ContextService
+from speaky_agent.services.turn import TurnService
 
 
 class Model(Protocol):
@@ -38,34 +25,28 @@ class Model(Protocol):
 
 @dataclass(frozen=True)
 class TextRuntime:
-    store: Store
-    core: Core
+    turns: TurnService
+    context: ContextService
     model: Model
     timeout: float
 
     async def lookup(self, student_id: str, request_id: str) -> Result:
-        return await self.store.lookup(student_id, request_id)
+        return await self.turns.lookup(student_id, request_id)
 
     async def run(self, turn: Turn, correlation_id: str) -> Result:
-        claim = await self.store.admit(turn)
-        if not isinstance(claim, Claim):
-            return claim
+        admission = await self.turns.admit(turn)
+        if not isinstance(admission, Claim):
+            return admission
 
         try:
             async with asyncio.timeout(self.timeout):
-                profile = await self.core.context(turn.student_id, correlation_id)
-                history = await self.store.history(turn.student_id)
-                texts = await self.model.generate(profile, history, turn.input)
-                result = Completed(
-                    turn_id=claim.turn_id,
-                    messages=tuple(
-                        Output(message_id=str(uuid4()), text=text) for text in texts
-                    ),
+                profile, history = await self.context.load(
+                    turn.student_id, correlation_id
                 )
-                await self.store.complete(claim, result)
-                return result
+                texts = await self.model.generate(profile, history, turn.input)
+                return await self.turns.complete(admission, texts)
         except (asyncio.CancelledError, Exception) as exc:
-            await self.store.fail(claim)
+            await self.turns.fail(admission)
             if isinstance(exc, TimeoutError):
                 return TurnError.TIMEOUT
             if isinstance(exc, ConnectionError):

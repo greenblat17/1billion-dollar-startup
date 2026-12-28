@@ -12,10 +12,14 @@ from speaky_agent.api.text import TextDependencies
 from speaky_agent.api.text import router as text_router
 from speaky_agent.config import Settings, TextSettings
 from speaky_agent.infrastructure.models.openrouter import OpenRouter
-from speaky_agent.infrastructure.persistence.postgres import Postgres
+from speaky_agent.infrastructure.persistence.database import Database
+from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
+from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.infrastructure.speaky_core.client import CoreClient
 from speaky_agent.runtimes.livekit.session import LiveKit
 from speaky_agent.runtimes.text import TextRuntime
+from speaky_agent.services.context import ContextService
+from speaky_agent.services.turn import TurnService
 
 
 @asynccontextmanager
@@ -58,13 +62,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 async def text_runtime(
     settings: Settings, config: TextSettings
 ) -> AsyncIterator[TextRuntime]:
-    store = Postgres(
-        settings.database_url.get_secret_value(),
-        config.agent_io_timeout,
-        config.agent_lease_seconds,
+    database = Database(
+        settings.database_url.get_secret_value(), config.agent_io_timeout
     )
-    await store.migrate()
-    await store.close_interrupted_turns()
+    await database.migrate()
+    turns = PostgresTurnRepository(database, config.agent_lease_seconds)
+    await turns.close_interrupted_turns()
     provider = OpenRouter(
         config.openrouter_api_key,
         config.agent_model,
@@ -79,7 +82,12 @@ async def text_runtime(
         },
     ) as client:
         yield TextRuntime(
-            store, CoreClient(client), LiveKit(provider), config.agent_turn_timeout
+            turns=TurnService(turns),
+            context=ContextService(
+                CoreClient(client), PostgresHistoryRepository(database)
+            ),
+            model=LiveKit(provider),
+            timeout=config.agent_turn_timeout,
         )
 
 

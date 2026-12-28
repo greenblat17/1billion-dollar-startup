@@ -11,9 +11,13 @@ from speaky_agent.api.text import TextDependencies, get_text_dependencies
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.turn import Batch, Start
-from speaky_agent.infrastructure.persistence.postgres import Postgres
+from speaky_agent.infrastructure.persistence.database import Database
+from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
+from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
 from speaky_agent.runtimes.text import Model, TextRuntime
+from speaky_agent.services.context import ContextService
+from speaky_agent.services.turn import TurnService
 
 URL = "/internal/agent/v1/text-turns"
 HEADERS = {
@@ -76,6 +80,22 @@ def controlled_app(runtime: TextRuntime) -> FastAPI:
     return app
 
 
+def controlled_runtime(
+    database: str,
+    adapter: Controlled,
+    *,
+    model: Model | None = None,
+    timeout: float = 30,
+) -> TextRuntime:
+    db = Database(database, 5)
+    return TextRuntime(
+        turns=TurnService(PostgresTurnRepository(db, 60)),
+        context=ContextService(adapter, PostgresHistoryRepository(db)),
+        model=model if model is not None else adapter,
+        timeout=timeout,
+    )
+
+
 def client(
     database: str,
     adapter: Controlled,
@@ -83,12 +103,7 @@ def client(
     model: Model | None = None,
     timeout: float = 30,
 ) -> TestClient:
-    runtime = TextRuntime(
-        Postgres(database, 5, 60),
-        adapter,
-        model if model is not None else adapter,
-        timeout,
-    )
+    runtime = controlled_runtime(database, adapter, model=model, timeout=timeout)
     return TestClient(
         controlled_app(runtime), base_url="https://agent", headers=HEADERS
     )
