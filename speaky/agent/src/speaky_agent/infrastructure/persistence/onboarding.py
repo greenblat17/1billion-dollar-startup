@@ -129,9 +129,19 @@ class PostgresOnboarding:
                 )
                 if changed.rowcount != 1:
                     raise RuntimeError("Goal event does not belong to this student")
-            if stage == Stage.ASK_GOAL or event is not None:
+            if event is None and stage == Stage.GOAL_KNOWN:
+                # Earlier builds could attribute an existing goal to a /start.
                 await db.execute(
-                    """UPDATE agent.conversations SET onboarding_version=1, goal_event=%s
-                       WHERE student_id=%s""",
-                    (event, student),
+                    """UPDATE agent.conversations c SET goal_event=NULL
+                       WHERE student_id=%s AND goal_event IS NOT NULL AND NOT EXISTS (
+                           SELECT 1 FROM agent.text_turns t WHERE t.id=c.goal_event
+                           AND t.student_id=c.student_id AND t.goal_category IS NOT NULL
+                       )""",
+                    (student,),
                 )
+                return
+            await db.execute(
+                """UPDATE agent.conversations SET onboarding_version=1, goal_event=%s
+                   WHERE student_id=%s""",
+                (event, student),
+            )

@@ -137,6 +137,10 @@ def test_restore_goal_call(
     assert db.execute(
         "SELECT goal_event::text FROM agent.conversations"
     ).fetchall() == [(key,)]
+    assert db.execute("""SELECT id::text, goal_call_id, goal_category, goal_outcome
+        FROM agent.text_turns WHERE request_id='2'""").fetchall() == [
+        (key, "call_save", "work", "confirmed")
+    ]
     messages: list[dict[str, Any]] = dialogue.requests[-1]["messages"]
     assert [m["role"] for m in messages].count("tool") == 1
     index = next(i for i, m in enumerate(messages) if m["role"] == "tool")
@@ -153,7 +157,21 @@ def test_restore_goal_call(
 
 
 @pytest.mark.usefixtures("text_env")
-def test_existing_core_goal_has_no_local_event(db: psycopg.Connection) -> None:
+@pytest.mark.parametrize("legacy", [False, True])
+def test_existing_core_goal_has_no_local_event(
+    db: psycopg.Connection, legacy: bool
+) -> None:
+    if legacy:
+        start = uuid4()
+        db.execute(
+            "INSERT INTO agent.conversations(student_id,onboarding_version,goal_event) VALUES('A',1,%s)",
+            (start,),
+        )
+        db.execute(
+            """INSERT INTO agent.text_turns(id,request_id,student_id,input,status,expires_at)
+            VALUES(%s,'old','A','{"type":"start"}','completed',now())""",
+            (start,),
+        )
     core, dialogue = StudentAPI(), Dialogue()
     core.result = {
         "goal": {"goal_id": "existing", "category_id": "work", "original_text": GOAL}
