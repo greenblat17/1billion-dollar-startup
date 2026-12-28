@@ -7,7 +7,8 @@
 uv run --no-project --python 3.12.10 python speaky/verification/telegram/run.py --out /tmp/tg11-reports
 ```
 
-Повторите команду. Каждый запуск создаёт собственный проект Compose с внутренней сетью,
+Повторите команду с `COMPOSE_COMPATIBILITY=1` перед `uv`.
+Каждый запуск создаёт собственный проект Compose с внутренней сетью,
 томом PostgreSQL и одноразовыми ключами. Порты на хосте не открываются.
 Образы Core и Agent собираются из checkout. Используйте локальный Docker с доступом
 к каталогу репозитория и временным файлам. Ключи Telegram и OpenRouter не нужны.
@@ -17,6 +18,9 @@ uv run --no-project --python 3.12.10 python speaky/verification/telegram/run.py 
 Откройте два файла `tg11-*.json` по путям из вывода. У обоих должен быть статус
 `PASS`, код выхода 0 и `cleanup=verified`. Сверьте разные имена ресурсов в
 `resources`, идентификаторы учеников и случайные клички питомцев.
+В обоих режимах `resources.image` содержит теги `<project>-core:latest` и
+`<project>-agent:latest`. После очистки `docker image ls -q <тег>` для каждого
+из них должен вернуть пустой вывод.
 
 1. В `history` найдите регистрацию через `/start`, сообщение с кличкой и вопрос без клички.
    Запрос [history.sql](history.sql) выполняется в транзакции `READ ONLY`.

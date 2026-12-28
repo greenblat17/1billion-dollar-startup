@@ -47,6 +47,8 @@ services:
       AGENT_TO_CORE_TOKEN: ${AGENT_TO_CORE_TOKEN}
 
   agent:
+    image: ${COMPOSE_PROJECT_NAME}-agent
+    pull_policy: never
     build: ../../agent
     depends_on:
       core: {condition: service_started}
