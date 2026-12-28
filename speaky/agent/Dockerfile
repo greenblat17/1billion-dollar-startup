@@ -7,6 +7,7 @@ ENV UV_PYTHON_DOWNLOADS=never
 COPY .python-version pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
+COPY migrations ./migrations
 RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.12.10-slim-bookworm

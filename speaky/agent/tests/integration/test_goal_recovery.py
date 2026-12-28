@@ -188,7 +188,8 @@ def test_existing_core_goal_has_no_local_event(
 def test_upgrade_recovers_legacy_command_without_inventing_call_id(
     db: psycopg.Connection,
 ) -> None:
-    # Recreate the previous column layout in this test's disposable database.
+    # This layout predates both Alembic and persisted goal tool outcomes.
+    db.execute("DROP TABLE agent.alembic_version")
     db.execute(
         "ALTER TABLE agent.text_turns DROP COLUMN goal_call_id, DROP COLUMN goal_outcome"
     )

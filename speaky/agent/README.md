@@ -25,6 +25,34 @@ uv run --locked pytest
 - [Database](src/speaky_agent/infrastructure/persistence/database.py) открывает соединения, ограничивает время транзакций и применяет схему. [PostgresHistoryRepository](src/speaky_agent/infrastructure/persistence/history.py) читает историю. Сообщения и статус хода записывает один репозиторий в общей транзакции.
 - [PostgresTurnRepository](src/speaky_agent/infrastructure/persistence/turn.py) определяет формат JSONB для сверки повторных запросов. Изменение HTTP DTO не должно менять сравнение с уже сохранённым входом.
 
+## Миграции PostgreSQL
+
+Роль и схему `agent` создаёт [инициализация PostgreSQL](../infra/init.sql).
+При запуске текстового режима Agent применяет недостающие ревизии до `head`
+перед восстановлением прерванных ходов. Команды выполняются в одной транзакции
+с блокировкой `pg_advisory_xact_lock(8799301)`. Версия хранится в `agent.alembic_version`.
+Режим только с health endpoints схему не меняет.
+
+Из каталога `speaky/agent` можно запустить миграции отдельно. Для подключения
+нужен тот же `DATABASE_URL` роли Agent. Перед обновлением сделай резервную копию.
+
+```sh
+uv run --locked alembic history
+uv run --locked alembic upgrade head
+uv run --locked alembic current
+```
+
+Ревизия `0001` создаёт таблицы диалога, ходов и сообщений, `0002` добавляет
+поля знакомства и записи цели. Они поддерживают пустую схему и базы, созданные
+прежним `schema.sql` до или после добавления знакомства. Ручной `stamp` не нужен.
+Если таблицы меняли вручную, предварительно сверь их структуру с ревизиями.
+Откат этих двух ревизий через `downgrade` запрещён, поскольку таблицы и данные
+могли существовать до Alembic. Для отката используй резервную копию.
+
+Для следующего изменения создай новую ревизию командой
+`uv run --locked alembic revision -m "описание изменения"` и заполни её
+в [migrations/versions](migrations/versions/). Применённые ревизии не редактируй.
+
 ## Текстовый ход TG-09
 
 Core владеет профилем ученика и формирует неизменяемый вход. Agent владеет беседой, ходами и сообщениями.
@@ -48,7 +76,7 @@ LiveKit 1.9.7 не передаёт исходный `finish_reason` в резу
 
 | Переменные | Назначение |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL с ролью Agent и собственной схемой `agent` из TG-02. При запуске Agent применяет [схему](src/speaky_agent/infrastructure/persistence/schema.sql). |
+| `DATABASE_URL` | PostgreSQL с ролью Agent и собственной схемой `agent` из TG-02. При запуске текстового режима Agent применяет [миграции Alembic](migrations/versions/). |
 | `CORE_URL` | HTTPS-адрес Core без пути. Сертификат должен проходить проверку клиента. |
 | `CORE_TO_AGENT_TOKEN`, `AGENT_TO_CORE_TOKEN`, `OPENROUTER_API_KEY` | Три разных секрета из хранилища. |
 | `AGENT_LOCK_FILE` | Абсолютный путь к общему файлу блокировки текстового Agent. |
