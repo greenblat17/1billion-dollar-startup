@@ -39,7 +39,7 @@ LiveKit 1.9.9 и оба API. Compose ждёт готовности БД. Одн�
 | Сервис | Адрес по умолчанию | Проверка |
 | --- | --- | --- |
 | Agent | http://127.0.0.1:18000 | Готов после асинхронного `SELECT 1`. Тайм-аут подключения и запроса вместе составляет 2 с |
-| Core | http://127.0.0.1:18080 | Готов при доступной БД, наличии схемы core и применённой миграции 2 |
+| Core | http://127.0.0.1:18080 | Готов при доступной БД, наличии таблицы River в схеме core и применённой миграции 3 |
 | LiveKit | http://127.0.0.1:17880 | RoomService.ListRooms с ключом local и LIVEKIT_SECRET |
 | PostgreSQL | postgres:5432 во внутренней сети | База speaky, отдельные роли agent и core |
 
@@ -57,7 +57,7 @@ LiveKit не участвует в проверке Agent. Здесь прове
 - `AGENT_TO_CORE_TOKEN` передавай через окружение из хранилища секретов.
 - `CORE_CONTEXT_TIMEOUT` задаёт положительную длительность Go для чтения запроса и обращения к БД. Бюджет записи ответа учитывает оба этапа. Численные параметры согласуются в TG-07.
 
-Agent вызывает [GET Student Context](core/api/openapi/text-v1.yaml) с Bearer-токеном, X-Correlation-ID и X-Student-ID из доверенного turn. /start передаёт в Go только проверенный ingress. Запись цели и обработка webhook относятся к TG-13 и TG-08.
+Agent вызывает [GET Student Context](core/api/openapi/text-v1.yaml) с Bearer-токеном, X-Correlation-ID и X-Student-ID из доверенного turn. /start передаёт в Go только проверенный ingress. Запись цели относится к TG-13. В TG-08 [приём сообщений через long polling](core/README.md#приём-сообщений-telegram) и обработчик River запускаются отдельно.
 
 После изменения SQL, схемы БД или OpenAPI выполни `make generate` из `speaky/`. Для запуска тестов с временной БД используй `make verify-core`. [Ручной запуск Core](core/README.md).
 
