@@ -170,7 +170,7 @@ flowchart TB
 - `main.py` собирает FastAPI и реализации зависимостей, управляет lifespan. Существующая проверка readiness может обращаться к PostgreSQL напрямую.
 - `api/text.py` проверяет сервисные полномочия, DTO и привязку ученика, вызывает `runtimes/text.py` и переводит результат в HTTP. Прямой вызов хранилища или клиента Core из обработчика запрещён.
 - `runtimes/text.py` владеет допуском, порядком шагов, повторами и завершением. Он определяет узкие `Protocol` и принимает реализации из `main.py`. Импорты FastAPI, LiveKit, psycopg, HTTP-входа и конкретных адаптеров в сценарии запрещены.
-- `infrastructure/speaky_core/` читает профиль только через типизированный HTTPS-клиент. `infrastructure/persistence/` выполняет транзакции только в схеме Agent. `runtimes/livekit/` запускает SDK и освобождает ресурсы. При необходимости `infrastructure/models/` создаёт адаптер провайдера. Адаптеры могут импортировать типы сценария.
+- `infrastructure/clients/speaky_core/` читает профиль только через типизированный HTTPS-клиент. `infrastructure/persistence/` выполняет транзакции только в схеме Agent. `runtimes/livekit/` запускает SDK и освобождает ресурсы. `infrastructure/clients/openrouter/` создаёт клиент провайдера. Адаптеры могут импортировать типы сценария.
 
 После сверки владельца и данных запроса сценарий атомарно допускает один ход и сохраняет упорядоченный вход до модели. Он читает контекст Core и историю Agent, выполняет ход через LiveKit и в одной транзакции фиксирует упорядоченный ответ и completed. Только после commit можно вернуть 200. При отказе зависимости или записи частичный ответ не публикуется. Исходы определяет [OpenAPI Agent](../agent/openapi/text-v1.yaml).
 
@@ -1468,8 +1468,9 @@ ai-agent-service/
     jobs/                    # worker, handlers
     infrastructure/
       persistence/           # database, models, repositories
-      speaky_core/           # typed internal client
-      models/                # provider configuration / factories
+      clients/
+        speaky_core/         # typed internal client and DTOs
+        openrouter/          # model provider client
       mem0/                  # configuration
     observability/
     config.py

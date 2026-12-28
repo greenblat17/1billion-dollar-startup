@@ -1,6 +1,6 @@
 # Доказательства в PR Speaky
 
-Начни описание каждого PR Speaky с Acceptance Summary. Сохрани порядок разделов шаблона. Веди один актуальный полный отчёт в Verification или в связанном артефакте с прямой ссылкой из PR. В Notion оставь [Implementation Summary](engineering-quality.md#implementation-summary) со ссылками. [Pstack Verify and Ship](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/06-verify-and-ship.md) · [Detailed Task Specification Standard](https://app.notion.com/p/424045c3d576818799adce7eaa30a9cc)
+Определи, кто согласует изменения, по [инженерному стандарту](engineering-quality.md#защищаемые-изменения). Начни описание каждого PR Speaky с Acceptance Summary. Сохрани порядок разделов шаблона. Веди один актуальный полный отчёт в Verification или в связанном артефакте с прямой ссылкой из PR. В Notion оставь [Implementation Summary](engineering-quality.md#implementation-summary) со ссылками. [Pstack Verify and Ship](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/06-verify-and-ship.md) · [Detailed Task Specification Standard](https://app.notion.com/p/424045c3d576818799adce7eaa30a9cc)
 
 ```markdown
 ## Acceptance Summary
@@ -10,7 +10,7 @@
 - Required CI: [статус обязательной проверки](URL)
 - Independent Review: [вердикт](#independent-review)
 - Findings: открыто BLOCKER … / MAJOR … / MINOR …
-- Protected Changes: не затронуты / ожидают решения владельца / согласованы / отклонены
+- Protected Changes: не затронуты или по каждой группе — ревьюер / владелец, статус и ссылка на решение
 - Head SHA: …
 
 ## Why
@@ -23,7 +23,7 @@
 Границы задачи и исключения.
 
 ## Blast Radius
-Затронутые компоненты, риски, защищённые пути и решение владельца.
+Затронутые компоненты и риски. Для каждой группы защищённых путей укажи эффект, diff и проверки. Назови ответственного за согласование. Дай ссылку на Review Report или решение владельца для соответствующего объёма.
 
 ## Verification
 

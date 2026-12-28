@@ -1,25 +1,22 @@
-package api
+package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-	"net/http"
 	"os"
 	"time"
 
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/db"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/health"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/httpserver"
-	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/repository"
-	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/service"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/migrations"
 )
 
 func Run(ctx context.Context, args []string) error {
 	databaseURL := os.Getenv("DATABASE_URL")
-	migrate := len(args) == 1 && args[0] == "migrate"
-	if len(args) != 0 && !migrate {
-		return errors.New("usage: core [migrate]")
+	if len(args) > 1 {
+		return errors.New("usage: core [migrate|poll|worker]")
 	}
 
 	pool, err := db.Open(databaseURL)
@@ -28,14 +25,36 @@ func Run(ctx context.Context, args []string) error {
 	}
 	defer func() { _ = pool.Close() }()
 
-	if migrate {
-		return migrations.Up(ctx, pool)
+	if len(args) == 0 {
+		return runAPI(ctx, pool)
 	}
+	switch args[0] {
+	case "migrate":
+		return migrations.Up(ctx, pool)
+	case "poll", "worker":
+		if err := migrations.CheckReady(ctx, pool); err != nil {
+			return err
+		}
+		deps := NewDependencies(pool)
+		if args[0] == "worker" {
+			runner, err := deps.NewTelegramWorker(time.Now)
+			if err != nil {
+				return err
+			}
+			return runner.Run(ctx)
+		}
+		poller, err := deps.newTelegramPoller()
+		if err != nil {
+			return err
+		}
+		return poller.Run(ctx)
+	default:
+		return errors.New("usage: core [migrate|poll|worker]")
+	}
+}
 
-	students := service.New(repository.NewPostgres(pool))
-	private, err := httpserver.NewPrivate(os.Getenv, func(token string, timeout time.Duration) http.Handler {
-		return AgentRoutes(students, token, timeout)
-	})
+func runAPI(ctx context.Context, pool *sql.DB) error {
+	private, err := NewDependencies(pool).newPrivateServer()
 	if err != nil {
 		return err
 	}

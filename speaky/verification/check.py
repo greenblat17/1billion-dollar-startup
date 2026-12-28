@@ -212,13 +212,15 @@ def main():
             prepare_agent(agent)
             if target in {"verify", "verify-agent"}:
                 agent_checks(agent)
+                if target == "verify":
+                    run(agent, UV + ["pytest", "-v", "tests/integration"])
             if target == "verify-boundaries":
                 run(agent, UV + ["lint-imports", "--no-cache"])
                 run(agent, UV + ["ruff", "check", "--select", "TID251", "."])
             if target in {"verify", "verify-fixtures"}:
                 fixtures(context, agent)
             if target != "verify-boundaries":
-                boundaries.future_agent(agent, run, UV)
+                boundaries.agent_fixtures(agent, run, UV)
         if target == "verify":
             if any(path.name != ".gitkeep" for path in (SPEAKY / "mini-app").iterdir()):
                 raise SystemExit("Mini App changed. Connect its build, lint, type and test checks before merging.")

@@ -32,6 +32,18 @@ func (q *Queries) FindStudent(ctx context.Context, telegramUserID int64) (string
 	return id, err
 }
 
+const lockStudentForTurn = `-- name: LockStudentForTurn :one
+SELECT (deletion_requested_at IS NULL)::boolean AS active
+FROM core.students WHERE id = $1 FOR SHARE
+`
+
+func (q *Queries) LockStudentForTurn(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, lockStudentForTurn, id)
+	var active bool
+	err := row.Scan(&active)
+	return active, err
+}
+
 const readContext = `-- name: ReadContext :one
 SELECT s.id, s.current_cefr, g.id AS goal_id, g.category_id, g.original_text
 FROM core.students AS s

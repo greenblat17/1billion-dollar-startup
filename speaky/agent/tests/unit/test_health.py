@@ -6,7 +6,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from speaky_agent.main import app
+from speaky_agent.main import create_app
 
 DATABASE_URL = "postgresql://agent:synthetic-secret@localhost/speaky"
 READY = {"status": "ready", "checks": {"postgres": "ok"}}
@@ -41,7 +41,7 @@ def test_health_during_postgres_failure_and_recovery(
     monkeypatch.setenv("DATABASE_URL", DATABASE_URL)
     monkeypatch.setattr(psycopg.AsyncConnection, "connect", postgres.connect)
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         response = client.get("/health/live")
         assert (response.status_code, response.json()) == (200, {"status": "ok"})
         assert postgres.connect_calls == 0
@@ -89,7 +89,7 @@ def test_readiness_times_out_during_postgres_io(
     else:
         monkeypatch.setattr(postgres, "execute", slow_execute)
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         started = monotonic()
         response = client.get("/health/ready")
         elapsed = monotonic() - started

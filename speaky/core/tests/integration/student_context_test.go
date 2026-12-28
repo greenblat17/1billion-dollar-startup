@@ -11,10 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/app/api"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/app"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/dto"
-	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/repository"
-	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/service"
 )
 
 const contextPath = "/internal/core/v1/students/"
@@ -29,7 +27,7 @@ func TestStudentContextHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	svc := service.New(repository.NewPostgres(db))
+	svc := studentService(db)
 	start := func(uid int64) string {
 		id, err := svc.ResolveStudent(t.Context(), dto.TelegramUpdate{VerifiedUserID: uid, SenderID: uid, IsStart: true})
 		if err != nil {
@@ -46,7 +44,7 @@ func TestStudentContextHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = reader.Close() }()
-	server := httptest.NewTLSServer(api.AgentRoutes(service.New(repository.NewPostgres(reader)), secret, 5*time.Second))
+	server := httptest.NewTLSServer(app.AgentRoutes(studentService(reader), secret, 5*time.Second))
 	defer server.Close()
 	get := func(path, owner, auth string, status int, want map[string]any) {
 		t.Helper()

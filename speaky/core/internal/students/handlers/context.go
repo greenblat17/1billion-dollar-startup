@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -20,10 +22,11 @@ type ContextService interface {
 type Handler struct {
 	service ContextService
 	timeout time.Duration
+	logger  *slog.Logger
 }
 
 func New(service ContextService, timeout time.Duration) Handler {
-	return Handler{service: service, timeout: timeout}
+	return Handler{service: service, timeout: timeout, logger: slog.Default()}
 }
 
 func ResponseHeaders(next http.Handler) http.Handler {
@@ -42,7 +45,7 @@ func InvalidRequest(w http.ResponseWriter, r *http.Request, _ error) {
 	writeContextError(w, r, http.StatusBadRequest, "INVALID_REQUEST")
 }
 
-func writeContextError(w http.ResponseWriter, r *http.Request, status int, code string) {
+func writeContextError(w http.ResponseWriter, r *http.Request, status int, code string) string {
 	var correlation string
 	if values := r.Header.Values("X-Correlation-ID"); len(values) == 1 && values[0] != "" {
 		correlation = values[0]
@@ -55,6 +58,7 @@ func writeContextError(w http.ResponseWriter, r *http.Request, status int, code 
 	body.Error.Retryable = status >= 500
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+	return body.RequestId
 }
 
 func (h Handler) GetStudentContext(w http.ResponseWriter, r *http.Request, id studentapi.StudentPath, params studentapi.GetStudentContextParams) {
@@ -77,7 +81,12 @@ func (h Handler) GetStudentContext(w http.ResponseWriter, r *http.Request, id st
 	case errors.Is(err, entity.ErrIdentityMismatch):
 		writeContextError(w, r, http.StatusForbidden, "FORBIDDEN")
 	case err != nil:
-		writeContextError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+		requestID := writeContextError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
+		for cause := errors.Unwrap(err); cause != nil; cause = errors.Unwrap(cause) {
+			err = cause
+		}
+		h.logger.ErrorContext(ctx, "read student context failed",
+			"request_id", requestID, "error_type", fmt.Sprintf("%T", err))
 	default:
 		_ = json.NewEncoder(w).Encode(studentContextResponse(profile))
 	}

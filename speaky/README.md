@@ -39,7 +39,7 @@ LiveKit 1.9.9 и оба API. Compose ждёт готовности БД. Одн�
 | Сервис | Адрес по умолчанию | Проверка |
 | --- | --- | --- |
 | Agent | http://127.0.0.1:18000 | Готов после асинхронного `SELECT 1`. Тайм-аут подключения и запроса вместе составляет 2 с |
-| Core | http://127.0.0.1:18080 | Готов при доступной БД, наличии схемы core и применённой миграции 2 |
+| Core | http://127.0.0.1:18080 | Готов при доступной БД, наличии таблицы River в схеме core и применённой миграции 3 |
 | LiveKit | http://127.0.0.1:17880 | RoomService.ListRooms с ключом local и LIVEKIT_SECRET |
 | PostgreSQL | postgres:5432 во внутренней сети | База speaky, отдельные роли agent и core |
 
@@ -57,7 +57,7 @@ LiveKit не участвует в проверке Agent. Здесь прове
 - `AGENT_TO_CORE_TOKEN` передавай через окружение из хранилища секретов.
 - `CORE_CONTEXT_TIMEOUT` задаёт положительную длительность Go для чтения запроса и обращения к БД. Бюджет записи ответа учитывает оба этапа. Численные параметры согласуются в TG-07.
 
-Agent вызывает [GET Student Context](core/api/openapi/text-v1.yaml) с Bearer-токеном, X-Correlation-ID и X-Student-ID из доверенного turn. /start передаёт в Go только проверенный ingress. Запись цели и обработка webhook относятся к TG-13 и TG-08.
+Agent вызывает [GET Student Context](core/api/openapi/text-v1.yaml) с Bearer-токеном, X-Correlation-ID и X-Student-ID из доверенного turn. /start передаёт в Go только проверенный ingress. Запись цели относится к TG-13. В TG-08 [приём сообщений через long polling](core/README.md#приём-сообщений-telegram) и обработчик River запускаются отдельно.
 
 После изменения SQL, схемы БД или OpenAPI выполни `make generate` из `speaky/`. Для запуска тестов с временной БД используй `make verify-core`. [Ручной запуск Core](core/README.md).
 
@@ -101,9 +101,10 @@ make verify
 
 `make verify-boundaries` проверяет границы модулей, а `make verify-fixtures` запускает [примеры нарушений](verification/boundaries/__init__.py). Обе команды работают без Docker.
 
-`verify-agent` и полный прогон отдельно запускают [контракты TG-09](verification/boundaries/agent.toml)
-на синтетических пакетах. При реализации TG-09 перенеси контракты в pyproject.toml реального Agent
-и адаптируй примеры. На ревью проверь смысл операций, SQL, собранный динамически, и границы транзакций.
+`verify-agent` и полный прогон проверяют [контракты импортов](agent/pyproject.toml) на реальных пакетах Agent.
+В изолированной копии они добавляют каждый запрещённый импорт из [перечня TG-21](verification/boundaries/agent.toml) и сверяют диагностику.
+Полный прогон также запускает [интеграционные тесты Agent](agent/tests/integration/) на одноразовой PostgreSQL 17.
+На ревью проверь смысл операций, SQL, собранный динамически, и границы транзакций.
 
 `make verify-core` проверяет генерацию во временной копии и запускает [интеграционные тесты](verification/postgres.py) на одноразовой PostgreSQL 17 под ролью `core`. Если `make generate` сообщает о лишних файлах, проверь их вручную.
 
