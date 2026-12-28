@@ -1,7 +1,6 @@
 import asyncio
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from livekit.agents import (
@@ -66,9 +65,9 @@ def restored_chat(context: StudentContext) -> llm.ChatContext:
     return chat
 
 
-@dataclass(frozen=True)
 class LiveKit:
-    provider: OpenRouter
+    def __init__(self, provider: OpenRouter) -> None:
+        self.provider = provider
 
     async def generate(
         self, context: StudentContext, incoming: Start | Batch, onboarding: Onboarding

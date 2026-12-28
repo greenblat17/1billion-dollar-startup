@@ -1,5 +1,4 @@
 import json
-from dataclasses import dataclass
 from enum import Enum, auto
 
 from livekit.agents import Agent, RunContext, function_tool
@@ -45,11 +44,15 @@ class Outcome(Enum):
     SAVED = auto()
 
 
-@dataclass
 class GoalTool:
-    workflow: Onboarding
-    text: str
-    outcome: Outcome = Outcome.UNUSED
+    def __init__(self, workflow: Onboarding, text: str) -> None:
+        self.workflow = workflow
+        self.text = text
+        self._outcome = Outcome.UNUSED
+
+    @property
+    def outcome(self) -> Outcome:
+        return self._outcome
 
     @function_tool
     async def save_goal(self, context: RunContext[None], category: Category) -> str:
@@ -57,19 +60,19 @@ class GoalTool:
         travel: поездки, relocation: переезд, exams: экзамены, everyday: общение.
         Use other only for a clear different goal. Never guess.
         """
-        if self.outcome != Outcome.UNUSED:
+        if self._outcome != Outcome.UNUSED:
             raise RuntimeError("Only one goal per turn")
-        self.outcome = Outcome.STARTED
+        self._outcome = Outcome.STARTED
         try:
             await self.workflow.save(category, self.text, context.function_call.call_id)
         except WriteFailed:
-            self.outcome = Outcome.FAILED
+            self._outcome = Outcome.FAILED
             return UNCONFIRMED
-        self.outcome = Outcome.SAVED
+        self._outcome = Outcome.SAVED
         return CONFIRMED
 
     async def apply(self, agent: Agent, profile: Profile) -> Stage:
-        if self.outcome != Outcome.SAVED:
+        if self._outcome != Outcome.SAVED:
             raise RuntimeError("Goal transition did not commit")
         history = agent.chat_ctx.copy(
             exclude_instructions=True, exclude_config_update=True

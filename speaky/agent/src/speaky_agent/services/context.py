@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from typing import Protocol
 
 from speaky_agent.domain.history import ConversationItem
@@ -16,10 +15,10 @@ class HistoryRepository(Protocol):
     async def history(self, student_id: StudentID) -> list[ConversationItem]: ...
 
 
-@dataclass(frozen=True)
 class ContextService:
-    core: Core
-    history_repository: HistoryRepository
+    def __init__(self, core: Core, history_repository: HistoryRepository) -> None:
+        self.core = core
+        self.history_repository = history_repository
 
     async def load(self, student_id: StudentID, correlation_id: str) -> StudentContext:
         profile = await self.core.context(student_id, correlation_id)

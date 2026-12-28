@@ -1,6 +1,5 @@
 import asyncio
 import logging
-from dataclasses import dataclass
 from typing import Protocol
 
 from speaky_agent.domain.ids import RequestID, StudentID
@@ -26,13 +25,20 @@ class Model(Protocol):
     ) -> list[str]: ...
 
 
-@dataclass(frozen=True)
 class TextRuntime:
-    turns: TurnService
-    context: ContextService
-    model: Model
-    timeout: float
-    onboarding: OnboardingStore
+    def __init__(
+        self,
+        turns: TurnService,
+        context: ContextService,
+        model: Model,
+        timeout: float,
+        onboarding: OnboardingStore,
+    ) -> None:
+        self.turns = turns
+        self.context = context
+        self.model = model
+        self.timeout = timeout
+        self.onboarding = onboarding
 
     async def lookup(self, student_id: StudentID, request_id: RequestID) -> Result:
         return await self.turns.lookup(student_id, request_id)

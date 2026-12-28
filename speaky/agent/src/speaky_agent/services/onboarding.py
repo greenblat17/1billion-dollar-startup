@@ -54,14 +54,16 @@ class OnboardingStore(Protocol):
     async def confirm(self, claim: Claim, event: UUID | None) -> None: ...
 
 
-@dataclass
 class Onboarding:
-    core: GoalCore
-    store: OnboardingStore
-    scope: Scope
-    claim: Claim
-    grant: Execution | None = None
-    _tool: asyncio.Task[object] | None = None
+    def __init__(
+        self, core: GoalCore, store: OnboardingStore, scope: Scope, claim: Claim
+    ) -> None:
+        self.core = core
+        self.store = store
+        self.scope = scope
+        self.claim = claim
+        self._grant: Execution | None = None
+        self._tool: asyncio.Task[object] | None = None
 
     async def reconcile(self) -> None:
         for write in await self.store.pending(self.claim):
@@ -99,23 +101,23 @@ class Onboarding:
 
     async def _write(self, category: Category, text: str, call_id: str) -> None:
         write = GoalWrite(self.scope.student, self.claim.turn_id, category, text)
-        self.grant = await self.store.prepare(self.claim, write, call_id)
-        await self.core.execution(self.scope, "register", self.grant)
+        self._grant = await self.store.prepare(self.claim, write, call_id)
+        await self.core.execution(self.scope, "register", self._grant)
         await self.store.begin_write(self.claim)
-        if not await self.core.save(self.scope, write, self.grant):
+        if not await self.core.save(self.scope, write, self._grant):
             # Extend a still-live claim for the one permitted retry.
             self.scope.check_active()
-            self.grant = await self.store.renew(self.claim)
-            await self.core.execution(self.scope, "renew", self.grant)
+            self._grant = await self.store.renew(self.claim)
+            await self.core.execution(self.scope, "renew", self._grant)
             await self.guard(Stage.ASK_GOAL)
-            if not await self.core.save(self.scope, write, self.grant):
+            if not await self.core.save(self.scope, write, self._grant):
                 raise WriteFailed
         await self.store.confirm(self.claim, write.operation_id)
 
     async def release(self) -> None:
-        if self.grant is not None:
+        if self._grant is not None:
             try:
-                await self.core.execution(self.scope, "release", self.grant)
+                await self.core.execution(self.scope, "release", self._grant)
             except WriteFailed:
                 # The outstanding grant expires at its existing deadline.
                 logger.warning("Core did not acknowledge execution release")
