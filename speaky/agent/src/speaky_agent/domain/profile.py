@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from .history import HistoryItem
+from .history import ConversationItem
 
 
 @dataclass(frozen=True)
@@ -12,4 +12,4 @@ class Profile:
 @dataclass(frozen=True)
 class StudentContext:
     profile: Profile
-    history: tuple[HistoryItem, ...]
+    history: tuple[ConversationItem, ...]

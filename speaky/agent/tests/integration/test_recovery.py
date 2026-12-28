@@ -1,7 +1,6 @@
 import asyncio
 import json
 import multiprocessing
-from collections.abc import Sequence
 from multiprocessing.connection import Connection
 
 import psycopg
@@ -10,13 +9,13 @@ from fastapi.testclient import TestClient
 from starlette.types import Message as ASGIMessage
 from starlette.types import Receive, Scope, Send
 
-from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import MessageID
-from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.turn import Batch, Claim, Completed, Output, Start
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
+from speaky_agent.services.onboarding import Onboarding
 
 from .helpers import (
     HEADERS,
@@ -35,14 +34,14 @@ def interrupted_request(database: str, stage: str, pipe: Connection) -> None:
     class Paused(Controlled):
         async def generate(
             self,
-            profile: Profile,
-            history: Sequence[HistoryItem],
+            context: StudentContext,
             incoming: Start | Batch,
+            onboarding: Onboarding,
         ) -> list[str]:
             pipe.send("model")
             if stage == "running":
                 await asyncio.Event().wait()
-            return await super().generate(profile, history, incoming)
+            return await super().generate(context, incoming, onboarding)
 
     async def lose_response(scope: Scope, receive: Receive, send: Send) -> None:
         async def intercept(message: ASGIMessage) -> None:

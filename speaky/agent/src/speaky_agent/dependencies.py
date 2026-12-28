@@ -9,6 +9,7 @@ from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
+from speaky_agent.infrastructure.persistence.onboarding import PostgresOnboarding
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.runtimes.livekit.session import LiveKit
 from speaky_agent.runtimes.text import Model, TextRuntime
@@ -24,6 +25,7 @@ def build_runtime(
         context=ContextService(core, PostgresHistoryRepository(turns.database)),
         model=model,
         timeout=timeout,
+        onboarding=PostgresOnboarding(turns.database, turns.lease),
     )
 
 
