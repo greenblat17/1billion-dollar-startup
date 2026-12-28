@@ -17,7 +17,10 @@ import (
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 )
 
-type failingService struct{ err error }
+type failingService struct {
+	StudentService
+	err error
+}
 
 func (s failingService) GetContext(context.Context, entity.StudentID) (entity.StudentContext, error) {
 	return entity.StudentContext{}, s.err
@@ -26,7 +29,7 @@ func (s failingService) GetContext(context.Context, entity.StudentID) (entity.St
 func TestContextFailureLogsOnlyTechnicalDetails(t *testing.T) {
 	var logs bytes.Buffer
 	cause := &json.UnmarshalTypeError{Value: "secret-data", Type: reflect.TypeFor[int]()}
-	handler := New(failingService{fmt.Errorf("private query: %w", cause)}, time.Second)
+	handler := New(failingService{err: fmt.Errorf("private query: %w", cause)}, time.Second)
 	handler.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -67,7 +70,7 @@ func TestContextErrorResponses(t *testing.T) {
 		{context.DeadlineExceeded, http.StatusGatewayTimeout, "UPSTREAM_TIMEOUT", true},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
-			handler := New(failingService{tc.err}, time.Second)
+			handler := New(failingService{err: tc.err}, time.Second)
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			handler.GetStudentContext(w, req, "s1", studentapi.GetStudentContextParams{XStudentID: "s1", XCorrelationID: "trace"})

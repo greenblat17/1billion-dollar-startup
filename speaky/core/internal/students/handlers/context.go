@@ -15,17 +15,20 @@ import (
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 )
 
-type ContextService interface {
+type StudentService interface {
+	UpdateExecution(context.Context, entity.ExecutionCommand) error
+	UpdateGoal(context.Context, entity.GoalWrite) (entity.Goal, error)
+	GetOperationResult(context.Context, entity.StudentID, entity.OperationID) (entity.Goal, error)
 	GetContext(context.Context, entity.StudentID) (entity.StudentContext, error)
 }
 
 type Handler struct {
-	service ContextService
+	service StudentService
 	timeout time.Duration
 	logger  *slog.Logger
 }
 
-func New(service ContextService, timeout time.Duration) Handler {
+func New(service StudentService, timeout time.Duration) Handler {
 	return Handler{service: service, timeout: timeout, logger: slog.Default()}
 }
 
@@ -62,33 +65,36 @@ func writeContextError(w http.ResponseWriter, r *http.Request, status int, code 
 }
 
 func (h Handler) GetStudentContext(w http.ResponseWriter, r *http.Request, id studentapi.StudentPath, params studentapi.GetStudentContextParams) {
-	if params.XStudentID == "" || params.XCorrelationID == "" {
-		writeContextError(w, r, http.StatusBadRequest, "INVALID_REQUEST")
-		return
-	}
-	if params.XStudentID != id {
-		writeContextError(w, r, http.StatusForbidden, "FORBIDDEN")
+	if !validOwner(w, r, id, params.XStudentID, params.XCorrelationID) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
 	defer cancel()
 	profile, err := h.service.GetContext(ctx, entity.StudentID(id))
+	if err != nil {
+		h.writeError(ctx, w, r, err)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(studentContextResponse(profile))
+}
+
+func (h Handler) writeError(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, entity.ErrConflict):
+		writeContextError(w, r, http.StatusConflict, "IDEMPOTENCY_CONFLICT")
 	case errors.Is(err, entity.ErrNotFound):
 		writeContextError(w, r, http.StatusNotFound, "NOT_FOUND")
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 		writeContextError(w, r, http.StatusGatewayTimeout, "UPSTREAM_TIMEOUT")
-	case errors.Is(err, entity.ErrIdentityMismatch):
+	case errors.Is(err, entity.ErrIdentityMismatch), errors.Is(err, entity.ErrForbidden):
 		writeContextError(w, r, http.StatusForbidden, "FORBIDDEN")
-	case err != nil:
+	default:
 		requestID := writeContextError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 		for cause := errors.Unwrap(err); cause != nil; cause = errors.Unwrap(cause) {
 			err = cause
 		}
-		h.logger.ErrorContext(ctx, "read student context failed",
+		h.logger.ErrorContext(ctx, "student operation failed",
 			"request_id", requestID, "error_type", fmt.Sprintf("%T", err))
-	default:
-		_ = json.NewEncoder(w).Encode(studentContextResponse(profile))
 	}
 }
 

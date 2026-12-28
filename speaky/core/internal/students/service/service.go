@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/dto"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
@@ -12,6 +14,11 @@ type TransactionManager interface {
 }
 
 type Repository interface {
+	LockExecution(context.Context, entity.StudentID) (entity.Execution, error)
+	ExecutionOperation(context.Context, entity.OperationID) (entity.ExecutionCommand, error)
+	SaveExecution(context.Context, entity.ExecutionCommand, entity.Execution) error
+	GoalOperation(context.Context, entity.StudentID, entity.OperationID) (entity.Goal, error)
+	SaveGoal(context.Context, entity.GoalWrite) (entity.Goal, error)
 	LockStudentForTurn(context.Context, entity.StudentID) (bool, error)
 	FindStudent(context.Context, int64) (entity.StudentID, error)
 	RegisterStudent(context.Context, int64) (entity.StudentID, error)
@@ -58,4 +65,64 @@ func (s *Service) GetContext(ctx context.Context, id entity.StudentID) (entity.S
 		return entity.StudentContext{}, entity.ErrIdentityMismatch
 	}
 	return profile, nil
+}
+
+func (s *Service) UpdateExecution(ctx context.Context, cmd entity.ExecutionCommand) error {
+	return s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		current, err := s.repo.LockExecution(ctx, cmd.StudentID)
+		if err != nil {
+			return err
+		}
+		previous, err := s.repo.ExecutionOperation(ctx, cmd.OperationID)
+		if err == nil {
+			if previous.StudentID != cmd.StudentID {
+				return entity.ErrIdentityMismatch
+			}
+			if previous != cmd {
+				return entity.ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, entity.ErrNotFound) {
+			return err
+		}
+		next, err := current.Next(cmd, time.Now())
+		if err != nil {
+			return err
+		}
+		return s.repo.SaveExecution(ctx, cmd, next)
+	})
+}
+
+func (s *Service) GetOperationResult(ctx context.Context, student entity.StudentID, id entity.OperationID) (entity.Goal, error) {
+	return s.repo.GoalOperation(ctx, student, id)
+}
+
+func (s *Service) UpdateGoal(ctx context.Context, cmd entity.GoalWrite) (entity.Goal, error) {
+	var goal entity.Goal
+	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		current, err := s.repo.LockExecution(ctx, cmd.StudentID)
+		if err != nil {
+			return err
+		}
+		goal, err = s.repo.GoalOperation(ctx, cmd.StudentID, cmd.OperationID)
+		if err == nil {
+			if goal.CategoryID != cmd.CategoryID || goal.OriginalText != cmd.OriginalText {
+				return entity.ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, entity.ErrNotFound) {
+			return err
+		}
+		if current != cmd.Execution || !current.Deadline.After(time.Now()) {
+			return entity.ErrForbidden
+		}
+		goal, err = s.repo.SaveGoal(ctx, cmd)
+		return err
+	})
+	if err != nil {
+		return entity.Goal{}, err
+	}
+	return goal, nil
 }
