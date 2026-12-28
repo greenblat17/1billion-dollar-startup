@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Hold the first transaction until PostgreSQL confirms the second is waiting.
-func raceDeletion(t *testing.T, uid int64, deleteFirst bool, start func(*sql.DB)) {
+// Hold the target transaction until PostgreSQL confirms the second is waiting.
+func raceDeletion(t *testing.T, uid int64, deleteFirst bool, matches func(context.Context, *pgx.Conn) bool, start func(*sql.DB)) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -34,6 +34,14 @@ func raceDeletion(t *testing.T, uid int64, deleteFirst bool, start func(*sql.DB)
 	entered, release := make(chan int, 1), make(chan struct{})
 	var once sync.Once
 	op := database(t, beforeCommit(func(_ context.Context, c *pgx.Conn) {
+		select {
+		case <-release:
+			return
+		default:
+		}
+		if matches != nil && !matches(ctx, c) {
+			return
+		}
 		once.Do(func() {
 			entered <- int(c.PgConn().PID())
 			select {
@@ -77,7 +85,18 @@ func TestTelegramRecoveryAccess(t *testing.T) {
 			active := jobID(t, db, other, 1)
 			var stop func()
 			first := order == "deletion-first"
-			raceDeletion(t, uid, first, func(op *sql.DB) { stop = runWorker(t, op) })
+			// Startup can commit replacements for other turns before reaching this one.
+			ownerChanged := func(ctx context.Context, c *pgx.Conn) bool {
+				var owner int64
+				err := c.QueryRow(ctx, "SELECT job_id FROM core.telegram_turns WHERE request_id=$1", request).Scan(&owner)
+				if err != nil {
+					t.Error(err)
+					return false
+				}
+				t.Logf("target owner before commit: original=%d current=%d", old, owner)
+				return owner != old
+			}
+			raceDeletion(t, uid, first, ownerChanged, func(op *sql.DB) { stop = runWorker(t, op) })
 			const failed = "SELECT failure IS NOT NULL AND payload IS NULL FROM core.telegram_turns WHERE request_id=$1"
 			waitUntil(t, func() bool { return state(t, db, active) == "completed" && value[bool](t, db, failed, request) })
 			stop()
@@ -124,7 +143,7 @@ func TestTelegramFrozenAccess(t *testing.T) {
 			first := order == "deletion-first"
 			done := make(chan error, 1)
 			var count int
-			raceDeletion(t, uid, first, func(op *sql.DB) {
+			raceDeletion(t, uid, first, nil, func(op *sql.DB) {
 				reader := store(t, op, time.Now)
 				go func() {
 					rows, err := reader.Frozen(t.Context(), id)
