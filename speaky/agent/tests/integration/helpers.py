@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from speaky_agent.api.dependencies import TextDependencies, get_text_dependencies
 from speaky_agent.dependencies import build_runtime
-from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.history import ConversationItem
 from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.persistence.database import Database
@@ -46,7 +46,7 @@ class Controlled:
         self.level = "A1"
         self.down = False
         self.fail = False
-        self.calls: list[tuple[Profile, list[HistoryItem]]] = []
+        self.calls: list[tuple[Profile, list[ConversationItem]]] = []
         self.closed = 0
         self.entered = Event()
         self.release = Event()

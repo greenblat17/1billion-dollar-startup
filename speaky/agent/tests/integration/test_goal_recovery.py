@@ -29,24 +29,33 @@ from .test_onboarding import (
 )
 
 
-@pytest.mark.parametrize("delay", ["register", "lookup", "renew", "cancel"])
+@pytest.mark.usefixtures("text_env")
+@pytest.mark.parametrize("delay", ["register", "lookup", "renew", "cancel", "pending"])
 def test_stop_blocks_late_effects(
     database: str, db: psycopg.Connection, delay: str
 ) -> None:
-    core = StudentAPI("before" if delay in ("lookup", "renew") else "")
+    core = StudentAPI("before" if delay in ("lookup", "renew", "pending") else "")
 
     async def run() -> None:
         entered = asyncio.Event()
 
         async def respond(request: httpx2.Request) -> httpx2.Response:
             response = core(request)
-            action = (
-                json.loads(request.content).get("action")
-                if request.content
-                else "lookup"
-                if "/operations/" in request.url.path
-                else None
-            )
+            action = None
+            if "/operations/" in request.url.path:
+                action = "lookup"
+                if delay == "pending" and core.calls.count("lookup") <= 16:
+                    entered.set()
+                    return httpx2.Response(
+                        202,
+                        json={
+                            "operation_id": core.writes[0]["operation_id"],
+                            "student_id": "A",
+                            "status": "running",
+                        },
+                    )
+            elif request.content:
+                action = json.loads(request.content).get("action")
             if action == ("register" if delay == "cancel" else delay):
                 entered.set()
                 await asyncio.sleep(2.5)
@@ -79,11 +88,14 @@ def test_stop_blocks_late_effects(
 
     asyncio.run(run())
     assert core.calls[-1] == "release"
-    assert len(core.writes) == int(delay in ("lookup", "renew"))
+    assert len(core.writes) == int(delay in ("lookup", "renew", "pending"))
     assert not core.result
     assert db.execute(
         "SELECT status, onboarding_version FROM agent.text_turns JOIN agent.conversations USING(student_id)"
     ).fetchall() == [("failed", 0)]
+    with application(core, Dialogue()) as restarted:
+        assert send(restarted, "next", "/start") == GREETING
+    assert not core.result
 
 
 @pytest.mark.usefixtures("text_env")
@@ -109,6 +121,13 @@ def test_restore_goal_call(
             if interruption == "commit":
                 patch.setattr(PostgresOnboarding, "confirm", crash)
             send(api, "2", GOAL, status=500 if interruption == "commit" else 200)
+    if core.unavailable:
+        with application(core, dialogue) as retry:
+            send(retry, "still-unknown", "/start", status=503)
+        assert len(dialogue.requests) == 2
+        assert db.execute("SELECT goal_event FROM agent.conversations").fetchall() == [
+            (None,)
+        ]
     core.unavailable = False
     with application(core, dialogue) as restarted:
         assert send(restarted, "3", "/start") == NEXT
@@ -151,6 +170,10 @@ def test_existing_core_goal_has_no_local_event(db: psycopg.Connection) -> None:
 def test_upgrade_recovers_legacy_command_without_inventing_call_id(
     db: psycopg.Connection,
 ) -> None:
+    # Recreate the previous column layout in this test's disposable database.
+    db.execute(
+        "ALTER TABLE agent.text_turns DROP COLUMN goal_call_id, DROP COLUMN goal_outcome"
+    )
     original = uuid4()
     core, dialogue = StudentAPI(), Dialogue()
     core.writes.append({"operation_id": str(original)})
@@ -173,3 +196,7 @@ def test_upgrade_recovers_legacy_command_without_inventing_call_id(
         (original,)
     ]
     assert all(m["role"] != "tool" for m in dialogue.requests[-1]["messages"])
+    assert db.execute(
+        "SELECT goal_call_id,goal_outcome FROM agent.text_turns WHERE id=%s",
+        (original,),
+    ).fetchall() == [(None, "confirmed")]

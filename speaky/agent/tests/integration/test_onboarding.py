@@ -221,7 +221,7 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
     )
     if fault == "after":
         assert "если цель неясна" in intermediate[0]["messages"][0]["content"].lower()
-        assert CLARIFY in [m["content"] for m in repeat["messages"]]
+        assert CLARIFY in [m.get("content") for m in repeat["messages"]]
     schema = clear["tools"][0]["function"]["parameters"]["properties"]
     assert set(schema) == {"category"}
     assert set(schema["category"]["enum"]) == {
@@ -239,7 +239,7 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
     )
     assert not resumed.get("tools") and not repeat.get("tools")
     assert GOAL in repeat["messages"][0]["content"]
-    assert GREETING in [m["content"] for m in repeat["messages"]]
+    assert GREETING in [m.get("content") for m in repeat["messages"]]
 
 
 @pytest.mark.usefixtures("text_env")

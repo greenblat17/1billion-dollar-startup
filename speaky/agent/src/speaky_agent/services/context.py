@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 
-from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.history import ConversationItem
 from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.profile import Profile, StudentContext
 
@@ -13,7 +13,7 @@ class Core(GoalCore, Protocol):
 
 
 class HistoryRepository(Protocol):
-    async def history(self, student_id: StudentID) -> list[HistoryItem]: ...
+    async def history(self, student_id: StudentID) -> list[ConversationItem]: ...
 
 
 @dataclass(frozen=True)

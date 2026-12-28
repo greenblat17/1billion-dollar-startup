@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -13,13 +14,14 @@ from livekit.agents import (
 )
 from livekit.plugins.openai import LLM
 
+from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.onboarding import Stage
 from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.services.onboarding import Onboarding
 
-from .onboarding import GoalTool, Outcome, instructions
+from .onboarding import CONFIRMED, UNCONFIRMED, GoalTool, Outcome, instructions
 
 
 class TextSession(Protocol):
@@ -36,6 +38,34 @@ async def start(session: TextSession, agent: Agent) -> None:
     await session.start(agent=agent, record=False)
 
 
+def restored_chat(context: StudentContext) -> llm.ChatContext:
+    chat = llm.ChatContext()
+    for item in context.history:
+        if isinstance(item, HistoryItem):
+            chat.add_message(role=item.role, content=item.text)
+            continue
+        key = str(item.operation_id)
+        chat.items.extend(
+            [
+                llm.FunctionCall(
+                    id=f"goal-call-{key}",
+                    name="save_goal",
+                    call_id=item.call_id,
+                    arguments=json.dumps({"category": item.category}),
+                    extra={"operation_id": key},
+                ),
+                llm.FunctionCallOutput(
+                    id=f"goal-result-{key}",
+                    name="save_goal",
+                    call_id=item.call_id,
+                    output=CONFIRMED if item.confirmed else UNCONFIRMED,
+                    is_error=False,
+                ),
+            ]
+        )
+    return chat
+
+
 @dataclass(frozen=True)
 class LiveKit:
     provider: OpenRouter
@@ -43,9 +73,6 @@ class LiveKit:
     async def generate(
         self, context: StudentContext, incoming: Start | Batch, onboarding: Onboarding
     ) -> list[str]:
-        chat = llm.ChatContext()
-        for item in context.history:
-            chat.add_message(role=item.role, content=item.text)
         user = (
             "/start"
             if isinstance(incoming, Start)
@@ -56,8 +83,11 @@ class LiveKit:
         can_save = applied == Stage.ASK_GOAL and isinstance(incoming, Batch)
         agent = Agent(
             instructions=instructions(context.profile),
-            chat_ctx=chat,
             tools=[tool.save_goal] if can_save else [],
+        )
+        # The Agent constructor discards calls to tools no longer enabled.
+        await agent.update_chat_ctx(
+            restored_chat(context), exclude_invalid_function_calls=False
         )
         options = SessionConnectOptions(
             llm_conn_options=APIConnectOptions(
