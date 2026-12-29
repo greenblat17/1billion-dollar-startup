@@ -234,7 +234,12 @@ def _supports_consent(text: str, quote: str, *, reply: bool) -> bool:
 
 
 def trial_decision(
-    state: TrialState, text: str, intent: TrialIntent | None, quote: str | None
+    state: TrialState,
+    text: str,
+    intent: TrialIntent | None,
+    quote: str | None,
+    *,
+    reply_to_offer: bool = False,
 ) -> TrialDecision | None:
     if not quote or not _quote(text, quote):
         return None
@@ -243,7 +248,7 @@ def trial_decision(
     if intent == "decline":
         return "declined"
     if intent == "request" or (intent == "accept" and state == "offered"):
-        if _supports_consent(text, quote, reply=intent == "accept"):
+        if _supports_consent(text, quote, reply=intent == "accept" and reply_to_offer):
             return "consented"
         return None
     if intent == "resume" and state == "stopped":
@@ -273,6 +278,17 @@ class StudentContext:
         default_factory=dict[Topic, QuestionStatus]
     )
     trial: TrialState = "intro"
+
+    @property
+    def can_accept_short_reply(self) -> bool:
+        # A profile correction or acknowledgement can leave the offer open.
+        # Another question gives a bare yes a different possible meaning.
+        if self.trial != "offered":
+            return False
+        for item in reversed(self.history):
+            if isinstance(item, HistoryItem) and ("?" in item.text or "？" in item.text):
+                return item.role == "assistant" and is_trial_invitation(item.text)
+        return False
 
     def defers_invitation(self, text: str) -> bool:
         if self.trial != "offered" or not self.history:

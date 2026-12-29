@@ -264,6 +264,7 @@ class GoalTool:
         self.events = dict(context.question_events)
         self.require_goal = self.profile.goal is not None
         self._outcome = Outcome.UNUSED
+        self.can_accept_short_reply = context.can_accept_short_reply
         self.deferred = context.defers_invitation(text)
 
     @property
@@ -412,7 +413,13 @@ class GoalTool:
             outcomes=outcomes,
             skip_quote=skip_quote,
         )
-        decision = trial_decision(self.trial, self.text, trial_intent, trial_quote)
+        decision = trial_decision(
+            self.trial,
+            self.text,
+            trial_intent,
+            trial_quote,
+            reply_to_offer=self.can_accept_short_reply,
+        )
         answer = ProfileAnswer(
             context.function_call.arguments, changes, outcomes, decision
         )

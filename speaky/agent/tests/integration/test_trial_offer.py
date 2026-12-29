@@ -392,3 +392,36 @@ def test_a_non_request_before_an_offer_does_not_force_the_tool(text: str) -> Non
         send(api, "2", text)
         assert dialogue.requests[-1].get("tool_choice") in (None, "auto")
         assert facts(dialogue)["trial"] == "intro"
+
+
+@pytest.mark.parametrize(
+    ("text", "intent", "expected"),
+    [
+        ("Да", "accept", "offered"),
+        ("Да, завтра в 19:00 по Москве", "accept", "offered"),
+        ("Хочу на пробный", "request", "schedule_trial"),
+        ("Хочу на пробный", "accept", "schedule_trial"),
+    ],
+)
+def test_acknowledging_an_explanation_is_not_accepting_an_earlier_offer(
+    db: psycopg.Connection, text: str, intent: str, expected: str
+) -> None:
+    core = profile_ready_for_trial()
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={text: {"trial_intent": intent, "trial_quote": text}},
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        assert facts(dialogue)["step"] == "offer_trial"
+        send(api, "2", "А я с человеком разговариваю или с ИИ?")
+        assert facts(dialogue)["step"] == "reply"
+    with application(core, dialogue) as api:
+        send(api, "3", text)
+        assert facts(dialogue)["step"] == expected
+        decision = "consented" if expected == "schedule_trial" else None
+        assert db.execute(
+            "SELECT trial_decision FROM agent.text_turns WHERE request_id='3'"
+        ).fetchone() == (decision,)
+        send(api, "4", "/start")
+        assert facts(dialogue)["step"] == expected

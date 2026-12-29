@@ -60,7 +60,10 @@ from speaky_agent.domain.profile import TrialIntent, TrialState, trial_decision
 def test_information_and_refusal_do_not_grant_consent(
     state: TrialState, intent: TrialIntent, text: str, quote: str
 ) -> None:
-    assert trial_decision(state, text, intent, quote) is None
+    assert (
+        trial_decision(state, text, intent, quote, reply_to_offer=state == "offered")
+        is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -109,7 +112,11 @@ def test_direct_requests_can_be_questions(text: str, quote: str) -> None:
 )
 def test_accept_needs_a_delivered_offer(text: str) -> None:
     assert trial_decision("intro", text, "accept", text) is None
-    assert trial_decision("offered", text, "accept", text) == "consented"
+    assert trial_decision("offered", text, "accept", text) is None
+    assert (
+        trial_decision("offered", text, "accept", text, reply_to_offer=True)
+        == "consented"
+    )
 
 
 def test_decline_still_defers_trial() -> None:
@@ -165,7 +172,9 @@ def test_optional_topic_refusal_allows_separate_request(reply: str) -> None:
     ],
 )
 def test_conflicting_or_unrelated_reply(reply: str, quote: str) -> None:
-    assert trial_decision("offered", reply, "accept", quote) is None
+    assert (
+        trial_decision("offered", reply, "accept", quote, reply_to_offer=True) is None
+    )
     assert trial_decision("intro", reply, "request", quote) is None
 
 
@@ -184,4 +193,7 @@ def test_conflicting_or_unrelated_reply(reply: str, quote: str) -> None:
 def test_zoned_acceptance_requires_offer(reply: str) -> None:
     for quote in (reply, reply.split(",")[0]):
         assert trial_decision("intro", reply, "accept", quote) is None
-        assert trial_decision("offered", reply, "accept", quote) == "consented"
+        assert (
+            trial_decision("offered", reply, "accept", quote, reply_to_offer=True)
+            == "consented"
+        )
