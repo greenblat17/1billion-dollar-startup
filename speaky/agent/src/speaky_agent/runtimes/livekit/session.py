@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Literal, Protocol
@@ -205,6 +206,10 @@ def prepare_reply(
         return (before + question if question else CLARIFY_TIME), None
     if not question:
         return text, None
+    # An example addressed to someone else is not a question for the learner.
+    example = text[: len(before) + 2]
+    if re.search(r'(?:«[^«»]*\?»|“[^“”]*\?”|"[^"]*\?")$', example):
+        return (example if text.count("?") > 1 else text), None
     if answer_only or step in ("declined", "stopped", "offered"):
         end = max(before.rfind(mark) for mark in ".!\n")
         if end >= 0 and (answer := before[: end + 1].strip()):

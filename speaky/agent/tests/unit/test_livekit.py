@@ -12,7 +12,7 @@ from speaky_agent.domain.onboarding import Stage
 from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.domain.turn import Batch, Message
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
-from speaky_agent.runtimes.livekit.session import LiveKit
+from speaky_agent.runtimes.livekit.session import LiveKit, prepare_reply
 
 from ..provider import Provider
 
@@ -86,3 +86,33 @@ def test_real_session_closes_on_provider_failure() -> None:
             )
         )
     assert transport.closed
+
+
+@pytest.mark.parametrize("answer_only", [True, False])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Можно уточнить адрес так: «Which entrance do you mean?»",
+        "Попробуй “Could you spell that?” Это просьба назвать по буквам.",
+        'Например, "Could you repeat that?"',
+    ],
+)
+def test_quoted_question_is_an_example_not_a_profile_prompt(
+    reply: str, answer_only: bool
+) -> None:
+    assert prepare_reply([reply], ("strength",), answer_only=answer_only) == (
+        reply,
+        None,
+    )
+
+
+def test_phrasing_example_cannot_be_a_trial_offer() -> None:
+    example = "Например, «Would you like a free trial lesson?»"
+    assert prepare_reply(
+        [example + " Что уже получается?"], "offer_trial", answer_only=False
+    ) == (example, None)
+    actual = "Слово «order» знакомо?"
+    assert prepare_reply([actual], ("strength",), answer_only=False) == (
+        actual,
+        "strength",
+    )
