@@ -8,9 +8,37 @@ from . import judge
 from .checks import violations
 from .compare import check_final_inputs, fingerprint, match, score
 from .judge import HERE, evaluate, validate
+from .trace import collect_tool_calls
 
 
 class Suite(unittest.TestCase):
+    def test_trace_distinguishes_raw_tool_arguments_from_stored_facts(self):
+        entry = {}
+        for parts in (
+            [
+                {
+                    "index": 0,
+                    "function": {"name": "record_profile", "arguments": '{"level":'},
+                }
+            ],
+            [{"index": 1, "function": {"name": "save_goal", "arguments": "{}"}}],
+            [{"index": 0, "function": {"arguments": '"B1"}'}}],
+            None,
+        ):
+            collect_tool_calls(
+                entry,
+                {"choices": [{"delta": {"tool_calls": parts, "content": "ignored"}}]},
+            )
+        self.assertEqual(
+            entry,
+            {
+                "tool_calls": {
+                    "0:0": {"name": "record_profile", "arguments": '{"level":"B1"}'},
+                    "0:1": {"name": "save_goal", "arguments": "{}"},
+                }
+            },
+        )
+
     def test_scopes(self):
         anchors = json.loads((HERE / "anchors.json").read_text())
         dev = json.loads((HERE / "dev.json").read_text())
