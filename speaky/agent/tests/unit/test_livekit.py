@@ -132,3 +132,68 @@ def test_scheduling_preserves_a_targeted_clarification() -> None:
         clarification,
         None,
     )
+
+
+@pytest.mark.parametrize(
+    ("raw", "delivered"),
+    [
+        (
+            "Можно сказать:\n\n**“Could we try another day? Monday is busy.”**",
+            "Можно сказать:\n\n“Could we try another day? Monday is busy.”",
+        ),
+        (
+            'Например, "Could we meet earlier? I have a train." — «Можно пораньше, у меня поезд».',
+            'Например, "Could we meet earlier? I have a train." — «Можно пораньше, у меня поезд».',
+        ),
+        (
+            "Скажи: **«Can you show me? I'm lost.»** А что уже получается?",
+            "Скажи: «Can you show me? I'm lost.»",
+        ),
+        (
+            "Например, «How about a free trial? It's optional.» Хочешь на пробный?",
+            "Например, «How about a free trial? It's optional.»",
+        ),
+        (
+            "Скажи **“Can I try?”** — «Можно попробовать?»",
+            "Скажи “Can I try?”",
+        ),
+        (
+            "Можно так: **Could we try another day?**",
+            "Можно так: «Could we try another day?»",
+        ),
+        (
+            "Скажи: «Can you help?» — «Простите. Поможете?»",
+            "Скажи: «Can you help?»",
+        ),
+        (
+            "Лучше «When? Where?»",
+            "Лучше «When?»",
+        ),
+    ],
+)
+def test_complete_example_is_not_a_question_to_the_learner(
+    raw: str, delivered: str
+) -> None:
+    assert prepare_reply([raw], "offer_trial", answer_only=True) == (delivered, None)
+
+
+def test_an_actual_question_before_a_quoted_question_still_counts() -> None:
+    assert prepare_reply(
+        ["Где пригодится английский? Например, “Where is the exit?”"],
+        ("experience",),
+        answer_only=False,
+    ) == ("Где пригодится английский?", "experience")
+
+
+def test_bold_followup_is_still_addressed_to_the_learner() -> None:
+    assert prepare_reply(
+        ["Я Саша. **Что уже получается?**"], ("strength",), answer_only=True
+    ) == ("Я Саша.", None)
+
+
+@pytest.mark.parametrize("answer_only", [True, False])
+def test_translation_before_an_actual_invitation(answer_only: bool) -> None:
+    example = "Скажи: **«Can I try? I'm ready.»** — «Я готов попробовать»."
+    assert prepare_reply(
+        [example + " Хочешь на пробный урок?"], "offer_trial", answer_only=answer_only
+    ) == (example.replace("**", ""), None)

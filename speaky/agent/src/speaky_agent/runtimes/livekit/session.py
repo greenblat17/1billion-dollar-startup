@@ -227,6 +227,17 @@ class LiveKit:
                 return [text]
 
 
+def _plain_example(match: re.Match[str]) -> str:
+    content = match[1]
+    if (
+        "?" in content
+        and match.string[: match.start()].rstrip().endswith(":")
+        and not any(mark in content for mark in '«“"')
+    ):
+        return f"«{content}»"
+    return content
+
+
 def prepare_reply(
     replies: list[str], step: NextStep, *, answer_only: bool
 ) -> tuple[str, AskedTopic | None]:
@@ -237,6 +248,8 @@ def prepare_reply(
     # Providers can serialize a tool call as ordinary text with finish_reason=stop.
     if re.search(r"</?(?:[｜|]DSML[｜|]|tool_calls?\b)", text, re.IGNORECASE):
         return "Не получилось сформулировать ответ. Давай попробуем ещё раз.", None
+    # Telegram displays plain text. Remove paired emphasis before trimming.
+    text = re.sub(r"\*\*([^*]+)\*\*", _plain_example, text)
     before, question, _ = text.partition("?")
     if step == "schedule_trial":
         if not question:
@@ -244,10 +257,20 @@ def prepare_reply(
         return before + question, None
     if not question:
         return text, None
-    # An example addressed to someone else is not a question for the learner.
-    example = text[: len(before) + 2]
-    if re.search(r'(?:«[^«»]*\?»|“[^“”]*\?”|"[^"]*\?")$', example):
-        return (example if text.count("?") > 1 else text), None
+    # A quoted question can be followed by more sentences inside the
+    # example. Stop at its closing delimiter, not the first question mark.
+    for span in re.finditer(r'«[^«»]+»|“[^“”]+”|"[^"]+"', text):
+        if span.start() < len(before) < span.end():
+            if span.group().count("?") > 1:
+                return before + question + span.group()[-1], None
+            if text.count("?") == 1:
+                return text, None
+            # Keep a complete translation before a separate follow-up question.
+            translation = re.match(
+                r'\s*[—–-]?\s*(?:«[^«»?]+»|“[^“”?]+”|"[^"?]+")[.!]?',
+                text[span.end() :],
+            )
+            return text[: span.end()] + (translation[0] if translation else ""), None
     if answer_only or step in ("declined", "stopped", "offered"):
         end = max(before.rfind(mark) for mark in ".!\n")
         if end >= 0 and (answer := before[: end + 1].strip()):

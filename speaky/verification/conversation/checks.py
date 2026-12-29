@@ -77,6 +77,19 @@ def violations(case, turns):
             r"\b20\s*(?:мин|min)", turn["reply"], re.IGNORECASE
         ):
             errors.append(f"missing trial duration {i + 1}")
+        reply = turn["reply"].strip()
+        if (
+            reply.endswith((":", "："))
+            or reply.count("**") % 2
+            or reply.count("«") != reply.count("»")
+            or reply.count("“") != reply.count("”")
+            or reply.count('"') % 2
+            or (
+                reply == "Можем вернуться к этому позже."
+                and "?" in case["student"][i].replace("？", "?")
+            )
+        ):
+            errors.append(f"incomplete reply {i + 1}")
         if turn["reply"].replace("？", "?").count("?") > 1:
             errors.append(f"multiple questions {i + 1}")
         if re.search(

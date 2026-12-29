@@ -45,6 +45,31 @@ class Suite(unittest.TestCase):
             collect_completion(entry, {"choices": [{"delta": {"content": part}}]})
         self.assertEqual(entry, {"reply": "Что трудно? Хочешь на пробный?"})
 
+    def test_detects_broken_delivered_answers_without_a_topic_keyword(self):
+        case = dict(
+            student=["Как это сказать?"], category="work", level=None, trial="open"
+        )
+        turn = dict(
+            profile=dict(goal_category="work", self_reported_cefr=None),
+            trial="intro",
+            lesson=False,
+        )
+        for text in (
+            "Можно так:",
+            "Скажи: **“Could we start now?”",
+            "Например, «Shall we begin?",
+            "Можем вернуться к этому позже.",
+        ):
+            with self.subTest(text=text):
+                self.assertIn(
+                    "incomplete reply 1", violations(case, [dict(turn, reply=text)])
+                )
+        for text in (
+            "Скажи: “Shall we go? It is late.”",
+            "Можно сказать: «В другой раз».",
+        ):
+            self.assertEqual(violations(case, [dict(turn, reply=text)]), [])
+
     def test_scopes(self):
         anchors = json.loads((HERE / "anchors.json").read_text())
         dev = json.loads((HERE / "dev.json").read_text())
