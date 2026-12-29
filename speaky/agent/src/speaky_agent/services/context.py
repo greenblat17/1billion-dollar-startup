@@ -4,8 +4,8 @@ from typing import Protocol
 
 from speaky_agent.domain.history import ConversationItem
 from speaky_agent.domain.ids import StudentID
-from speaky_agent.domain.onboarding import Action, Execution, GoalWrite
-from speaky_agent.domain.profile import Profile, StudentContext
+from speaky_agent.domain.onboarding import Action, Execution, Write
+from speaky_agent.domain.profile import Profile, QuestionStatus, StudentContext, Topic
 
 
 @dataclass(frozen=True)
@@ -27,14 +27,16 @@ class Core(Protocol):
     async def execution(
         self, scope: Scope, action: Action, grant: Execution
     ) -> None: ...
-    async def lookup_goal(self, scope: Scope, write: GoalWrite) -> bool: ...
-    async def save(self, scope: Scope, write: GoalWrite, grant: Execution) -> bool:
+    async def lookup(self, scope: Scope, write: Write) -> bool: ...
+    async def save(self, scope: Scope, write: Write, grant: Execution) -> bool:
         """Return False only for confirmed absence after a lost response."""
         ...
 
 
 class HistoryRepository(Protocol):
-    async def history(self, student_id: StudentID) -> list[ConversationItem]: ...
+    async def history(
+        self, student_id: StudentID
+    ) -> tuple[list[ConversationItem], dict[Topic, QuestionStatus]]: ...
 
 
 class ContextService:
@@ -44,5 +46,5 @@ class ContextService:
 
     async def load(self, student_id: StudentID, correlation_id: str) -> StudentContext:
         profile = await self.core.context(student_id, correlation_id)
-        history = await self.history_repository.history(student_id)
-        return StudentContext(profile, tuple(history))
+        history, events = await self.history_repository.history(student_id)
+        return StudentContext(profile, tuple(history), events)

@@ -10,12 +10,14 @@ from speaky_agent.domain.onboarding import (
     Action,
     Execution,
     GoalWrite,
+    ProfileWrite,
+    Write,
     WriteFailed,
 )
 from speaky_agent.domain.profile import Profile
 from speaky_agent.services.context import Scope
 
-from .dto import Context, GoalSaved, NotFound, Operation, Running
+from .dto import GoalSaved, NotFound, Operation, ProfileSaved, Running, Snapshot
 
 
 def _execution(grant: Execution) -> dict[str, str | int]:
@@ -37,7 +39,7 @@ class CoreClient:
         self.client = client
 
     async def context(self, student_id: StudentID, correlation_id: str) -> Profile:
-        path = f"/internal/core/v1/students/{quote(student_id, safe='')}/context"
+        path = f"/internal/core/v1/students/{quote(student_id, safe='')}/profile"
         try:
             response = await self.client.get(
                 path,
@@ -50,13 +52,22 @@ class CoreClient:
                 raise TimeoutError
             if response.status_code != 200:
                 raise ConnectionError
-            data = Context.model_validate_json(response.content)
+            snapshot = Snapshot.model_validate_json(response.content)
+            data = snapshot.context
+            profile = snapshot.profile
             if data.student_id != student_id:
                 raise ConnectionError
             return Profile(
                 data.current_cefr,
                 data.goal.original_text if data.goal else None,
                 data.goal.category_id if data.goal else None,
+                self_reported_cefr=profile.self_reported_cefr,
+                self_reported_skills=profile.self_reported_skills,
+                experience=profile.experience,
+                preferred_address=profile.preferred_address,
+                desired_result=profile.desired_result,
+                deadline=profile.deadline,
+                availability=profile.availability,
             )
         except httpx2.TimeoutException:
             raise TimeoutError from None
@@ -66,6 +77,8 @@ class CoreClient:
     async def execution(self, scope: Scope, action: Action, grant: Execution) -> None:
         path = f"/internal/core/v1/students/{quote(scope.student, safe='')}/execution"
         key = f"{grant.turn_id}:{action}"
+        if action == "renew":
+            key += f":{grant.expires_at.isoformat()}"
         body = {"operation_id": key, "action": action, "execution": _execution(grant)}
         for attempt in range(2):
             if action != "release":
@@ -86,29 +99,35 @@ class CoreClient:
             except ValidationError:
                 raise WriteFailed from None
 
-    async def save(self, scope: Scope, write: GoalWrite, grant: Execution) -> bool:
+    async def save(self, scope: Scope, write: Write, grant: Execution) -> bool:
         if scope.student != write.student:
             raise WriteFailed
-        path = f"/internal/core/v1/students/{quote(scope.student, safe='')}/goal"
-        key = str(write.operation_id)
-        body = {
-            "operation_id": key,
-            "category_id": write.category,
-            "original_text": write.text,
+        path = f"/internal/core/v1/students/{quote(scope.student, safe='')}"
+        body: dict[str, object] = {
+            "operation_id": str(write.operation_id),
             "execution": _execution(grant),
         }
         scope.check_active()
         try:
-            response = await self.client.put(path, headers=_headers(scope), json=body)
+            if isinstance(write, GoalWrite):
+                body.update(category_id=write.category, original_text=write.text)
+                response = await self.client.put(
+                    path + "/goal", headers=_headers(scope), json=body
+                )
+            else:
+                body.update(changes=write.changes)
+                response = await self.client.patch(
+                    path + "/profile", headers=_headers(scope), json=body
+                )
         except httpx2.HTTPError:
             response = None
         return await self._result(scope, write, response)
 
-    async def lookup_goal(self, scope: Scope, write: GoalWrite) -> bool:
+    async def lookup(self, scope: Scope, write: Write) -> bool:
         return await self._result(scope, write, None)
 
     async def _result(
-        self, scope: Scope, write: GoalWrite, response: httpx2.Response | None
+        self, scope: Scope, write: Write, response: httpx2.Response | None
     ) -> bool:
         key = str(write.operation_id)
         if write.student != scope.student:
@@ -119,7 +138,12 @@ class CoreClient:
                 or response.status_code >= 500
                 or response.status_code == 202
             ):
-                response = await self._lookup(scope, key, response)
+                resource = (
+                    "profile-operations"
+                    if isinstance(write, ProfileWrite)
+                    else "operations"
+                )
+                response = await self._lookup(scope, resource, key, response)
                 if response.status_code == 404:
                     absent = NotFound.model_validate_json(response.content)
                     if absent.correlation_id != scope.correlation_id:
@@ -127,6 +151,16 @@ class CoreClient:
                     return False
             if response.status_code != 200:
                 raise WriteFailed
+            if isinstance(write, ProfileWrite):
+                result = ProfileSaved.model_validate_json(response.content)
+                snapshot = result.profile.model_dump(mode="json")
+                if (
+                    result.student_id != scope.student
+                    or result.operation_id != key
+                    or any(snapshot.get(k) != v for k, v in write.changes.items())
+                ):
+                    raise WriteFailed
+                return True
             saved = GoalSaved.model_validate_json(response.content)
         except (httpx2.HTTPError, ValidationError):
             raise WriteFailed from None
@@ -140,7 +174,7 @@ class CoreClient:
         return True
 
     async def _lookup(
-        self, scope: Scope, key: str, response: httpx2.Response | None
+        self, scope: Scope, resource: str, key: str, response: httpx2.Response | None
     ) -> httpx2.Response:
         # The enclosing turn deadline bounds polling. An inconclusive read
         # never permits a new write.
@@ -152,7 +186,7 @@ class CoreClient:
                 await asyncio.sleep(0.25)
             scope.check_active()
             response = await self.client.get(
-                f"/internal/core/v1/operations/{key}", headers=_headers(scope)
+                f"/internal/core/v1/{resource}/{key}", headers=_headers(scope)
             )
             if response.status_code != 202:
                 return response

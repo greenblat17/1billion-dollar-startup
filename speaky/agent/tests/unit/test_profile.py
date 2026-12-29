@@ -1,0 +1,57 @@
+from dataclasses import asdict
+
+import pytest
+
+from speaky_agent.domain.profile import (
+    Observation,
+    Profile,
+    SelfAssessment,
+    profile_changes,
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "level", "expected"),
+    [
+        ("У меня английский с нуля", "from_scratch", "from_scratch"),
+        ("Мой уровень c2", "C2", "C2"),
+        ("I speak English", "A1", None),
+        ("Мне трудно", "from_scratch", None),
+    ],
+)
+def test_level_requires_an_explicit_report(
+    text: str, level: SelfAssessment, expected: str | None
+) -> None:
+    changes = profile_changes(
+        Profile(None, None),
+        text,
+        level=level,
+        experience=None,
+        skills=[],
+        corrections=[],
+        outcomes={},
+    )
+    assert changes == ({"self_reported_cefr": expected} if expected else {})
+
+
+def test_skill_correction_keeps_other_observations_and_rejects_invented_quotes() -> (
+    None
+):
+    easy = Observation("grammar", "strength", "Знаю правила")
+    old = Observation("grammar", "weakness", "Забываю времена")
+    other = Observation("vocabulary", "weakness", "Путаю слова")
+    new = Observation("grammar", "strength", "Времена уже даются легко")
+    invented = Observation("listening", "strength", "понимаю хорошо")
+    profile = Profile(None, "для работы", self_reported_skills=(easy, old, other))
+    changes = profile_changes(
+        profile,
+        "Времена уже даются легко",
+        level=None,
+        experience="учил в школе",
+        skills=[new, new, invented],
+        corrections=[old, other],
+        outcomes={},
+    )
+    assert changes == {
+        "self_reported_skills": [asdict(easy), asdict(other), asdict(new)]
+    }

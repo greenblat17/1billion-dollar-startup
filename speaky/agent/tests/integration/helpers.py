@@ -41,7 +41,7 @@ def batch(key: str, student: str = "A") -> dict[str, Any]:
 
 class Controlled:
     def __init__(self) -> None:
-        self.lookup_goal = AsyncMock(side_effect=AssertionError)
+        self.lookup = AsyncMock(side_effect=AssertionError)
         self.execution = AsyncMock(side_effect=AssertionError)
         self.save = AsyncMock(side_effect=AssertionError)
         self.level = "A1"

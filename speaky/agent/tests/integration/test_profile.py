@@ -1,0 +1,252 @@
+import json
+from typing import Any
+
+import httpx2
+import psycopg
+import pytest
+
+from .test_onboarding import Dialogue, StudentAPI, application, send
+
+pytestmark = pytest.mark.usefixtures("text_env", "db")
+
+
+class ProfileAPI(StudentAPI):
+    def __init__(self, fault: str = "") -> None:
+        super().__init__()
+        self.profile_fault = fault
+        self.patches: list[dict[str, Any]] = []
+        self.saved: dict[str, Any] = {}
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        if "/profile-operations/" in request.url.path:
+            key = self.patches[-1]["operation_id"]
+            assert request.url.path.endswith(key)
+            self.calls.append("lookup_profile")
+            if (
+                self.profile_fault == "before"
+                and self.calls.count("lookup_profile") == 1
+            ):
+                return httpx2.Response(
+                    202,
+                    json={"operation_id": key, "student_id": "A", "status": "running"},
+                )
+            if self.profile_fault == "unavailable":
+                return httpx2.Response(503)
+            if self.saved:
+                return httpx2.Response(200, json=self.saved)
+            return httpx2.Response(
+                404,
+                json={
+                    "request_id": "r",
+                    "correlation_id": "trace",
+                    "error": {
+                        "code": "NOT_FOUND",
+                        "message": "not found",
+                        "retryable": False,
+                    },
+                },
+            )
+        if request.method != "PATCH":
+            return super().__call__(request)
+        assert request.url.path == "/internal/core/v1/students/A/profile"
+        assert request.headers["X-Student-ID"] == "A"
+        body = json.loads(request.content)
+        assert body["execution"] == self.grant
+        self.patches.append(body)
+        self.calls.append("patch")
+        if self.profile_fault == "before" and len(self.patches) == 1:
+            raise httpx2.ReadError("lost before commit")
+        self.profile.update(body["changes"])
+        self.saved = {
+            "student_id": "A",
+            "operation_id": body["operation_id"],
+            "status": "completed",
+            "profile": self.profile.copy(),
+        }
+        if self.profile_fault == "unavailable":
+            raise httpx2.ReadError("lost after commit")
+        return httpx2.Response(200, json=self.saved)
+
+
+def facts(dialogue: Dialogue) -> dict[str, Any]:
+    prompt = dialogue.requests[-1]["messages"][0]["content"]
+    return json.loads(prompt[prompt.index("{") :])
+
+
+def test_combined_answer_and_retry(db: psycopg.Connection) -> None:
+    text = "Для работы, у меня A2, понимаю хорошо, говорить трудно"
+    skills = [
+        {
+            "skill": "listening",
+            "assessment": "strength",
+            "description": "понимаю хорошо",
+        },
+        {
+            "skill": "speaking",
+            "assessment": "weakness",
+            "description": "говорить трудно",
+        },
+    ]
+    dialogue = Dialogue(
+        reports={text: {"category": "work", "level": "A2", "skills": skills}}
+    )
+    core = ProfileAPI("before")
+    with application(core, dialogue) as api:
+        send(api, "1", text)
+        send(api, "1", text)
+    assert core.calls == [
+        "register",
+        "write",
+        "patch",
+        "lookup_profile",
+        "lookup_profile",
+        "renew",
+        "patch",
+        "release",
+    ]
+    first, retry = core.patches
+    assert (
+        first["operation_id"] == retry["operation_id"] != core.writes[0]["operation_id"]
+    )
+    assert (
+        first["changes"]
+        == retry["changes"]
+        == {"self_reported_cefr": "A2", "self_reported_skills": skills}
+    )
+    assert db.execute(
+        "SELECT profile_operation_id::text,profile_changes,profile_outcome FROM agent.text_turns"
+    ).fetchone() == (first["operation_id"], first["changes"], "confirmed")
+    assert facts(dialogue)["goal_category"] == "work"
+    assert facts(dialogue)["questions"] == {
+        "level": "answered",
+        "experience": "skipped",
+        "strength": "answered",
+        "weakness": "answered",
+    }
+    assert not dialogue.requests[-1].get("tools")
+
+
+def test_gradual_profile_survives_restart_and_retraction() -> None:
+    grammar = [
+        {"skill": "grammar", "assessment": "strength", "description": "Правила знаю"},
+        {
+            "skill": "grammar",
+            "assessment": "weakness",
+            "description": "применять трудно",
+        },
+    ]
+    vocabulary = {
+        "skill": "vocabulary",
+        "assessment": "weakness",
+        "description": "слова забываю",
+    }
+    dialogue = Dialogue(
+        reports={
+            "Учил в школе, A2, читать легко": {
+                "experience": "Учил в школе",
+                "level": "A2",
+                "skills": [
+                    {
+                        "skill": "reading",
+                        "assessment": "strength",
+                        "description": "читать легко",
+                    }
+                ],
+            },
+            "Правила знаю, применять трудно": {"skills": grammar},
+            "слова забываю": {"skills": [vocabulary]},
+            "Снимаю свою оценку": {"level": "retract"},
+        }
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", "Учил в школе, A2, читать легко")
+        send(api, "2", "Правила знаю, применять трудно")
+    with application(core, dialogue) as api:
+        send(api, "3", "слова забываю")
+        send(api, "4", "Снимаю свою оценку")
+        send(api, "5", "/start")
+    assert [p["changes"] for p in core.patches] == [
+        {"experience": "Учил в школе", "self_reported_cefr": "A2"},
+        {"self_reported_skills": grammar},
+        {"self_reported_skills": [*grammar, vocabulary]},
+        {"self_reported_cefr": None},
+    ]
+    assert not core.writes
+    assert facts(dialogue)["self_reported_skills"] == [*grammar, vocabulary]
+    assert facts(dialogue)["experience"] == "Учил в школе"
+    assert facts(dialogue)["self_reported_cefr"] is None
+
+
+def test_decline_and_unknown_do_not_write_or_repeat() -> None:
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            "не знаю": {
+                "skip_quote": "не знаю",
+                "unknown": ["level"],
+                "experience": "не знаю",
+            },
+            "не хочу обсуждать": {
+                "skip_quote": "не хочу обсуждать",
+                "declined": ["strength", "weakness"],
+            },
+        },
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы", acknowledge=False)
+        send(api, "2", "/start")
+        assert facts(dialogue)["questions"] == {}
+        send(api, "3", "не знаю")
+        assert facts(dialogue)["questions"] == {
+            "experience": "asked",
+            "level": "unknown",
+        }
+        send(api, "4", "не хочу обсуждать")
+    with application(core, dialogue) as api:
+        send(api, "5", "/start")
+    assert core.calls == ["register", "write", "release"]
+    assert facts(dialogue)["questions"] == {
+        "experience": "asked",
+        "level": "unknown",
+        "strength": "declined",
+        "weakness": "declined",
+    }
+    assert facts(dialogue)["self_reported_cefr"] is None
+
+
+def test_lookup_after_restart_uses_fresh_profile() -> None:
+    core = ProfileAPI("unavailable")
+    dialogue = Dialogue(reports={"у меня A2": {"level": "A2"}})
+    with application(core, dialogue) as api:
+        assert "Не удалось подтвердить" in send(api, "1", "у меня A2")
+    with application(core, dialogue) as api:
+        send(api, "2", "/start", status=503)
+        assert len(dialogue.requests) == 1
+        core.profile_fault = ""
+        core.profile["self_reported_cefr"] = "C2"
+        send(api, "3", "/start")
+    assert len(core.patches) == 1
+    assert facts(dialogue)["self_reported_cefr"] == "C2"
+    assert [m["role"] for m in dialogue.requests[-1]["messages"]].count("tool") == 1
+
+
+def test_level_correction_cannot_reuse_old_goal_as_new_evidence() -> None:
+    core = ProfileAPI()
+    dialogue = Dialogue(
+        {"для поездок": "travel"},
+        reports={
+            "Вообще-то у меня B1": {
+                "category": "travel",
+                "goal_quote": "для поездок",
+                "level": "B1",
+            }
+        },
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "для поездок")
+        send(api, "2", "Вообще-то у меня B1")
+    assert len(core.writes) == 1
+    assert facts(dialogue)["goal"] == "для поездок"
+    assert facts(dialogue)["self_reported_cefr"] == "B1"

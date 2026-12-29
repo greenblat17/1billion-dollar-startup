@@ -7,10 +7,13 @@ from speaky_agent.domain.onboarding import (
     Category,
     Execution,
     GoalWrite,
+    ProfileAnswer,
+    ProfileWrite,
     Stage,
+    Write,
     WriteFailed,
 )
-from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.profile import Profile, Topic
 from speaky_agent.domain.turn import Claim
 
 from .context import Core, Scope
@@ -21,11 +24,19 @@ logger = logging.getLogger(__name__)
 class OnboardingStore(Protocol):
     async def stage(self, claim: Claim) -> Stage: ...
     async def prepare(
-        self, claim: Claim, write: GoalWrite, call_id: str, expected: Stage
-    ) -> Execution: ...
-    async def begin_write(self, claim: Claim, expected: Stage) -> None: ...
-    async def pending(self, claim: Claim) -> list[GoalWrite]: ...
-    async def resolve(self, claim: Claim, event: UUID, confirmed: bool) -> None: ...
+        self,
+        claim: Claim,
+        goal: GoalWrite | None,
+        answer: ProfileAnswer | None,
+        call_id: str,
+        expected: Stage,
+    ) -> tuple[Execution, ProfileWrite | None]: ...
+    async def asked(self, claim: Claim, topics: tuple[Topic, ...]) -> None: ...
+    async def begin_write(
+        self, claim: Claim, expected: Stage, write: Write
+    ) -> None: ...
+    async def pending(self, claim: Claim) -> list[Write]: ...
+    async def resolve(self, claim: Claim, write: Write, confirmed: bool) -> None: ...
     async def renew(self, claim: Claim, expected: Stage) -> Execution: ...
     async def confirm(self, claim: Claim, event: UUID | None) -> None: ...
 
@@ -45,10 +56,12 @@ class Onboarding:
     async def reconcile(self) -> None:
         for write in await self.store.pending(self.claim):
             try:
-                confirmed = await self.core.lookup_goal(self.scope, write)
+                confirmed = await self.core.lookup(self.scope, write)
             except WriteFailed:
-                raise ConnectionError("Previous goal write is unresolved") from None
-            await self.store.resolve(self.claim, write.operation_id, confirmed)
+                raise ConnectionError(
+                    "Previous onboarding write is unresolved"
+                ) from None
+            await self.store.resolve(self.claim, write, confirmed)
 
     async def restore(self, goal: str | None) -> Stage:
         if goal is not None:
@@ -60,9 +73,12 @@ class Onboarding:
             self._stage = Stage.ASK_GOAL
         return self._stage
 
-    async def current_profile(self) -> Profile:
+    async def asked(self, topics: tuple[Topic, ...]) -> None:
+        await self.store.asked(self.claim, topics)
+
+    async def current_profile(self, *, require_goal: bool = True) -> Profile:
         profile = await self.core.context(self.scope.student, self.scope.correlation_id)
-        if profile.goal is None:
+        if require_goal and profile.goal is None:
             raise ConnectionError("Missing goal after Core confirmation")
         return profile
 
@@ -74,33 +90,63 @@ class Onboarding:
         if self._tool is not None:
             self._tool.cancel()
 
-    async def save(self, category: Category, text: str, call_id: str) -> None:
+    async def save(
+        self,
+        category: Category | None,
+        text: str,
+        call_id: str,
+        answer: ProfileAnswer | None = None,
+    ) -> None:
         self.scope.check_active()
         self._tool = asyncio.current_task()
         try:
             # LiveKit runs tools in separate tasks and drains them on close.
             async with asyncio.timeout_at(self.scope.deadline):
-                await self._write(category, text, call_id)
+                await self._write(category, text, call_id, answer)
         finally:
             self._tool = None
 
-    async def _write(self, category: Category, text: str, call_id: str) -> None:
+    async def _write(
+        self,
+        category: Category | None,
+        text: str,
+        call_id: str,
+        answer: ProfileAnswer | None,
+    ) -> None:
         stage = self._stage
         if stage is None:
             raise RuntimeError("Onboarding not restored")
-        write = GoalWrite(self.scope.student, self.claim.turn_id, category, text)
-        self._grant = await self.store.prepare(self.claim, write, call_id, stage)
-        await self.core.execution(self.scope, "register", self._grant)
-        await self.store.begin_write(self.claim, stage)
+        goal = (
+            GoalWrite(self.scope.student, self.claim.turn_id, category, text)
+            if category
+            else None
+        )
+        grant, profile = await self.store.prepare(
+            self.claim, goal, answer, call_id, stage
+        )
+        if not goal and not profile:
+            return
+        self._grant = grant
+        await self.core.execution(self.scope, "register", grant)
+        if goal:
+            await self._commit(goal, stage)
+            stage = Stage.GOAL_KNOWN
+        if profile:
+            await self._commit(profile, stage)
+
+    async def _commit(self, write: Write, stage: Stage) -> None:
+        if self._grant is None:
+            raise RuntimeError("Missing execution")
+        await self.store.begin_write(self.claim, stage, write)
         if not await self.core.save(self.scope, write, self._grant):
-            # Extend a still-live claim for the one permitted retry.
             self.scope.check_active()
             self._grant = await self.store.renew(self.claim, stage)
             await self.core.execution(self.scope, "renew", self._grant)
             await self.guard(stage)
             if not await self.core.save(self.scope, write, self._grant):
+                await self.store.resolve(self.claim, write, False)
                 raise WriteFailed
-        await self.store.confirm(self.claim, write.operation_id)
+        await self.store.resolve(self.claim, write, True)
 
     async def release(self) -> None:
         if self._grant is not None:

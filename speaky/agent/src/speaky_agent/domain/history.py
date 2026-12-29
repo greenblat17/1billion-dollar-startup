@@ -2,8 +2,6 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from .onboarding import Category
-
 
 @dataclass(frozen=True)
 class HistoryItem:
@@ -12,11 +10,12 @@ class HistoryItem:
 
 
 @dataclass(frozen=True)
-class GoalExchange:
+class ToolExchange:
     call_id: str
     operation_id: UUID
-    category: Category
+    name: Literal["save_goal", "record_profile"]
+    arguments: str
     confirmed: bool
 
 
-type ConversationItem = HistoryItem | GoalExchange
+type ConversationItem = HistoryItem | ToolExchange

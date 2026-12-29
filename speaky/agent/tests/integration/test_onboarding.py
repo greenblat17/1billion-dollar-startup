@@ -25,7 +25,13 @@ NEXT = "Давай разберём рабочий созвон. С чего о�
 
 
 class Dialogue(httpx2.AsyncBaseTransport):
-    def __init__(self, goals: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        goals: dict[str, str] | None = None,
+        *,
+        reports: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
+        self.reports = reports or {}
         self.goals = goals or {GOAL: "work"}
         self.requests: list[dict[str, Any]] = []
 
@@ -38,8 +44,11 @@ class Dialogue(httpx2.AsyncBaseTransport):
         last = messages[-1]
         delta: dict[str, Any] = {"role": "assistant"}
         reason = "stop"
-        if last["role"] == "user" and last["content"] in self.goals:
-            category = self.goals[last["content"]]
+        if last["role"] == "user" and (
+            last["content"] in self.goals or last["content"] in self.reports
+        ):
+            text = last["content"]
+            report = self.reports.get(text)
             call_id = (
                 "call_change"
                 if any(m["role"] == "tool" for m in messages)
@@ -51,8 +60,10 @@ class Dialogue(httpx2.AsyncBaseTransport):
                     "id": call_id,
                     "type": "function",
                     "function": {
-                        "name": "save_goal",
-                        "arguments": json.dumps({"category": category}),
+                        "name": "record_profile" if report else "save_goal",
+                        "arguments": json.dumps(
+                            report or {"category": self.goals[text]}
+                        ),
                     },
                 }
             ]
@@ -99,6 +110,10 @@ class StudentAPI:
         self.writes: list[dict[str, Any]] = []
         self.result: dict[str, Any] = {}
         self.grant: dict[str, Any] = {}
+        self.profile: dict[str, Any] = {
+            "self_reported_cefr": None,
+            "self_reported_skills": [],
+        }
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         assert (
@@ -106,13 +121,16 @@ class StudentAPI:
             and request.headers["X-Correlation-ID"] == "trace"
         )
         path = request.url.path
-        if path.endswith("/context"):
+        if path.endswith("/profile") and request.method == "GET":
             return httpx2.Response(
                 200,
                 json={
-                    "student_id": "A",
-                    "current_cefr": None,
-                    "goal": self.result.get("goal"),
+                    "profile": self.profile,
+                    "context": {
+                        "student_id": "A",
+                        "current_cefr": None,
+                        "goal": self.result.get("goal"),
+                    },
                 },
             )
         if "/operations/" in path:
