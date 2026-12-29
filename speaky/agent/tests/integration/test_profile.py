@@ -577,3 +577,31 @@ def test_quoted_difficulty_outside_core_skill_list_survives_restart(
     assert facts(dialogue)["step"] == expected
     assert facts(dialogue)["trial"] == "intro"
     assert facts(dialogue)["self_reported_skills"] == []
+
+
+def test_situational_obstacle_needs_no_guessed_language_skill() -> None:
+    text = "У меня B1, я теряю нить при смене темы"
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            text: {
+                "level": "B1",
+                "skills": [
+                    {
+                        "skill": "other",
+                        "assessment": "weakness",
+                        "description": "теряю нить при смене темы",
+                    }
+                ],
+            }
+        },
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", text)
+    assert [patch["changes"] for patch in core.patches] == [
+        {"self_reported_cefr": "B1"}
+    ]
+    assert facts(dialogue)["step"] == "offer_trial"
+    assert facts(dialogue)["trial"] == "intro"

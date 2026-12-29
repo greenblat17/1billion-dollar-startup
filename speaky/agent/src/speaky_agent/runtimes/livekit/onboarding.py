@@ -95,7 +95,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
     if action == "reply":
         guidance = (
             "Цель уже подтверждена. У ученика есть свой вопрос. Это сейчас главное. "
-            "Сначала прямо ответь на его вопрос. Одного-двух предложений достаточно. Если спрашивает, человек ты или ИИ, скажи просто от первого лица, что ты ИИ. Одно короткое предложение, без вступления. "
+            "Ответь только на последнюю просьбу. Если просит формулировку, дай один короткий пример в кавычках, без оформления, перевода и объяснений. Если спрашивает, сможешь ли, расскажи, как это получится на уроке, не проси сейчас что-то прислать или сделать. Одного-двух предложений достаточно. Если спрашивает, человек ты или ИИ, скажи просто от первого лица, что ты ИИ. Одно короткое предложение, без вступления. "
             "Если спрашивает о пользе, объясни, что можно попробовать в его ситуации, без гарантий результата. "
             "Не предлагай урок, не подводи итог, не задавай встречного вопроса. "
             "Не трактуй вопрос как пропуск темы или согласие. "
@@ -227,18 +227,22 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
                 "Достаточно одного дружеского вопроса до девяти слов. Начать можно с союза. "
                 "Можно попросить подсказать, если знает. Не уточняй пол и не проси оценить себя."
             )
-        if tool.previous_goal and tool.previous_goal != tool.profile.goal:
-            transition = "Дай понять в двух словах, что услышала поправку. Спроси уже о новой ситуации. Не повторяй ни уровень, ни цель. "
-        elif explicit_level_skip(tool.text) == "unknown":
-            transition = "Сначала успокой парой слов: называть уровень не обязательно. "
-        elif tool.text.strip().rstrip(".!").upper() == tool.profile.self_reported_cefr:
-            transition = "По-свойски дай понять, что услышала, в пару слов от первого лица. Начни вопрос с союза. Не называй уровень второй раз. "
-        else:
-            transition = "Покажи интерес сразу в вопросе про его ситуацию. Не повторяй срок или уровень. Начать можно с союза. "
+        if tool.text.strip().rstrip(".!").upper() == tool.profile.self_reported_cefr:
+            return (
+                "По-свойски дай понять, что услышала, в пару слов от первого лица. "
+                f"Начни вопрос с союза. Не называй уровень второй раз. Выясни, {topic[step[0]]}. "
+                "Простой разговорный вопрос, до восьми слов. Без вариантов ответа."
+            )
+        focus = {
+            "experience": "Спроси безлично, что тогда удалось сделать на английском. Если эпизода ещё не было, приходилось ли раньше говорить в такой ситуации.",
+            "strength": "Спроси, что из этого уже получается на английском.",
+            "weakness": "Спроси, что в этом разговоре может быть труднее всего на английском. Если уже ясно, уточни только важную для помощи деталь.",
+        }
         return (
-            transition + f"Выясни, {topic[step[0]]}. "
-            "Простой разговорный вопрос, до восьми слов. Без вариантов ответа. "
-            "Если ситуация уже названа, не повторяй её целиком. Не угадывай пол."
+            "По-дружески задай один короткий вопрос о конкретной детали из последней реплики. "
+            + focus[step[0]]
+            + " Не додумывай события. Не переспрашивай то, что уже ясно. "
+            "Начать можно с союза. Без вариантов, пересказа, заданий и глаголов прошедшего времени с «ты»."
         )
     if step == "offer_trial":
         level = tool.profile.self_reported_cefr
@@ -298,7 +302,6 @@ class GoalTool:
         )
         self.workflow = workflow
         self.text = text
-        self.previous_goal = context.profile.goal
         self.profile = context.profile
         self.trial: TrialState = context.trial
         self.direct_request = context.trial not in ("offered", "consented")
@@ -416,7 +419,7 @@ class GoalTool:
             availability: Exact quote about general availability, never a booking.
             trial_intent: request for an explicit request to book a trial, accept for agreement to a delivered offer, decline to decline or postpone trial, decline_exercise to refuse only exercise, stop to end questioning, resume to explicitly continue after stop.
             trial_quote: Exact words expressing this intent in the current message.
-            skills: New observations. Use reading for comprehension of written text and writing for written production. Vocabulary requires a claim about words or expressions. For each description copy the shortest continuous quote from the latest message. Keep the original word and clause order. Never paraphrase, combine or reorder fragments. «Понимаю хорошо» = listening strength, «говорить трудно» = speaking weakness. «Правила знаю, применять трудно, слова забываю» = grammar strength, grammar weakness, vocabulary weakness.
+            skills: New observations. Use reading for comprehension of written text and writing for written production. If a concrete obstacle is already described in the situation or experience but no particular language skill is named, capture its exact quote as other weakness. A goal alone is not an obstacle. Vocabulary requires a claim about words or expressions. For each description copy the shortest continuous quote from the latest message. Keep the original word and clause order. Never paraphrase, combine or reorder fragments. «Понимаю хорошо» = listening strength, «говорить трудно» = speaking weakness. «Правила знаю, применять трудно, слова забываю» = grammar strength, grammar weakness, vocabulary weakness.
             corrections: Exact old observations explicitly replaced by new ones for the same skill.
             skip_quote: Exact fragment expressing ignorance or refusal, not silence.
             unknown: Topics the student explicitly cannot answer, e.g. level for «не знаю» about level.
@@ -508,10 +511,10 @@ class GoalTool:
             outcomes=outcomes,
             skip_quote=skip_quote,
         )
-        # Reading and writing are outside Core's skill list. A quoted
+        # Some obstacles are outside Core's skill list. A quoted
         # difficulty still answers the conversation question across turns.
         if any(
-            item.skill in ("reading", "writing")
+            item.skill in ("reading", "writing", "other")
             and item.assessment == "weakness"
             and skill_quote(self.text, item.description)
             for item in skills or []
