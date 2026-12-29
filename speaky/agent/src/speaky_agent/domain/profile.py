@@ -123,9 +123,17 @@ _TRIAL_DOUBT = re.compile(
     r"отмен\w*|перен\w*|how|what|when|where|why|if|know|cancel|reschedule)\b",
     re.IGNORECASE,
 )
+_OPTIONAL_REFUSAL = re.compile(
+    r"(?:я )?не хочу "
+    r"(?:(?:делать |выполнять )?упражнени(?:й|я|е)|"
+    r"обсуждать(?: уровень| опыт| трудности| сильные стороны)?)"
+    r" *[,;.!—–] *",
+    re.IGNORECASE,
+)
 _TRIAL_REFUSAL = re.compile(
-    r"\b(?:нет|позже|отказываюсь|передумал[аи]?|не (?:хочу|сейчас|надо|готов\w*|могу|запи\w*|давай\w*|сразу)|"
-    r"no|not|later|decline|cannot|can['’]t|don['’]t|won['’]t)\b",
+    r"\b(?:нет|позже|стоп|остановись|остановитесь|отказываюсь|передумал[аи]?|"
+    r"не (?:хочу|буду|пойду|сейчас|надо|готов\w*|могу|запи\w*|давай\w*|сразу)|"
+    r"no|not|stop|later|decline|cannot|can['’]t|don['’]t|won['’]t)\b",
     re.IGNORECASE,
 )
 _TRIAL_REPLY = re.compile(
@@ -134,7 +142,10 @@ _TRIAL_REPLY = re.compile(
     re.IGNORECASE,
 )
 _TIME_REPLY = re.compile(
-    r"(?:(?:завтра|сегодня|tomorrow|today) ?)?(?:(?:в |at )?\d{1,2}(?::\d{2})?(?: вечера| am| pm)?)?",
+    r"(?:(?:завтра|сегодня|tomorrow|today) ?)?"
+    r"(?:(?:в |at )?\d{1,2}(?::\d{2})?(?: утра| вечера| am| pm)?"
+    r"(?: (?:по (?-i:[А-ЯЁ][а-яё-]+)|по [а-яё]+скому времени|(?:по )?мск|"
+    r"(?:utc|gmt)(?:[+-]\d{1,2}(?::\d{2})?)?|[a-z]+/[a-z_]+|[a-z]+ time))?)?",
     re.IGNORECASE,
 )
 
@@ -143,20 +154,24 @@ def _supports_consent(text: str, quote: str, *, reply: bool) -> bool:
     # Validate the surrounding message too. A model may quote only the positive
     # fragment of a question, a refusal or a request for something else.
     message = " ".join(text.split())
+    fragment = " ".join(quote.split()).casefold()
+    if not reply and (skip := _OPTIONAL_REFUSAL.match(message)):
+        message = message[skip.end() :]
+        fragment = fragment.removeprefix(skip.group().casefold())
     if _TRIAL_REFUSAL.search(message):
         return False
     if reply:
         first, *rest = re.split(r"\s*,\s*", message.rstrip(".!"))
         if (
             _TRIAL_REPLY.fullmatch(first)
-            and first.casefold() in quote.casefold()
+            and first.casefold() == fragment.partition(",")[0].rstrip(" .!")
             and all(
                 _TRIAL_REPLY.fullmatch(part) or _TIME_REPLY.fullmatch(part)
                 for part in rest
             )
         ):
             return True
-    fragment = " ".join(quote.split()).casefold().strip(" .!?")
+    fragment = fragment.strip(" .!?")
     for sentence in re.split(r"[.!?]", message.casefold()):
         start = sentence.find(fragment)
         if start < 0 or _TRIAL_DOUBT.search(sentence):

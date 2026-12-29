@@ -35,6 +35,15 @@ AGREED = dict(
 
 class Scheduling(Dialogue):
     def __init__(self) -> None:
+        self.choices: dict[str, dict[str, str | None]] = {
+            text: dict(AGREED) for text in (CHOICE, EVENING, COMBINED, "вечером")
+        }
+        self.choices[NEW_TIME] = {
+            **AGREED,
+            "clock": "20:30",
+            "period": None,
+            "period_quote": None,
+        }
         self.now = datetime(2030, 1, 1, 22, 30, tzinfo=UTC)
         super().__init__(
             reports={
@@ -59,18 +68,9 @@ class Scheduling(Dialogue):
                     for m in reversed(body["messages"])
                     if m["role"] == "user"
                 )
-                if text in (CHOICE, EVENING, NEW_TIME, COMBINED, "вечером"):
+                if text in self.choices:
                     self.requests.append(body)
-                    args = (
-                        AGREED
-                        if text != NEW_TIME
-                        else AGREED
-                        | {
-                            "clock": "20:30",
-                            "period": None,
-                            "period_quote": None,
-                        }
-                    )
+                    args = self.choices[text]
                     call = {
                         "index": 0,
                         "id": "call_trial",
@@ -118,6 +118,7 @@ class TrialAPI(StudentAPI):
                 200, json={"student_id": "A", "lesson": self.saved["lesson"]}
             )
         body = json.loads(request.content)
+        assert request.method == "PUT"
         assert body.pop("execution") == self.grant
         self.commands.append(body)
         if self.loss == "after" and len(self.commands) == 1:

@@ -4,6 +4,7 @@ import pytest
 from . import test_onboarding
 from .test_onboarding import Dialogue, application, send
 from .test_profile import ProfileAPI, facts
+from .test_trial import Scheduling, TrialAPI, app
 
 pytestmark = pytest.mark.usefixtures("text_env", "db")
 
@@ -156,3 +157,106 @@ def test_return_to_scheduling_keeps_one_question(
     monkeypatch.setattr(test_onboarding, "NEXT", summary + " Когда тебе удобно?")
     with application(core, dialogue) as api:
         assert send(api, "3", "/start") == summary
+
+
+@pytest.mark.parametrize(
+    ("reply", "quote", "consented"),
+    [
+        ("Не хочу упражнений, сразу на пробный", "сразу на пробный", True),
+        ("Не хочу обсуждать, сразу на пробный", "сразу на пробный", True),
+        ("Не хочу на пробный", "хочу на пробный", False),
+        ("Не хочу упражнений, сразу на пробный не пойду", "сразу на пробный", False),
+    ],
+)
+def test_request_after_level_question(
+    db: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    reply: str,
+    quote: str,
+    consented: bool,
+) -> None:
+    core, dialogue = TrialAPI(), Scheduling()
+    dialogue.reports[reply] = {
+        "trial_intent": "request",
+        "trial_quote": quote,
+    }
+    with app(core, dialogue) as api:
+        monkeypatch.setattr(test_onboarding, "NEXT", "Какой у тебя уровень?")
+        send(api, "1", test_onboarding.GOAL)
+        assert facts(dialogue)["step"] == ["experience", "level"]
+        send(api, "2", reply)
+        assert db.execute(
+            "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
+        ).fetchone() == ("consented" if consented else None,)
+        assert facts(dialogue)["step"] == (
+            "schedule_trial" if consented else ["strength", "weakness"]
+        )
+        assert [
+            t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
+        ] == (["schedule_trial_lesson"] if consented else [])
+        assert not core.commands
+
+
+@pytest.mark.parametrize(
+    ("reply", "delivered", "consented", "booked"),
+    [
+        ("Да, завтра в 19:00 по Москве", True, True, True),
+        ("Да, завтра в 19:00", True, True, False),
+        ("Да, завтра в 19:00 по Москве", False, False, False),
+        ("Да?", True, False, False),
+        ("Да, но не сейчас", True, False, False),
+    ],
+)
+def test_time_with_offer_reply(
+    db: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    reply: str,
+    delivered: bool,
+    consented: bool,
+    booked: bool,
+) -> None:
+    core, dialogue = TrialAPI(), Scheduling()
+    core.profile.update(
+        self_reported_cefr="A2",
+        self_reported_skills=[
+            dict(
+                skill="listening", assessment="strength", description="понимаю хорошо"
+            ),
+            dict(
+                skill="speaking", assessment="weakness", description="говорить трудно"
+            ),
+        ],
+    )
+    dialogue.reports[reply] = {"trial_intent": "accept", "trial_quote": "Да"}
+    dialogue.choices[reply] = dict(
+        day="tomorrow",
+        day_quote="завтра",
+        clock="19:00",
+        zone_quote="Москве",
+        timezone="Europe/Moscow",
+    )
+    with app(core, dialogue) as api:
+        monkeypatch.setattr(test_onboarding, "NEXT", "Хочешь бесплатный пробный урок?")
+        send(api, "1", test_onboarding.GOAL, acknowledge=delivered)
+        assert facts(dialogue)["step"] == "offer_trial"
+        assert not core.commands
+        answer = send(api, "2", reply)
+        assert db.execute(
+            "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
+        ).fetchone() == ("consented" if consented else None,)
+        assert facts(dialogue)["step"] == (
+            "schedule_trial" if consented else "offered" if delivered else "offer_trial"
+        )
+        assert [
+            t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
+        ] == (["schedule_trial_lesson"] if consented else [])
+        if booked:
+            assert "03.01.2030 в 19:00 (Europe/Moscow)" in answer
+            send(api, "3", "/start")
+            assert len(core.commands) == 1
+            assert core.commands[0]["starts_at"] == "2030-01-03T16:00:00Z"
+            assert core.commands[0]["timezone"] == "Europe/Moscow"
+        else:
+            assert not core.commands
+            if consented:
+                assert "часовом поясе" in answer

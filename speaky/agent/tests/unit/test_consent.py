@@ -131,3 +131,57 @@ def test_decline_still_defers_trial() -> None:
 )
 def test_request_needs_a_trial_and_an_action(text: str) -> None:
     assert trial_decision("intro", text, "request", text) is None
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Не хочу упражнений, сразу на пробный",
+        "Не хочу обсуждать, сразу на пробный",
+        "Не хочу делать упражнения. Запишите на пробный",
+        "Не хочу обсуждать уровень — давайте на пробный",
+    ],
+)
+def test_optional_topic_refusal_allows_separate_request(reply: str) -> None:
+    assert trial_decision("intro", reply, "request", reply) == "consented"
+
+
+@pytest.mark.parametrize(
+    ("reply", "quote"),
+    [
+        ("Не хочу обсуждать пробный, сразу на пробный", "сразу на пробный"),
+        ("Не хочу упражнений и сразу на пробный", "сразу на пробный"),
+        ("Не хочу упражнений, не хочу на пробный", "хочу на пробный"),
+        ("Не хочу упражнений, сразу на пробный. Нет, позже", "сразу на пробный"),
+        ("Не хочу обсуждать, сразу на пробный. Стоп", "сразу на пробный"),
+        ("На пробный не хочу, сразу на пробный", "сразу на пробный"),
+        ("Не хочу упражнений, сразу на пробный не пойду", "сразу на пробный"),
+        ("Не хочу обсуждать, сразу на пробный не буду", "сразу на пробный"),
+        ("Да, завтра в 19:00 по Дамаску", "Дамаску"),
+        ("Да, завтра в 19:00 по Москве?", "Да"),
+        ("Да, завтра в 19:00 по Москве, но не сейчас", "Да"),
+        ("Да, завтра в 19:00 по работе", "Да"),
+        ("Да, завтра в 19:00 по Москве", "завтра"),
+    ],
+)
+def test_conflicting_or_unrelated_reply(reply: str, quote: str) -> None:
+    assert trial_decision("offered", reply, "accept", quote) is None
+    assert trial_decision("intro", reply, "request", quote) is None
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Да, завтра в 19:00 по Москве",
+        "Да, завтра в 19:00 по Берлину",
+        "Да, в 19:00 МСК",
+        "Да, завтра в 7 вечера по московскому времени",
+        "Да, завтра в 19:00 UTC+3",
+        "Да, завтра в 19:00 Europe/Moscow",
+        "Yes, tomorrow at 7 pm London time",
+    ],
+)
+def test_zoned_acceptance_requires_offer(reply: str) -> None:
+    for quote in (reply, reply.split(",")[0]):
+        assert trial_decision("intro", reply, "accept", quote) is None
+        assert trial_decision("offered", reply, "accept", quote) == "consented"
