@@ -44,7 +44,9 @@ func TestStudentContextHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = reader.Close() }()
-	server := httptest.NewTLSServer(app.AgentRoutes(studentService(reader), secret, 5*time.Second))
+	routes, err := app.NewDependencies(reader).NewAgentRoutes(secret, 5*time.Second)
+	must(t, err)
+	server := httptest.NewTLSServer(routes)
 	defer server.Close()
 	get := func(path, owner, auth string, status int, want map[string]any) {
 		t.Helper()

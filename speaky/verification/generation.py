@@ -8,14 +8,15 @@ SQLC = "v1.20.0"
 OAPI = "github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0"
 STUDENTS = Path("internal/students/repository")
 TELEGRAM = Path("internal/telegram/repository")
-DATABASE = STUDENTS / "generated"
+REPOSITORIES = (STUDENTS, TELEGRAM, Path("internal/lessons/repository"))
 API = Path("internal/studentapi")
+OUTPUTS = (*(repo / "generated" for repo in REPOSITORIES), API)
 
 
 def snapshot(core):
     return {
         path.relative_to(core): path.read_bytes()
-        for folder in (DATABASE, TELEGRAM / "generated", API)
+        for folder in OUTPUTS
         for path in (core / folder).rglob("*")
         if path.is_file()
     }
@@ -40,11 +41,11 @@ def build_outputs(core, run):
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory) / "core"
         shutil.copytree(core, work)
-        for folder in (DATABASE, TELEGRAM / "generated", API):
+        for folder in OUTPUTS:
             if (work / folder).exists():
                 shutil.rmtree(work / folder)
             (work / folder).mkdir(parents=True)
-        for repository in (STUDENTS, TELEGRAM):
+        for repository in REPOSITORIES:
             run(work / repository, ["sqlc", "generate"])
         run(
             work,
@@ -55,7 +56,8 @@ def build_outputs(core, run):
                 "-generate",
                 "types,chi-server",
                 "-include-operation-ids",
-                "getStudentContext,updateGoal,getOperationResult,updateExecution",
+                "getStudentContext,updateGoal,getOperationResult,updateExecution,"
+                "scheduleTrial,getCurrentTrial,getTrialOperationResult",
                 "-package",
                 "studentapi",
                 "-o",

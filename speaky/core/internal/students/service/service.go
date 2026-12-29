@@ -126,3 +126,7 @@ func (s *Service) UpdateGoal(ctx context.Context, cmd entity.GoalWrite) (entity.
 	}
 	return goal, nil
 }
+
+func (s *Service) LockExecution(ctx context.Context, id entity.StudentID) (entity.Execution, error) {
+	return s.repo.LockExecution(ctx, id)
+}

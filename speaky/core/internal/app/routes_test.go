@@ -32,7 +32,10 @@ func TestPrivateContextConfiguration(t *testing.T) {
 
 func TestAgentRoutesRejectDuplicateHeaders(t *testing.T) {
 	token := rand.Text()
-	router := AgentRoutes(nil, token, time.Second)
+	router, err := NewDependencies(nil).NewAgentRoutes(token, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		header string
 		status int

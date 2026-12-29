@@ -3,6 +3,7 @@
 # dependencies = ["openapi-core==0.19.5", "requests==2.32.5"]
 # ///
 
+from datetime import datetime
 import json
 from pathlib import Path
 
@@ -351,6 +352,8 @@ def main():
                 assert case["body"][field] == cases["batch"]["response"][field]
         elif case["method"] == "GET" and case["path"].endswith("/profile"):
             assert case["response"]["context"]["student_id"] == student
+        elif case["method"] == "GET" and case["path"].endswith("/trial"):
+            assert case["response"]["lesson"] == cases["schedule-trial"]["response"]["lesson"]
         elif case["method"] == "PATCH":
             assert case["response"]["operation_id"] == case["body"]["operation_id"]
             for field, value in case["body"]["changes"].items():
@@ -371,6 +374,15 @@ def main():
     check_turns(cases)
     check_goals(cases)
     check_profiles(cases)
+    trial = cases["schedule-trial"]
+    saved = trial["response"]
+    assert saved == cases["recover-trial"]["response"]
+    assert trial["body"]["operation_id"] == saved["operation_id"]
+    for field in ("timezone", "duration_minutes"):
+        assert trial["body"][field] == saved["lesson"][field]
+    assert datetime.fromisoformat(trial["body"]["starts_at"]) == datetime.fromisoformat(
+        saved["lesson"]["starts_at"]
+    )
     check_receipts(cases)
     check_delivery_traces(cases)
     print(

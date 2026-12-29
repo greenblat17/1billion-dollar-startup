@@ -530,6 +530,31 @@
     "response": {"request_id": "op1", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
   },
   {
+    "name": "schedule-trial",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/trial",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "trial-1", "execution": {"execution_id": "t2", "execution_epoch": 2, "lease_expires_at": "2030-01-02T03:04:05Z"}, "starts_at": "2030-01-03T17:43:00+03:00", "timezone": "Europe/Moscow", "duration_minutes": 20},
+    "status": 200,
+    "response": {"operation_id": "trial-1", "student_id": "s1", "status": "completed", "lesson": {"lesson_id": "l1", "lesson_type": "trial", "status": "scheduled", "starts_at": "2030-01-03T14:43:00Z", "timezone": "Europe/Moscow", "duration_minutes": 20}}
+  },
+  {
+    "name": "recover-trial",
+    "method": "GET",
+    "path": "/internal/core/v1/trial-operations/trial-1",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-2", "Authorization": "Bearer test-agent-to-core"},
+    "status": 200,
+    "response": {"operation_id": "trial-1", "student_id": "s1", "status": "completed", "lesson": {"lesson_id": "l1", "lesson_type": "trial", "status": "scheduled", "starts_at": "2030-01-03T14:43:00Z", "timezone": "Europe/Moscow", "duration_minutes": 20}}
+  },
+  {
+    "name": "current-trial",
+    "method": "GET",
+    "path": "/internal/core/v1/students/s1/trial",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-3", "Authorization": "Bearer test-agent-to-core"},
+    "status": 200,
+    "response": {"student_id": "s1", "lesson": {"lesson_id": "l1", "lesson_type": "trial", "status": "scheduled", "starts_at": "2030-01-03T14:43:00Z", "timezone": "Europe/Moscow", "duration_minutes": 20}}
+  },
+  {
     "name": "wrong-final",
     "method": "POST",
     "path": "/internal/agent/v1/delivery-acks",

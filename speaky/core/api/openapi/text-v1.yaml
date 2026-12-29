@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Speaky Core text API
-  version: 1.2.0
-  description: Private Agent calls over TLS. Core owns the student profile and goal.
+  version: 1.3.0
+  description: Private Agent calls over TLS. Core owns the student profile, goal and Trial booking.
 servers:
   - url: https://core
 security:
@@ -129,6 +129,89 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/core/v1/students/{student_id}/trial:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationID'
+      - $ref: '#/components/parameters/StudentID'
+      - $ref: '#/components/parameters/StudentPath'
+    put:
+      operationId: scheduleTrial
+      summary: Create one Trial at the agreed future instant
+      description: >
+        Persist operation_id, starts_at, timezone and duration_minutes before calling.
+        Core checks the registered execution, goal, unused Trial and lesson conflicts
+        under the student lock. A level is optional. No slot grid or booking horizon.
+        The same owner, instant, timezone and duration return the original result
+        even after lease expiry. A new operation never moves an existing Trial.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrialWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/TrialSaved' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Changed payload, active Trial or overlapping lesson, or an already started Trial.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties: { error: { properties: { code: { enum: [IDEMPOTENCY_CONFLICT, LESSON_CONFLICT, TRIAL_USED] } } } }
+        '422':
+          description: Missing current goal or invalid start, timezone or duration.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties: { error: { properties: { code: { enum: [GOAL_REQUIRED, VALIDATION_ERROR] } } } }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+    get:
+      operationId: getCurrentTrial
+      summary: Read the scheduled or in-progress Trial. Return 404 if none is active.
+      responses:
+        '200':
+          description: Current booking. Use this after recovery to check for later changes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentTrial' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/core/v1/trial-operations/{operation_id}:
+    get:
+      operationId: getTrialOperationResult
+      summary: Recover the original scheduleTrial result for this student
+      description: >
+        On 404 no committed result is visible. Retry only with the same operation_id,
+        same business payload and a valid execution. A failed lookup leaves the
+        outcome unknown. A 200 confirms the original booking, not its current status.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - in: path
+          name: operation_id
+          required: true
+          schema: { $ref: '#/components/schemas/ID' }
+      responses:
+        '200': { $ref: '#/components/responses/TrialSaved' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         '504': { $ref: '#/components/responses/UpstreamTimeout' }
 
@@ -265,6 +348,19 @@ components:
       required: true
       schema: { $ref: '#/components/schemas/ID' }
   responses:
+    TrialSaved:
+      description: The original scheduled Trial, including on replay.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [operation_id, student_id, status, lesson]
+            properties:
+              operation_id: { $ref: '#/components/schemas/ID' }
+              student_id: { $ref: '#/components/schemas/ID' }
+              status: { type: string, enum: [completed] }
+              lesson: { $ref: '#/components/schemas/TrialLesson' }
     ProfileSaved:
       description: Profile at commit time, including on replay.
       content:
@@ -503,6 +599,45 @@ components:
           format: date-time
           x-go-type: string
           pattern: 'Z$'
+    TrialWrite:
+      type: object
+      additionalProperties: false
+      required: [operation_id, execution, starts_at, timezone, duration_minutes]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+        execution: { $ref: '#/components/schemas/Execution' }
+        starts_at:
+          type: string
+          format: date-time
+          x-go-type: string
+          description: RFC 3339 to microseconds. Use UTC Z or a local offset valid in timezone at this instant.
+        timezone:
+          type: string
+          minLength: 1
+          description: Confirmed IANA timezone, e.g. Europe/Moscow. UTC is valid.
+        duration_minutes:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Trusted planned duration in minutes. The MVP typically uses 20.
+    CurrentTrial:
+      type: object
+      additionalProperties: false
+      required: [student_id, lesson]
+      properties:
+        student_id: { $ref: '#/components/schemas/ID' }
+        lesson: { $ref: '#/components/schemas/TrialLesson' }
+    TrialLesson:
+      type: object
+      additionalProperties: false
+      required: [lesson_id, lesson_type, status, starts_at, timezone, duration_minutes]
+      properties:
+        lesson_id: { $ref: '#/components/schemas/ID' }
+        lesson_type: { type: string, enum: [trial] }
+        status: { type: string, enum: [scheduled, in_progress] }
+        starts_at: { type: string, format: date-time, description: Confirmed instant in UTC. }
+        timezone: { type: string, minLength: 1 }
+        duration_minutes: { type: integer, format: int32, minimum: 1 }
     ExecutionWrite:
       type: object
       additionalProperties: false

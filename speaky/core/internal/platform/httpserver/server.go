@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func NewPrivate(env func(string) string, routes func(string, time.Duration) http.Handler) (*http.Server, error) {
+func NewPrivate(env func(string) string, routes func(string, time.Duration) (http.Handler, error)) (*http.Server, error) {
 	addr, token := env("CORE_CONTEXT_ADDR"), env("AGENT_TO_CORE_TOKEN")
 	cert, key := env("CORE_TLS_CERT_FILE"), env("CORE_TLS_KEY_FILE")
 	timeoutValue := env("CORE_CONTEXT_TIMEOUT")
@@ -28,9 +28,13 @@ func NewPrivate(env func(string) string, routes func(string, time.Duration) http
 	if err != nil {
 		return nil, errors.New("invalid Core TLS certificate or key")
 	}
+	handler, err := routes(token, timeout)
+	if err != nil {
+		return nil, err
+	}
 	return &http.Server{
 		Addr:         addr,
-		Handler:      routes(token, timeout),
+		Handler:      handler,
 		TLSConfig:    &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12},
 		ReadTimeout:  timeout,
 		WriteTimeout: 2 * timeout,
