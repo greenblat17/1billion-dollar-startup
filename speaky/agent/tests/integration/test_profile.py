@@ -216,6 +216,75 @@ def test_decline_and_unknown_do_not_write_or_repeat() -> None:
     assert facts(dialogue)["self_reported_cefr"] is None
 
 
+@pytest.mark.parametrize(
+    ("experience", "declined"),
+    [
+        (None, ["strength", "weakness"]),
+        ("не знаю", ["experience", "strength", "weakness"]),
+    ],
+)
+def test_missing_skip_quotes_survive_restart_without_profile_writes(
+    experience: str | None, declined: list[str]
+) -> None:
+    dialogue = Dialogue(
+        {"для поездок": "travel"},
+        reports={
+            "не знаю": {
+                "unknown": ["level"],
+                "declined": None,
+                "skip_quote": None,
+                "experience": experience,
+            },
+            "не хочу обсуждать": {
+                "unknown": None,
+                "declined": declined,
+                "skip_quote": None,
+            },
+        },
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "10", "/start")
+        send(api, "11", "для поездок")
+        send(api, "12", "не знаю")
+        send(api, "13", "не хочу обсуждать")
+    with application(core, dialogue) as api:
+        send(api, "14", "/start")
+    assert not core.patches
+    assert facts(dialogue)["self_reported_cefr"] is None
+    assert facts(dialogue)["questions"] == {
+        "experience": "asked",
+        "level": "unknown",
+        "strength": "declined",
+        "weakness": "declined",
+    }
+    assert facts(dialogue)["step"] == "offered"
+
+
+@pytest.mark.parametrize(
+    ("text", "report"),
+    [
+        ("не знаю, когда удобно", {"unknown": ["level"]}),
+        ("не хочу обсуждать", {"unknown": ["level"]}),
+        ("не знаю", {"declined": ["level"]}),
+        ("не знаю", {"unknown": ["strength"]}),
+        ("не знаю", {"unknown": ["level"], "skip_quote": "без понятия"}),
+        ("не хочу обсуждать", {"declined": ["level"], "skip_quote": " "}),
+    ],
+)
+def test_unconfirmed_skip_does_not_close_topics(
+    text: str, report: dict[str, Any]
+) -> None:
+    dialogue = Dialogue({"для работы": "work"}, reports={text: report})
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", text)
+    assert facts(dialogue)["questions"] == {"experience": "asked", "level": "asked"}
+    assert facts(dialogue)["step"] == ["strength", "weakness"]
+    assert not core.patches
+
+
 def test_lookup_after_restart_uses_fresh_profile() -> None:
     core = ProfileAPI("unavailable")
     dialogue = Dialogue(reports={"у меня A2": {"level": "A2"}})

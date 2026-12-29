@@ -11,6 +11,10 @@ SelfAssessment = Literal["from_scratch", "A1", "A2", "B1", "B2", "C1", "C2"]
 Topic = Literal["experience", "level", "strength", "weakness"]
 AskedTopic = Topic | Literal["trial"]
 QuestionStatus = Literal["asked", "unknown", "declined", "skipped", "answered"]
+QUESTION_GROUPS: tuple[tuple[Topic, ...], ...] = (
+    ("experience", "level"),
+    ("strength", "weakness"),
+)
 
 
 @dataclass(frozen=True)
@@ -62,17 +66,34 @@ def next_topics(
 ) -> tuple[Topic, ...]:
     if profile.goal is None:
         return ()
-    groups: tuple[tuple[Topic, ...], ...] = (
-        ("experience", "level"),
-        ("strength", "weakness"),
-    )
-    for group in groups:
+    for group in QUESTION_GROUPS:
         remaining: tuple[Topic, ...] = tuple(
             topic for topic in group if topic not in questions
         )
         if remaining:
             return remaining
     return ()
+
+
+def standalone_skip(
+    text: str,
+    questions: Mapping[Topic, QuestionStatus],
+    *,
+    unknown: list[Topic] | None,
+    declined: list[Topic] | None,
+) -> dict[Topic, QuestionStatus]:
+    reply = " ".join(text.casefold().split()).rstrip(".!…")
+    if reply == "не знаю" and unknown and not declined:
+        topics, status = unknown, "unknown"
+    elif reply == "не хочу обсуждать" and declined and not unknown:
+        topics, status = declined, "declined"
+    else:
+        return {}
+    for group in reversed(QUESTION_GROUPS):
+        asked = {topic for topic in group if questions.get(topic) == "asked"}
+        if asked:
+            return {topic: status for topic in topics if topic in asked}
+    return {}
 
 
 TrialDecision = Literal["intro", "consented", "declined", "stopped"]
