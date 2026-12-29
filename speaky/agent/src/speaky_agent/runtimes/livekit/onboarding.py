@@ -97,7 +97,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
     if action == "reply":
         guidance = (
             "Цель уже подтверждена. У ученика есть свой вопрос. Это сейчас главное. "
-            "Ответь только на последнюю просьбу. Если просит формулировку, дай один короткий пример в кавычках, без оформления, перевода и объяснений. Если спрашивает, сможешь ли, расскажи, как это получится на уроке, не проси сейчас что-то прислать или сделать. Одного-двух предложений достаточно. Если спрашивает, человек ты или ИИ, скажи просто от первого лица, что ты ИИ. Одно короткое предложение, без вступления. "
+            "Ответь только на последнюю просьбу. Если просит формулировку, просто предложи один вариант, как это сказать. Короткая разговорная подводка и пример в кавычках. Без указаний ученику, оформления, перевода и объяснений. Не дополняй его догадками. Когда причина неизвестна, оставь её неизвестной. Если спрашивает, сможешь ли, расскажи, как это получится на уроке, не проси сейчас что-то прислать или сделать. Одного-двух предложений достаточно. Если спрашивает, человек ты или ИИ, скажи просто от первого лица, что ты ИИ. Одно короткое предложение, без вступления. "
             "Если спрашивает о пользе, объясни, что можно попробовать в его ситуации, без гарантий результата. "
             "Не предлагай урок, не подводи итог, не задавай встречного вопроса. "
             "Не трактуй вопрос как пропуск темы или согласие. "
@@ -120,7 +120,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             "Если цель неясна, например ученик хочет свободно говорить, но не сказал где, "
             "спроси, в каких ситуациях ему нужен английский, не угадывай категорию. "
             "Даже короткого указания сферы достаточно для сохранения цели. Пробный урок сам по себе не цель. "
-            "«Для работы» или «на созвонах» означает work, «для поездок» travel, «просто в жизни» everyday. "
+            "Выбирай категорию по основной задаче. Обустройство в новой стране — relocation, обычное повседневное общение — everyday. Если задача рабочая, даже за границей, это work. Не выбирай по фоновым деталям. «На созвонах» означает work, «для поездок» travel. "
         )
     else:
         guidance = (
@@ -138,7 +138,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             )
         if step == "offered":
             guidance += (
-                "Приглашение уже доставлено. Не повторяй его. Ответь по существу без вопросов. "
+                "Приглашение уже доставлено. Не повторяй его. Уточнение ученика не означает согласие. Если он уточнил, что ему важно, одной короткой фразой скажи, что это можно учесть. Не обещай будущий урок. Ничего не объясняй и не переводи. Без вопросов. "
                 "На /start ограничься одним предложением о цели ученика. "
             )
         elif isinstance(step, tuple):
@@ -237,14 +237,14 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
             )
         focus = {
             "experience": "Спроси безлично, что тогда удалось сделать на английском. Если эпизода ещё не было, приходилось ли раньше говорить в такой ситуации.",
-            "strength": "Узнай, что уже удаётся в такой ситуации. Не проси показать умение или назвать английскую фразу.",
-            "weakness": "Спроси открыто, что труднее всего в конкретном случае. Не перечисляй трудности на выбор. Если уже ясно, уточни только важную для помощи деталь.",
+            "strength": "Узнай, что уже удаётся. Если уже сказано, что человек делает, спроси, что получается дальше. Не проси показать умение или назвать английскую фразу.",
+            "weakness": "Спроси, где может понадобиться помощь. Если одна часть уже получается, узнай, как обстоят дела со следующей. Если ответ уже дан, не повторяй вопрос.",
         }
         return (
             "По-дружески задай один короткий вопрос о конкретной детали из последней реплики. "
             + focus[step[0]]
             + " Не додумывай события. Не переспрашивай то, что уже ясно. "
-            "Начать можно с союза. Без вариантов, пересказа, заданий и глаголов прошедшего времени с «ты»."
+            "Обычные слова, как в переписке. Только сам вопрос, без примеров, вариантов ответа, похвалы и пересказа. Не угадывай пол, используй безличную форму."
         )
     if step == "offer_trial":
         level = tool.profile.self_reported_cefr
@@ -257,8 +257,8 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
         else:
             difficulty = ""
         return (
-            "Предложи вместе разобраться, как сделать то, что человеку трудно. "
-            "Одно короткое предложение на языке ученика, например «Можем вместе разобрать, как…». Сохрани действие, ситуацию и условия из его слов. "
+            "Предложи вместе разобраться только с тем моментом, где человек застрял в последней ситуации. "
+            "Одно короткое предложение на языке ученика, например «Можем вместе разобрать, как…». Назови конкретное действие и важную для него деталь, без общей формулировки цели. "
             "Если он не назвал трудность, достаточно его цели. Без выдуманных деталей. "
             + difficulty
             + "Заверши отдельным вопросом «Хочешь на бесплатный пробный урок?» с учётом языка и обращения ученика. "
@@ -424,7 +424,7 @@ class GoalTool:
             availability: Exact quote about general availability, never a booking.
             trial_intent: request for an explicit request to book a trial, accept for agreement to a delivered offer, decline to decline or postpone trial, decline_exercise to refuse only exercise, stop to end questioning, resume to explicitly continue after stop.
             trial_quote: Exact words expressing this intent in the current message.
-            skills: New observations. Use reading for comprehension of written text and writing for written production. If a concrete obstacle is already described in the situation or experience but no particular language skill is named, capture its exact quote as other weakness. A goal alone is not an obstacle. Vocabulary requires a claim about words or expressions. For each description copy the shortest continuous quote from the latest message. Keep the original word and clause order. Never paraphrase, combine or reorder fragments. «Понимаю хорошо» = listening strength, «говорить трудно» = speaking weakness. «Правила знаю, применять трудно, слова забываю» = grammar strength, grammar weakness, vocabulary weakness.
+            skills: Reported abilities or concrete difficulties only. A wish to improve something is a goal, not evidence of weakness. If a reason describes an actual difficulty, quote that difficulty instead of the wish. Use reading for comprehension of written text and writing for written production. If a concrete obstacle is already described in the situation or experience but no particular language skill is named, capture its exact quote as other weakness. A goal alone is not an obstacle. Vocabulary requires a claim about words or expressions. For each description copy the shortest continuous quote from the latest message. Keep the original word and clause order. Never paraphrase, combine or reorder fragments. «Понимаю хорошо» = listening strength, «говорить трудно» = speaking weakness. «Правила знаю, применять трудно, слова забываю» = grammar strength, grammar weakness, vocabulary weakness.
             corrections: Exact old observations explicitly replaced by new ones for the same skill.
             skip_quote: Exact fragment expressing ignorance or refusal, not silence.
             unknown: Topics the student explicitly cannot answer, e.g. level for «не знаю» about level.
