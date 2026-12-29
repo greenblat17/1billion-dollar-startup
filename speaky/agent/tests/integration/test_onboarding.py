@@ -25,7 +25,8 @@ NEXT = "Давай разберём рабочий созвон. С чего о�
 
 
 class Dialogue(httpx2.AsyncBaseTransport):
-    def __init__(self) -> None:
+    def __init__(self, goals: dict[str, str] | None = None) -> None:
+        self.goals = goals or {GOAL: "work"}
         self.requests: list[dict[str, Any]] = []
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
@@ -37,21 +38,29 @@ class Dialogue(httpx2.AsyncBaseTransport):
         last = messages[-1]
         delta: dict[str, Any] = {"role": "assistant"}
         reason = "stop"
-        if last["role"] == "tool" or "Цель уже подтверждена" in messages[0]["content"]:
-            delta["content"] = NEXT
-        elif last["content"] == GOAL:
+        if last["role"] == "user" and last["content"] in self.goals:
+            category = self.goals[last["content"]]
+            call_id = (
+                "call_change"
+                if any(m["role"] == "tool" for m in messages)
+                else "call_save"
+            )
             delta["tool_calls"] = [
                 {
                     "index": 0,
-                    "id": "call_save",
+                    "id": call_id,
                     "type": "function",
                     "function": {
                         "name": "save_goal",
-                        "arguments": json.dumps({"category": "work"}),
+                        "arguments": json.dumps({"category": category}),
                     },
                 }
             ]
             reason = "tool_calls"
+        elif (
+            last["role"] == "tool" or "Цель уже подтверждена" in messages[0]["content"]
+        ):
+            delta["content"] = NEXT
         elif last["content"] == "/start":
             delta["content"] = GREETING
         else:
@@ -83,7 +92,8 @@ class Dialogue(httpx2.AsyncBaseTransport):
 
 
 class StudentAPI:
-    def __init__(self, fault: str = "") -> None:
+    def __init__(self, fault: str = "", *, correction: str | None = None) -> None:
+        self.correction = correction
         self.fault = fault
         self.calls: list[str] = []
         self.writes: list[dict[str, Any]] = []
@@ -149,7 +159,10 @@ class StudentAPI:
             return httpx2.Response(403)
         if self.fault == "before" and len(self.writes) == 1:
             raise httpx2.ReadError("lost before commit")
-        assert not self.result
+        if self.result:
+            assert self.correction == body["original_text"]
+            assert self.result["operation_id"] != body["operation_id"]
+            assert self.result["goal"]["original_text"] != body["original_text"]
         self.result = ack | {
             "goal": {
                 "goal_id": "g1",
@@ -171,7 +184,9 @@ def application(core: StudentAPI, dialogue: Dialogue) -> TestClient:
     return TestClient(app, base_url="https://agent", headers=HEADERS)
 
 
-def send(api: TestClient, key: str, text: str, status: int = 200) -> str:
+def send(
+    api: TestClient, key: str, text: str, status: int = 200, *, acknowledge: bool = True
+) -> str:
     ids = {"message_id": key, "update_id": key}
     incoming = (
         {"type": "start", **ids}
@@ -184,7 +199,8 @@ def send(api: TestClient, key: str, text: str, status: int = 200) -> str:
     assert response.status_code == status, response.text
     if status != 200:
         return ""
-    assert api.post(ACK, json=accepted(response.json())).status_code == 200
+    if acknowledge:
+        assert api.post(ACK, json=accepted(response.json())).status_code == 200
     return response.json()["messages"][0]["text"]
 
 
@@ -288,3 +304,81 @@ def test_stale_step_stops_until_recovery(
     assert len(dialogue.requests) == 2 and not dialogue.requests[-1].get("tools")
     assert GOAL in dialogue.requests[-1]["messages"][0]["content"]
     assert len(core.writes) == 1
+
+
+@pytest.mark.usefixtures("text_env", "db")
+@pytest.mark.parametrize(
+    ("answer", "category"), [("просто в жизни", "everyday"), ("на созвонах", "work")]
+)
+def test_skill_needs_a_situation(answer: str, category: str) -> None:
+    core, dialogue = StudentAPI(), Dialogue({answer: category})
+    skill = "хочу свободн говорить"
+    with application(core, dialogue) as api:
+        assert send(api, "1", skill) == CLARIFY
+        assert not core.calls
+        send(api, "2", answer)
+
+    first, clarification, resumed = dialogue.requests
+    instructions = first["messages"][0]["content"]
+    assert "в каких ситуациях" in instructions and "не угадывай" in instructions
+    assert [m["content"] for m in clarification["messages"][1:]] == [
+        skill,
+        CLARIFY,
+        answer,
+    ]
+    assert core.calls == ["register", "write", "release"]
+    assert core.result["goal"] == {
+        "goal_id": "g1",
+        "category_id": category,
+        "original_text": answer,
+    }
+    assert answer in resumed["messages"][0]["content"] and not resumed.get("tools")
+
+
+@pytest.mark.usefixtures("text_env")
+@pytest.mark.parametrize("category", ["travel", "work"])
+def test_correct_goal_and_resume(db: psycopg.Connection, category: str) -> None:
+    original = "для поездок"
+    correction = (
+        "вообще-то для работы" if category == "work" else "для поездок по Европе"
+    )
+    core = StudentAPI(correction=correction)
+    dialogue = Dialogue({original: "travel", correction: category})
+    with application(core, dialogue) as api:
+        send(api, "1", original, acknowledge=False)
+        assert core.result["goal"]["original_text"] == original
+        assert core.result["goal"]["category_id"] == "travel"
+        send(api, "2", correction)
+        assert core.result["goal"] == {
+            "goal_id": "g1",
+            "category_id": category,
+            "original_text": correction,
+        }
+    with application(core, dialogue) as api:
+        send(api, "3", "/start")
+
+    assert core.calls == ["register", "write", "release"] * 2
+    first, second = core.writes
+    assert first["operation_id"] != second["operation_id"]
+    assert db.execute(
+        "SELECT goal_event::text FROM agent.conversations"
+    ).fetchall() == [(second["operation_id"],)]
+    _, _, change, resumed, restart = dialogue.requests
+    assert change["tools"][0]["function"]["name"] == "save_goal"
+    assert NEXT not in [m.get("content") for m in change["messages"]]
+    assert "даже если категория не меняется" in change["messages"][0]["content"]
+    for request in resumed, restart:
+        assert not request.get("tools")
+        facts = request["messages"][0]["content"]
+        assert correction in facts and category in facts
+    history = restart["messages"][1:]
+    assert [m.get("content") for m in history].count(NEXT) == 1
+    assert [m["content"] for m in history if m["role"] == "user"] == [
+        original,
+        correction,
+        "/start",
+    ]
+    assert [m["tool_call_id"] for m in history if m["role"] == "tool"] == [
+        "call_save",
+        "call_change",
+    ]

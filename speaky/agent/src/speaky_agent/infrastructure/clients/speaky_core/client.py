@@ -13,7 +13,7 @@ from speaky_agent.domain.onboarding import (
     WriteFailed,
 )
 from speaky_agent.domain.profile import Profile
-from speaky_agent.services.onboarding import Scope
+from speaky_agent.services.context import Scope
 
 from .dto import Context, GoalSaved, NotFound, Operation, Running
 
@@ -54,7 +54,9 @@ class CoreClient:
             if data.student_id != student_id:
                 raise ConnectionError
             return Profile(
-                data.current_cefr, data.goal.original_text if data.goal else None
+                data.current_cefr,
+                data.goal.original_text if data.goal else None,
+                data.goal.category_id if data.goal else None,
             )
         except httpx2.TimeoutException:
             raise TimeoutError from None

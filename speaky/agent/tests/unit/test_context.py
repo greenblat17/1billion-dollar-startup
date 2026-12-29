@@ -28,7 +28,7 @@ def test_context_uses_current_student_and_trace() -> None:
         ) as http:
             return await CoreClient(http).context(StudentID("A"), "trace")
 
-    assert asyncio.run(read()) == Profile("A2", "travel")
+    assert asyncio.run(read()) == Profile("A2", "travel", "2")
 
 
 @pytest.mark.parametrize(

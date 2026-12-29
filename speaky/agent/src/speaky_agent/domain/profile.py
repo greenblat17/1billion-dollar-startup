@@ -7,6 +7,7 @@ from .history import ConversationItem
 class Profile:
     level: str | None
     goal: str | None
+    goal_category: str | None = None
 
 
 @dataclass(frozen=True)
