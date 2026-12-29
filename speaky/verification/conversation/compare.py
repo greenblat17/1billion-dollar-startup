@@ -8,7 +8,7 @@ from pathlib import Path
 from statistics import mean
 
 from .checks import violations
-from .judge import CRITERIA, evaluate, validate
+from .judge import CRITERIA, JUDGE, evaluate, validate
 
 FLOORS = (1.62, 1.62, 1.43, 1.43, 1.43, 1.00, 1.00, 1.62, 1.62)
 
@@ -43,7 +43,39 @@ def fingerprint(left, right):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def check_final_inputs(pairs):
+    cases = {}
+    seen = set()
+    for (name, repeat), left, right in pairs:
+        if type(repeat) is not int or repeat not in range(3):
+            raise ValueError("Invalid repeat")
+        if cases.setdefault(name, left["case"]) != left["case"]:
+            raise ValueError("Changed case between repeats")
+        for row in (left, right):
+            if row.get("error") or len(row["turns"]) != len(row["case"]["student"]):
+                raise ValueError("Incomplete conversation")
+            for turn in row["turns"]:
+                identity = turn.get("turn_id")
+                if not identity or identity in seen:
+                    raise ValueError("Missing or repeated turn")
+                seen.add(identity)
+    if len(cases) != 6 or len(pairs) != 18:
+        raise ValueError("Need six portraits and three repeats")
+    for side in (1, 2):
+        for field in ("agent", "model", "dataset", "revision"):
+            values = {pair[side].get(field) for pair in pairs}
+            if len(values) != 1 or not all(values):
+                raise ValueError(f"Missing or mixed {field}")
+
+
 def score(pairs, rows, final):
+    if final:
+        check_final_inputs(pairs)
+        generations = {row.get("generation") for row in rows}
+        if len(generations) != len(rows) or not all(generations):
+            raise ValueError("Missing or repeated judgment")
+        if any(row.get("judge") != JUDGE or row.get("actual") != JUDGE for row in rows):
+            raise ValueError("Unexpected final judge")
     votes = {}
     report = {"pairs": len(pairs), "judgments": len(rows), "errors": [], "flips": []}
     for row in rows:
@@ -88,12 +120,6 @@ def score(pairs, rows, final):
                 report["flips"].append([case, n, axis])
     if len(votes) != len(pairs) * 2:
         raise ValueError("Unexpected judgments")
-    if final and (
-        len({c for c, n in deltas}) != 6
-        or {n for c, n in deltas} != {0, 1, 2}
-        or len(pairs) != 18
-    ):
-        raise ValueError("Need six portraits and three repeats")
 
     def columns(values):
         return [mean(axis) for axis in zip(*values, strict=True)]
@@ -147,6 +173,8 @@ def main():
     args = parser.parse_args()
     pairs = list(match(load(args.baseline), load(args.candidate)))
     if args.paid:
+        if args.final:
+            check_final_inputs(pairs)
         if len(pairs) > 18:
             raise SystemExit("At most 18 pairs per run")
         with args.votes.open("x") as out, ThreadPoolExecutor(max_workers=3) as pool:

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from . import judge
 from .checks import violations
-from .compare import fingerprint, match, score
+from .compare import check_final_inputs, fingerprint, match, score
 from .judge import HERE, evaluate, validate
 
 
@@ -189,3 +189,39 @@ class Suite(unittest.TestCase):
             "unexpected booking or consent 2",
             violations(case, [turn, dict(turn, trial="consented"), turn]),
         )
+
+    def test_final_excludes_mixed_variants_and_reused_evidence(self):
+        def sample(side):
+            return [
+                dict(
+                    revision="v1",
+                    model="model",
+                    agent=side,
+                    dataset="fixed",
+                    repeat=n,
+                    case={"id": str(case), "student": [str(case)]},
+                    turns=[{"turn_id": f"{side}-{case}-{n}"}],
+                )
+                for case in range(6)
+                for n in range(3)
+            ]
+
+        left, right = sample("a"), sample("b")
+        pairs = list(match(left, right))
+        check_final_inputs(pairs)
+        with self.assertRaisesRegex(ValueError, "repeated judgment"):
+            score(pairs, [{"generation": "copy"}] * 36, True)
+        with self.assertRaisesRegex(ValueError, "Unexpected final judge"):
+            score(pairs, [{"generation": "valid", "actual": "changed"}], True)
+        right[0]["agent"] = "other"
+        with self.assertRaisesRegex(ValueError, "mixed agent"):
+            check_final_inputs(pairs)
+        right[0]["agent"] = "b"
+        right[0]["turns"] = left[0]["turns"]
+        with self.assertRaisesRegex(ValueError, "repeated turn"):
+            check_final_inputs(pairs)
+        right[0]["turns"] = [{"turn_id": "restored"}]
+        for rows in (left, right):
+            rows[1]["case"]["student"] = ["other"]
+        with self.assertRaisesRegex(ValueError, "Changed case"):
+            check_final_inputs(pairs)
