@@ -31,6 +31,7 @@ from speaky_agent.domain.profile import (
     next_step,
     profile_changes,
     standalone_skip,
+    standalone_trial_request,
     trial_decision,
 )
 from speaky_agent.services.onboarding import Onboarding
@@ -259,6 +260,14 @@ class GoalTool:
     @property
     def questions(self) -> dict[Topic, QuestionStatus]:
         return self.profile.questions(self.events)
+
+    @property
+    def requires_profile_tool(self) -> bool:
+        return (
+            self.standalone_level is not None
+            or self.deferred
+            or (self.trial == "intro" and standalone_trial_request(self.text))
+        )
 
     @property
     def standalone_level(self) -> SelfAssessment | None:

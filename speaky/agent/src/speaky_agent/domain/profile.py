@@ -192,6 +192,11 @@ def _consent_text(text: str) -> str:
     )
 
 
+def standalone_trial_request(text: str) -> bool:
+    # Only route to the tool. A matching, supported quote is still required.
+    return bool(_TRIAL_REQUEST.fullmatch(_consent_text(text).rstrip(".!")))
+
+
 def _supports_consent(text: str, quote: str, *, reply: bool) -> bool:
     # Validate the surrounding message too. A model may quote only the positive
     # fragment of a question, a refusal or a request for something else.

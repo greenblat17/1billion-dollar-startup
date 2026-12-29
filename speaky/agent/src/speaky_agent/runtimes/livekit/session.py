@@ -113,9 +113,7 @@ class LiveKit:
         tools: list[llm.Tool | llm.Toolset] = (
             [tool.save_goal, tool.record_profile] if can_save else []
         )
-        require_profile = can_save and (
-            tool.standalone_level is not None or tool.deferred
-        )
+        require_profile = can_save and tool.requires_profile_tool
         if require_profile:
             tools = [tool.record_profile]
         if can_save and tool.step == "schedule_trial":

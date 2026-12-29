@@ -348,3 +348,47 @@ def test_no_standalone_pause_if_invitation_was_not_the_previous_reply() -> None:
         send(api, "3", "Нет")
         assert dialogue.requests[-1].get("tool_choice") in (None, "auto")
         assert facts(dialogue)["trial"] == "offered"
+
+
+def test_explicit_trial_request_requires_real_tool_and_supporting_quote() -> None:
+    core = ProfileAPI()
+    request = "Сразу на пробный"
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={request: {"trial_intent": "request", "trial_quote": "чужие слова"}},
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", request)
+        assert (
+            dialogue.requests[-2]["tool_choice"]["function"]["name"] == "record_profile"
+        )
+        assert facts(dialogue)["trial"] == "intro"
+        dialogue.reports[request] = {"trial_intent": "request", "trial_quote": request}
+        send(api, "3", request)
+        assert facts(dialogue)["step"] == "schedule_trial"
+    assert core.calls == ["register", "write", "release"]
+
+
+def test_direct_request_cannot_be_ignored_or_fabricate_consent() -> None:
+    core = ProfileAPI()
+    dialogue = Dialogue({"для работы": "work"})
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        assert "Не удалось подтвердить" in send(api, "2", "Сразу на пробный")
+        send(api, "3", "/start")
+        assert facts(dialogue)["trial"] == "intro"
+        assert facts(dialogue)["questions"] == {"experience": "asked"}
+
+
+@pytest.mark.parametrize(
+    "text", ["Сразу на пробный?", "Не хочу на пробный", "Если захочу на пробный", "Да"]
+)
+def test_a_non_request_before_an_offer_does_not_force_the_tool(text: str) -> None:
+    core = ProfileAPI()
+    dialogue = Dialogue({"для работы": "work"})
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", text)
+        assert dialogue.requests[-1].get("tool_choice") in (None, "auto")
+        assert facts(dialogue)["trial"] == "intro"
