@@ -15,7 +15,7 @@ from speaky_agent.domain.onboarding import (
     Write,
     WriteFailed,
 )
-from speaky_agent.domain.profile import AskedTopic, Profile, StudentContext, next_step
+from speaky_agent.domain.profile import AskedTopic, Profile
 from speaky_agent.domain.trial import Booking, Lesson, Schedule, TrialWrite
 from speaky_agent.domain.turn import Claim
 
@@ -62,6 +62,7 @@ class Onboarding:
         self.final_workflow_id: WorkflowID | None = None
         self._stage: Stage | None = None
         self._grant: Execution | None = None
+        self._missing_trial: TrialWrite | None = None
         self._tool: asyncio.Task[object] | None = None
 
     async def reconcile(self) -> None:
@@ -167,7 +168,7 @@ class Onboarding:
                 # The outstanding grant expires at its existing deadline.
                 logger.warning("Core did not acknowledge execution release")
 
-    async def restore_trial(self, context: StudentContext) -> str | None:
+    async def restore_trial(self) -> str | None:
         booking = await self.store.booking(self.claim)
         if booking is None:
             return None
@@ -175,24 +176,27 @@ class Onboarding:
             if booking.lesson_id is not None:
                 return await self._confirmation(booking)
             lesson = await self.core.trial_result(self.scope, booking.command)
-            if lesson is None:
-                if (
-                    next_step(
-                        context.profile,
-                        context.profile.questions(context.question_events),
-                        context.trial,
-                    )
-                    != "schedule_trial"
-                ):
-                    raise WriteFailed
-                return await self._book(booking.command)
-            return await self._confirmed(booking.command, lesson)
+            if lesson is not None:
+                return await self._confirmed(booking.command, lesson)
+            self._missing_trial = booking.command
+            return None
         except WriteFailed:
             return UNRESOLVED
 
+    async def discard_missing_trial(self) -> None:
+        if self._missing_trial is not None:
+            await self.store.resolve_trial(self.claim, self._missing_trial, None)
+            self._missing_trial = None
+
     async def schedule_trial(self, schedule: Schedule) -> str:
+        write = self._missing_trial
+        if write is not None and write.schedule == schedule:
+            self._missing_trial = None
+        else:
+            await self.discard_missing_trial()
+            write = TrialWrite(uuid4(), schedule)
         try:
-            return await self._book(TrialWrite(uuid4(), schedule))
+            return await self._book(write)
         except WriteFailed:
             return UNRESOLVED
 
