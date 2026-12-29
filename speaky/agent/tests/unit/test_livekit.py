@@ -201,3 +201,18 @@ def test_translation_before_an_actual_invitation(answer_only: bool) -> None:
     assert prepare_reply(
         [example + " Хочешь на пробный урок?"], "offer_trial", answer_only=answer_only
     ) == (example.replace("**", ""), None)
+
+
+def test_preserve_practice_plan_before_a_standalone_invitation() -> None:
+    plan = "Можем вместе разобрать, как попросить пересадку"
+    invite = "Хочешь на бесплатный пробный урок?"
+    assert prepare_reply([plan + "?\n" + invite], "offer_trial", answer_only=False) == (
+        plan + ".\n" + invite,
+        "trial",
+    )
+
+
+def test_two_profile_questions_do_not_create_an_invitation() -> None:
+    assert prepare_reply(
+        ["Что уже получается? Какой у тебя уровень?"], "offer_trial", answer_only=False
+    ) == ("Что уже получается?", None)

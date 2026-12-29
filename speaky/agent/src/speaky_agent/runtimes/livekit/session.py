@@ -250,7 +250,7 @@ def prepare_reply(
         return "Не получилось сформулировать ответ. Давай попробуем ещё раз.", None
     # Telegram displays plain text. Remove paired emphasis before trimming.
     text = re.sub(r"\*\*([^*]+)\*\*", _plain_example, text)
-    before, question, _ = text.partition("?")
+    before, question, after = text.partition("?")
     if step == "schedule_trial":
         if not question:
             return "Когда удобно встретиться и в каком часовом поясе?", None
@@ -276,9 +276,13 @@ def prepare_reply(
         if end >= 0 and (answer := before[: end + 1].strip()):
             return answer, None
         return "Можем вернуться к этому позже.", None
-    if step == "offer_trial" and text.count("?") > 1:
-        # Only the invitation may be answered by the next short "yes".
-        return "Хочешь попробовать бесплатный пробный урок?", "trial"
+    if step == "offer_trial" and "?" in after:
+        # Keep a concrete proposal, but never turn two unrelated questions
+        # into a trial invitation or count an answer to a profile question.
+        if topic := invitation_topic(after.strip()):
+            if re.match(r"Можем вместе разобр(?:ать|аться), как ", before, re.I):
+                return before.rstrip() + ".\n" + after.strip(), topic
+            return after.strip(), topic
     text = before + question
     if isinstance(step, tuple):
         return text, step[0]

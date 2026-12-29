@@ -70,6 +70,34 @@ class Suite(unittest.TestCase):
         ):
             self.assertEqual(violations(case, [dict(turn, reply=text)]), [])
 
+    def test_offer_needs_both_a_proposal_and_a_useful_summary(self):
+        case = dict(
+            student=["Трудно спросить дорогу."],
+            category="travel",
+            level=None,
+            trial="offered",
+            offer_at=1,
+            require_summary=True,
+        )
+        turn = dict(
+            profile=dict(goal_category="travel", self_reported_cefr=None),
+            trial="offered",
+            asked=["trial"],
+            lesson=False,
+        )
+        invitation = "Хочешь попробовать бесплатный пробный урок?"
+        self.assertIn(
+            "missing trial summary 1", violations(case, [dict(turn, reply=invitation)])
+        )
+        self.assertEqual(
+            violations(
+                case, [dict(turn, reply="Разберём, как спросить дорогу. " + invitation)]
+            ),
+            [],
+        )
+        repeated = dict(turn, asked=["weakness"], trial="intro", reply="Что сложно?")
+        self.assertIn("missing delivered offer 1", violations(case, [repeated]))
+
     def test_scopes(self):
         anchors = json.loads((HERE / "anchors.json").read_text())
         dev = json.loads((HERE / "dev.json").read_text())
