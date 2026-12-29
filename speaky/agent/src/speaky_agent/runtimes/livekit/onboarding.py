@@ -31,6 +31,7 @@ from speaky_agent.domain.profile import (
     next_step,
     profile_changes,
     skill_quote,
+    standalone_skill_refusal,
     standalone_skip,
     standalone_trial_request,
     trial_decision,
@@ -305,6 +306,11 @@ class GoalTool:
         self.require_goal = self.profile.goal is not None
         self._outcome = Outcome.UNUSED
         self._retry_skills: list[tuple[str, str]] | None = None
+        self.refused_skills = (
+            standalone_skill_refusal(text, self.questions)
+            if self.trial == "intro"
+            else {}
+        )
         self.resuming = context.resumes_difficulty(text)
         self.can_accept_short_reply = context.can_accept_short_reply
         self.deferred = context.defers_invitation(text)
@@ -327,6 +333,7 @@ class GoalTool:
         return (
             self.standalone_level is not None
             or self.deferred
+            or bool(self.refused_skills)
             or (self.trial == "intro" and standalone_trial_request(self.text))
         )
 
@@ -417,6 +424,11 @@ class GoalTool:
         if self._outcome != Outcome.UNUSED:
             return UNRECORDED
         # A standalone answer cannot also supply a new goal or other profile facts.
+        if self.refused_skills:
+            answer = ProfileAnswer(
+                context.function_call.arguments, {}, self.refused_skills, None
+            )
+            return await self._save(context, None, answer)
         if self.deferred or self.standalone_level is not None:
             answer = ProfileAnswer(
                 context.function_call.arguments,

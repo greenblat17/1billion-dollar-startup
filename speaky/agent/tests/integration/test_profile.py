@@ -500,3 +500,42 @@ def test_rejected_quote_cannot_authorize_another_call_in_the_same_reply() -> Non
         assert "Не удалось подтвердить" in send(api, "2", text)
     assert len(dialogue.requests) == 4
     assert not core.patches
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"declined": ["strength", "weakness"], "skip_quote": None},
+        {"declined": ["weakness"], "skip_quote": "Не хочу обсуждать навыки."},
+        {"trial_intent": "decline", "trial_quote": "Не хочу"},
+    ],
+)
+def test_explicit_skill_refusal_closes_only_skills(report: dict[str, Any]) -> None:
+    intro = "Для работы, с нуля."
+    decline = "Не хочу обсуждать навыки."
+    dialogue = Dialogue(
+        reports={
+            intro: {"category": "work", "level": "from_scratch"},
+            decline: report,
+        }
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", intro)
+        assert facts(dialogue)["step"] == "weakness"
+        writes = len(core.patches)
+        send(api, "2", decline)
+        assert facts(dialogue)["step"] == "offer_trial"
+        assert (
+            dialogue.requests[-2]["tool_choice"]["function"]["name"] == "record_profile"
+        )
+    with application(core, dialogue) as api:
+        send(api, "3", "/start")
+    assert len(core.patches) == writes
+    assert facts(dialogue)["questions"] == {
+        "level": "answered",
+        "experience": "skipped",
+        "weakness": "declined",
+        "strength": "declined",
+    }
+    assert facts(dialogue)["trial"] == "offered"

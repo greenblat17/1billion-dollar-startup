@@ -8,6 +8,7 @@ from speaky_agent.domain.profile import (
     SelfAssessment,
     explicit_level_skip,
     profile_changes,
+    standalone_skill_refusal,
 )
 
 
@@ -160,3 +161,26 @@ def test_listening_evidence_distinguishes_spoken_and_written_context(
         outcomes={},
     )
     assert bool(changes) is supported
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Не хочу обсуждать навыки?",
+        "Не хочу обсуждать навыки коллег.",
+        "Не хочу обсуждать пробный урок.",
+        "Не хочу обсуждать навыки, но могу рассказать об опыте.",
+        "Я не говорил «не хочу обсуждать навыки».",
+    ],
+)
+def test_missing_quote_does_not_turn_other_answers_into_skill_refusal(
+    reply: str,
+) -> None:
+    assert not standalone_skill_refusal(reply, {"weakness": "asked"})
+
+
+def test_declining_skills_preserves_reported_strength_and_other_topics() -> None:
+    assert standalone_skill_refusal(
+        "Я не хочу обсуждать свои навыки!",
+        {"weakness": "asked", "strength": "answered", "experience": "asked"},
+    ) == {"weakness": "declined"}

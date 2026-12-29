@@ -112,6 +112,19 @@ def expresses_skip(quote: str) -> bool:
     )
 
 
+def standalone_skill_refusal(
+    text: str, questions: Mapping[Topic, QuestionStatus]
+) -> dict[Topic, QuestionStatus]:
+    reply = " ".join(text.casefold().split()).rstrip(".!…")
+    if not re.fullmatch(r"(?:я )?не (?:хочу|буду) обсуждать (?:свои )?навыки", reply):
+        return {}
+    # A named refusal covers both sides, even if only one was asked.
+    topics: tuple[Topic, ...] = ("strength", "weakness")
+    return {
+        topic: "declined" for topic in topics if questions.get(topic) in (None, "asked")
+    }
+
+
 def standalone_skip(
     text: str,
     questions: Mapping[Topic, QuestionStatus],
