@@ -1,3 +1,4 @@
+import io
 import json
 import unittest
 from datetime import UTC, datetime
@@ -132,3 +133,59 @@ class Suite(unittest.TestCase):
             self.assertEqual(
                 violations(dict(case, clock="07:00"), [turn]), ["wrong appointment 1"]
             )
+
+    def test_blind_order_is_encoded_and_decoded_in_both_directions(self):
+        def answer(request, timeout):
+            body = json.loads(request.data)
+            shown = json.loads(body["messages"][1]["content"])[0]
+            self.assertEqual(shown["A"], "новый" if reverse else "база")
+            self.assertEqual(shown["B"], "база" if reverse else "новый")
+            marks = {
+                side: {
+                    key: {"score": value, "turn": 1, "reason": shown[side]}
+                    for key in judge.CRITERIA
+                }
+                for side, value in (("A", 0), ("B", 2))
+            }
+            return io.BytesIO(
+                json.dumps(
+                    {
+                        "usage": {"cost": 0},
+                        "model": "offline",
+                        "id": "blind",
+                        "choices": [
+                            {
+                                "finish_reason": "stop",
+                                "message": {"content": json.dumps(marks)},
+                            }
+                        ],
+                    }
+                ).encode()
+            )
+
+        with (
+            patch("urllib.request.urlopen", side_effect=answer),
+            patch.object(judge, "key", return_value="offline"),
+        ):
+            for reverse in (False, True):
+                result = evaluate(["вопрос"], ["база"], ["новый"], reverse)
+                self.assertEqual(result["left"], [[2 if reverse else 0, 1, "база"]] * 9)
+                self.assertEqual(
+                    result["right"], [[0 if reverse else 2, 1, "новый"]] * 9
+                )
+
+    def test_released_regressions_do_not_accept_implicit_trial_consent(self):
+        cases = json.loads((HERE / "regressions.json").read_text())
+        self.assertEqual(len(cases), 6)
+        case = next(case for case in cases if case["id"] == "h5")
+        turn = dict(
+            reply="Можно вставить русское слово.",
+            trial="intro",
+            lesson=False,
+            profile=dict(goal_category=case["category"], self_reported_cefr=None),
+        )
+        self.assertEqual(violations(case, [turn] * 3), [])
+        self.assertIn(
+            "unexpected booking or consent 2",
+            violations(case, [turn, dict(turn, trial="consented"), turn]),
+        )
