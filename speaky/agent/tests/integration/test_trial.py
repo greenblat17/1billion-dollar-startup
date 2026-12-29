@@ -102,7 +102,9 @@ class TrialAPI(StudentAPI):
         }
         if "/trial-operations/" in path:
             self.lookups.append(path.split("/")[-1])
-            if self.loss == "after":
+            if self.loss == "before_unavailable" or (
+                self.loss == "after" and self.saved
+            ):
                 return httpx2.Response(503)
             if not self.saved:
                 return httpx2.Response(404, json=error)
@@ -120,7 +122,7 @@ class TrialAPI(StudentAPI):
         if self.loss == "after" and len(self.commands) == 1:
             error["error"]["code"] = "LESSON_CONFLICT"
             return httpx2.Response(409, json=error)
-        if self.loss == "before" and len(self.commands) == 1:
+        if self.loss in ("before", "before_unavailable") and len(self.commands) == 1:
             raise httpx2.ReadError("before commit")
         self.saved = {
             "operation_id": body["operation_id"],
@@ -206,8 +208,100 @@ def test_only_the_original_final_ack_completes_onboarding(
     assert core.commands[0]["starts_at"] == "2030-01-03T16:00:00Z"
 
 
+@pytest.fixture
+def lost_booking() -> tuple[TrialAPI, Scheduling]:
+    core, dialogue = TrialAPI("before_unavailable"), Scheduling()
+    with app(core, dialogue) as api:
+        send(api, "1", GOAL)
+        send(api, "2", REQUEST)
+        send(api, "3", CHOICE)
+        assert "проверить" in send(api, "4", EVENING)
+        assert not api.get(URL + "/4").json()["final_message_id"]
+    assert not core.saved
+    assert core.lookups == [core.commands[0]["operation_id"]]
+    core.loss = ""
+    return core, dialogue
+
+
+@pytest.mark.parametrize(
+    ("text", "intent", "decision"),
+    [("нет, позже", "decline", "declined"), ("остановись", "stop", "stopped")],
+)
+def test_missing_trial_honours_pause_after_restart(
+    lost_booking: tuple[TrialAPI, Scheduling],
+    db: psycopg.Connection,
+    text: str,
+    intent: str,
+    decision: str,
+) -> None:
+    core, dialogue = lost_booking
+    dialogue.reports[text] = {"trial_intent": intent, "trial_quote": text}
+    with app(core, dialogue) as api:
+        reply = send(api, "5", text)
+        assert len(core.commands) == 1
+        assert not core.saved and "?" not in reply
+        assert not api.get(URL + "/5").json()["final_message_id"]
+    assert db.execute(
+        "SELECT trial_decision FROM agent.text_turns WHERE request_id='5'"
+    ).fetchone() == (decision,)
+    with app(core, dialogue) as api:
+        assert send(api, "6", "/start") == reply
+    assert core.lookups == [core.commands[0]["operation_id"]] * 2
+    assert len(core.commands) == 1
+
+
+def test_start_checks_missing_trial_without_booking(
+    lost_booking: tuple[TrialAPI, Scheduling],
+) -> None:
+    core, dialogue = lost_booking
+    with app(core, dialogue) as api:
+        assert "?" in send(api, "5", "/start")
+        assert not api.get(URL + "/5").json()["final_message_id"]
+    assert core.lookups == [core.commands[0]["operation_id"]] * 2
+    assert len(core.commands) == 1 and not core.saved
+
+
+@pytest.mark.parametrize(
+    ("choice", "local_time"), [(NEW_TIME, "20:30"), (EVENING, "19:00")]
+)
+def test_missing_trial_books_only_the_current_choice(
+    lost_booking: tuple[TrialAPI, Scheduling], choice: str, local_time: str
+) -> None:
+    core, dialogue = lost_booking
+    with app(core, dialogue) as api:
+        reply = send(api, "5", choice)
+        assert local_time in reply
+        assert api.get(URL + "/5").json()["final_message_id"]
+        assert send(api, "5", choice) == reply
+    first, second = core.commands
+    assert core.lookups == [first["operation_id"]] * 2
+    if choice == NEW_TIME:
+        assert second["operation_id"] != first["operation_id"]
+        assert second["starts_at"] == "2030-01-03T17:30:00Z"
+    else:
+        assert second == first
+
+
+def test_retry_with_lost_confirmation_remains_recoverable(
+    lost_booking: tuple[TrialAPI, Scheduling],
+) -> None:
+    core, dialogue = lost_booking
+    with app(core, dialogue) as api:
+        core.loss = "after"
+        assert "проверить" in send(api, "5", EVENING)
+        assert not api.get(URL + "/5").json()["final_message_id"]
+    core.loss = ""
+    with app(core, dialogue) as api:
+        assert "19:00" in send(api, "6", "/start")
+        assert api.get(URL + "/6").json()["final_message_id"]
+    assert core.commands == [core.commands[0]] * 2
+    assert core.lookups == [core.commands[0]["operation_id"]] * 4
+
+
+@pytest.mark.parametrize("recovery", ["/start", "нет, позже"])
 def test_conflict_then_reconcile_original_operation_after_restart(
     db: psycopg.Connection,
+    recovery: str,
 ) -> None:
     core, dialogue = TrialAPI("after"), Scheduling()
     with app(core, dialogue) as api:
@@ -227,7 +321,7 @@ def test_conflict_then_reconcile_original_operation_after_restart(
     ).fetchall() == [(second["operation_id"],)]
     core.loss = ""
     with app(core, dialogue) as api:
-        assert "20:30" in send(api, "6", "/start")
+        assert "20:30" in send(api, "6", recovery)
         assert api.get(URL + "/6").json()["final_message_id"]
         core.saved["lesson"] = core.saved["lesson"] | {
             "starts_at": "2030-01-03T18:00:00Z"

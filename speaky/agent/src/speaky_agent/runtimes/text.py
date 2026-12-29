@@ -63,12 +63,12 @@ class TextRuntime:
                 await workflow.reconcile()
                 context = await self.context.load(turn.student_id, correlation_id)
                 try:
-                    booking = await workflow.restore_trial(context)
-                    texts = (
-                        [booking]
-                        if booking
-                        else await self.model.generate(context, turn.input, workflow)
-                    )
+                    booking = await workflow.restore_trial()
+                    if booking is None:
+                        texts = await self.model.generate(context, turn.input, workflow)
+                        await workflow.discard_missing_trial()
+                    else:
+                        texts = [booking]
                 finally:
                     await workflow.release()
                 return await self.turns.complete(
