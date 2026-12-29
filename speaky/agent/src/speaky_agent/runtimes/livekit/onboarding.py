@@ -5,7 +5,7 @@ from datetime import datetime
 from enum import Enum, auto
 from typing import Literal
 
-from livekit.agents import Agent, RunContext, function_tool
+from livekit.agents import NOT_GIVEN, Agent, NotGivenOr, RunContext, function_tool
 
 from speaky_agent.domain.onboarding import (
     Category,
@@ -185,7 +185,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
     )
 
 
-def reply_instructions(tool: "GoalTool") -> str | None:
+def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
     voice = (
         "Теперь напиши ученику от лица Саши в женском роде. Сохрани язык и обращение из беседы. "
         "По умолчанию на ты. Профиль и результат записи нужны только для памяти. "
@@ -203,7 +203,7 @@ def reply_instructions(tool: "GoalTool") -> str | None:
             "Вплети названный учеником уровень, если он известен, как его самооценку. "
             "Затем только приглашение на его языке."
         )
-    return None
+    return NOT_GIVEN
 
 
 CONFIRMED = "Goal confirmed by Core"
