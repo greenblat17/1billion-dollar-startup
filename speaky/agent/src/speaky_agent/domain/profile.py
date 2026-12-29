@@ -109,6 +109,64 @@ NextStep = (
 )
 
 
+_TRIAL_REQUEST = re.compile(
+    r"\b(?:(?:запиши(?:те)?|записаться|записать|забронируй(?:те)?|хочу|"
+    r"хотел[аи]? бы|давай(?:те)?|можно|мне бы|готов[аы]?|сразу)"
+    r"(?: (?:меня|мне|сразу|записаться|попасть|пройти|попробовать|на|бесплатный)|, пожалуйста,?)*"
+    r" (?:пробн(?:ый|ое|ую)|триал)"
+    r"|(?:book|schedule|sign me up|let['’]s|want|like|love|try|(?:can|could) (?:we|i|you))"
+    r"(?: (?:to|do|book|schedule|try|for|a|the|free))* trial)\b",
+    re.IGNORECASE,
+)
+_TRIAL_DOUBT = re.compile(
+    r"\b(?:сколько|как(?! (?:раз|можно скорее)\b)|когда|где|если|узнать|подробнее|"
+    r"отмен\w*|перен\w*|how|what|when|where|why|if|know|cancel|reschedule)\b",
+    re.IGNORECASE,
+)
+_TRIAL_REFUSAL = re.compile(
+    r"\b(?:нет|позже|отказываюсь|передумал[аи]?|не (?:хочу|сейчас|надо|готов\w*|могу|запи\w*|давай\w*|сразу)|"
+    r"no|not|later|decline|cannot|can['’]t|don['’]t|won['’]t)\b",
+    re.IGNORECASE,
+)
+_TRIAL_REPLY = re.compile(
+    r"(?:да|ага|хорошо|конечно|согласен|согласна|ладно|окей|ок|давай(?:те)?(?: попробуем)?|хочу|запиши(?:те)? меня|"
+    r"yes|yeah|sure|okay|ok|absolutely|please|let['’]s do it|sign me up)",
+    re.IGNORECASE,
+)
+_TIME_REPLY = re.compile(
+    r"(?:(?:завтра|сегодня|tomorrow|today) ?)?(?:(?:в |at )?\d{1,2}(?::\d{2})?(?: вечера| am| pm)?)?",
+    re.IGNORECASE,
+)
+
+
+def _supports_consent(text: str, quote: str, *, reply: bool) -> bool:
+    # Validate the surrounding message too. A model may quote only the positive
+    # fragment of a question, a refusal or a request for something else.
+    message = " ".join(text.split())
+    if _TRIAL_REFUSAL.search(message):
+        return False
+    if reply:
+        first, *rest = re.split(r"\s*,\s*", message.rstrip(".!"))
+        if (
+            _TRIAL_REPLY.fullmatch(first)
+            and first.casefold() in quote.casefold()
+            and all(
+                _TRIAL_REPLY.fullmatch(part) or _TIME_REPLY.fullmatch(part)
+                for part in rest
+            )
+        ):
+            return True
+    fragment = " ".join(quote.split()).casefold().strip(" .!?")
+    for sentence in re.split(r"[.!?]", message.casefold()):
+        start = sentence.find(fragment)
+        if start < 0 or _TRIAL_DOUBT.search(sentence):
+            continue
+        request = _TRIAL_REQUEST.search(sentence, start)
+        if request and request.start() < start + len(fragment) and len(fragment) >= 3:
+            return True
+    return False
+
+
 def trial_decision(
     state: TrialState, text: str, intent: TrialIntent | None, quote: str | None
 ) -> TrialDecision | None:
@@ -119,7 +177,9 @@ def trial_decision(
     if intent == "decline":
         return "declined"
     if intent == "request" or (intent == "accept" and state == "offered"):
-        return "consented"
+        if _supports_consent(text, quote, reply=intent == "accept"):
+            return "consented"
+        return None
     if intent == "resume" and state == "stopped":
         return "intro"
     return None
