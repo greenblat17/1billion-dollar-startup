@@ -5,7 +5,13 @@ from typing import Protocol
 from speaky_agent.domain.history import ConversationItem
 from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.onboarding import Action, Execution, Write
-from speaky_agent.domain.profile import Profile, QuestionStatus, StudentContext, Topic
+from speaky_agent.domain.profile import (
+    Profile,
+    QuestionStatus,
+    StudentContext,
+    Topic,
+    TrialState,
+)
 
 
 @dataclass(frozen=True)
@@ -36,7 +42,7 @@ class Core(Protocol):
 class HistoryRepository(Protocol):
     async def history(
         self, student_id: StudentID
-    ) -> tuple[list[ConversationItem], dict[Topic, QuestionStatus]]: ...
+    ) -> tuple[list[ConversationItem], dict[Topic, QuestionStatus], TrialState]: ...
 
 
 class ContextService:
@@ -46,5 +52,5 @@ class ContextService:
 
     async def load(self, student_id: StudentID, correlation_id: str) -> StudentContext:
         profile = await self.core.context(student_id, correlation_id)
-        history, events = await self.history_repository.history(student_id)
-        return StudentContext(profile, tuple(history), events)
+        history, events, trial = await self.history_repository.history(student_id)
+        return StudentContext(profile, tuple(history), events, trial)

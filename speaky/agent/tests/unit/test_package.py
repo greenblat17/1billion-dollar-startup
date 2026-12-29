@@ -12,6 +12,7 @@ def test_agent_package_includes_migration() -> None:
     assert root.joinpath("versions/0002_onboarding.py").is_file()
     assert root.joinpath("versions/0003_delivery.py").is_file()
     assert root.joinpath("versions/0004_profile.py").is_file()
+    assert root.joinpath("versions/0005_trial_decision.py").is_file()
 
 
 def test_app_instances_do_not_share_overrides() -> None:

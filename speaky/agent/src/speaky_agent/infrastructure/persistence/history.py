@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from speaky_agent.domain.history import ConversationItem, HistoryItem, ToolExchange
 from speaky_agent.domain.ids import StudentID
-from speaky_agent.domain.profile import QuestionStatus, Topic
+from speaky_agent.domain.profile import QuestionStatus, Topic, TrialState
 
 from .database import Database
 
@@ -14,24 +14,25 @@ class PostgresHistoryRepository:
 
     async def history(
         self, student_id: StudentID
-    ) -> tuple[list[ConversationItem], dict[Topic, QuestionStatus]]:
+    ) -> tuple[list[ConversationItem], dict[Topic, QuestionStatus], TrialState]:
         async with self.database.transaction() as db:
             rows = await db.execute(
                 """SELECT m.role, m.body, t.id, t.goal_call_id, t.goal_category, t.goal_outcome,
                           t.profile_call_id, t.profile_arguments, t.profile_outcome,
-                          t.profile_operation_id, t.question_outcomes, t.asked_topics,
+                          t.profile_operation_id, t.question_outcomes, t.asked_topics, t.trial_decision,
                           row_number() OVER (PARTITION BY t.id, m.role ORDER BY m.sequence_no DESC)
                    FROM agent.messages m JOIN agent.text_turns t ON t.id=m.turn_id
                    WHERE t.student_id=%s AND (m.role='user' OR m.delivery_status='accepted')
                      AND (t.status='completed'
                        OR (t.status='failed' AND m.role='user' AND
                            (t.goal_outcome='confirmed' OR t.profile_outcome='confirmed'
-                             OR t.question_outcomes <> '{}')))
+                             OR t.trial_decision IS NOT NULL OR t.question_outcomes <> '{}')))
                    ORDER BY m.sequence_no""",
                 (student_id,),
             )
             history: list[ConversationItem] = []
             events: dict[Topic, QuestionStatus] = {}
+            trial: TrialState = "intro"
             for (
                 role,
                 text,
@@ -45,17 +46,23 @@ class PostgresHistoryRepository:
                 profile_id,
                 outcomes,
                 topics,
+                decision,
                 position,
             ) in await rows.fetchall():
                 history.append(HistoryItem(role, text))
                 if role == "assistant":
                     if "?" in text:
                         for topic in topics:
-                            events.setdefault(topic, "asked")
+                            if topic == "trial":
+                                trial = "offered"
+                            else:
+                                events.setdefault(topic, "asked")
                     continue
                 if position != 1:
                     continue
                 events.update(outcomes)
+                if decision is not None:
+                    trial = decision
                 if profile_call:
                     history.append(
                         ToolExchange(
@@ -77,4 +84,4 @@ class PostgresHistoryRepository:
                             outcome == "confirmed",
                         )
                     )
-            return history, events
+            return history, events, trial

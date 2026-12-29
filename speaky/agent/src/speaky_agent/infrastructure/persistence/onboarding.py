@@ -13,7 +13,7 @@ from speaky_agent.domain.onboarding import (
     Stage,
     Write,
 )
-from speaky_agent.domain.profile import Topic
+from speaky_agent.domain.profile import AskedTopic
 from speaky_agent.domain.turn import Claim
 
 from .database import Database
@@ -45,7 +45,7 @@ class PostgresOnboarding:
             _, stage, _ = await self._current(db, claim)
             return stage
 
-    async def asked(self, claim: Claim, topics: tuple[Topic, ...]) -> None:
+    async def asked(self, claim: Claim, topics: tuple[AskedTopic, ...]) -> None:
         async with self.database.transaction() as db:
             await self._current(db, claim)
             await db.execute(
@@ -75,7 +75,7 @@ class PostgresOnboarding:
             saved = await db.execute(
                 """UPDATE agent.text_turns SET goal_category=%s, goal_text=%s,
                        goal_call_id=%s, goal_outcome=%s,
-                       profile_call_id=%s, profile_arguments=%s, question_outcomes=%s,
+                       profile_call_id=%s, profile_arguments=%s, question_outcomes=%s, trial_decision=%s,
                        profile_operation_id=%s, profile_changes=%s, profile_outcome=%s
                    WHERE id=%s AND goal_category IS NULL AND profile_call_id IS NULL""",
                 (
@@ -86,6 +86,7 @@ class PostgresOnboarding:
                     call_id if answer else None,
                     answer.arguments if answer else None,
                     Jsonb(answer.outcomes if answer else {}),
+                    answer.trial_decision if answer else None,
                     profile.operation_id if profile else None,
                     Jsonb(profile.changes) if profile else None,
                     "prepared" if profile else None,

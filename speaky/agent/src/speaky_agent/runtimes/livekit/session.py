@@ -13,7 +13,7 @@ from livekit.agents import (
 from livekit.plugins.openai import LLM
 
 from speaky_agent.domain.history import HistoryItem
-from speaky_agent.domain.profile import StudentContext, next_topics
+from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.services.onboarding import Onboarding
@@ -75,6 +75,12 @@ def restored_chat(context: StudentContext) -> llm.ChatContext:
     return chat
 
 
+PAUSE_REPLIES = {
+    "declined": "Хорошо, отложим. Можешь вернуться к этому, когда будет удобно.",
+    "stopped": "Хорошо, остановимся здесь.",
+}
+
+
 class LiveKit:
     def __init__(self, provider: OpenRouter) -> None:
         self.provider = provider
@@ -90,10 +96,11 @@ class LiveKit:
         applied = await onboarding.restore(context.profile.goal)
         tool = GoalTool(onboarding, user, context)
         can_save = isinstance(incoming, Batch)
+        if not can_save and tool.trial in PAUSE_REPLIES:
+            await onboarding.guard(applied)
+            return [PAUSE_REPLIES[tool.trial]]
         agent = Agent(
-            instructions=instructions(
-                context.profile, tool.questions, can_save=can_save
-            ),
+            instructions=instructions(tool, can_save=can_save),
             tools=[tool.save_goal, tool.record_profile] if can_save else [],
         )
         # The Agent constructor discards calls to tools no longer enabled.
@@ -136,6 +143,8 @@ class LiveKit:
                     )
                     applied = await tool.apply(agent, profile)
                     await onboarding.guard(applied)
+                    if tool.trial != context.trial and tool.trial in PAUSE_REPLIES:
+                        return [PAUSE_REPLIES[tool.trial]]
                     client.finish_reason = None
                     handle = session.generate_reply()
                     await handle
@@ -143,9 +152,12 @@ class LiveKit:
                         raise error
                 if client.finish_reason != "stop":
                     raise RuntimeError("Model did not confirm a complete response")
-                if topics := next_topics(tool.profile, tool.questions):
-                    await onboarding.asked(topics)
-                return [
+                step = tool.step
+                if isinstance(step, tuple):
+                    await onboarding.asked(step)
+                elif step == "offer_trial":
+                    await onboarding.asked(("trial",))
+                replies = [
                     item.text_content
                     for item in handle.chat_items
                     if item.type == "message"
@@ -153,3 +165,8 @@ class LiveKit:
                     and item.text_content
                     and not item.interrupted
                 ]
+                if step == "schedule_trial":
+                    first, _, rest = " ".join(replies).partition("?")
+                    if "?" in rest:
+                        return [first + "?"]
+                return replies

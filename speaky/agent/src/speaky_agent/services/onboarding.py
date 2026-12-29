@@ -13,7 +13,7 @@ from speaky_agent.domain.onboarding import (
     Write,
     WriteFailed,
 )
-from speaky_agent.domain.profile import Profile, Topic
+from speaky_agent.domain.profile import AskedTopic, Profile
 from speaky_agent.domain.turn import Claim
 
 from .context import Core, Scope
@@ -31,7 +31,7 @@ class OnboardingStore(Protocol):
         call_id: str,
         expected: Stage,
     ) -> tuple[Execution, ProfileWrite | None]: ...
-    async def asked(self, claim: Claim, topics: tuple[Topic, ...]) -> None: ...
+    async def asked(self, claim: Claim, topics: tuple[AskedTopic, ...]) -> None: ...
     async def begin_write(
         self, claim: Claim, expected: Stage, write: Write
     ) -> None: ...
@@ -73,7 +73,7 @@ class Onboarding:
             self._stage = Stage.ASK_GOAL
         return self._stage
 
-    async def asked(self, topics: tuple[Topic, ...]) -> None:
+    async def asked(self, topics: tuple[AskedTopic, ...]) -> None:
         await self.store.asked(self.claim, topics)
 
     async def current_profile(self, *, require_goal: bool = True) -> Profile:

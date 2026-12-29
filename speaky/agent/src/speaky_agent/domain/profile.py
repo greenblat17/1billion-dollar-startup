@@ -9,6 +9,7 @@ Skill = Literal["speaking", "listening", "grammar", "vocabulary"]
 Assessment = Literal["strength", "weakness"]
 SelfAssessment = Literal["from_scratch", "A1", "A2", "B1", "B2", "C1", "C2"]
 Topic = Literal["experience", "level", "strength", "weakness"]
+AskedTopic = Topic | Literal["trial"]
 QuestionStatus = Literal["asked", "unknown", "declined", "skipped", "answered"]
 
 
@@ -21,6 +22,10 @@ class Observation:
 
 class ProfileChanges(TypedDict, total=False):
     experience: str
+    preferred_address: str
+    desired_result: str
+    deadline: str
+    availability: str
     self_reported_cefr: SelfAssessment | None
     self_reported_skills: list[dict[str, str]]
 
@@ -70,6 +75,49 @@ def next_topics(
     return ()
 
 
+TrialDecision = Literal["intro", "consented", "declined", "stopped"]
+TrialState = TrialDecision | Literal["offered"]
+TrialIntent = Literal[
+    "request", "accept", "decline", "stop", "resume", "decline_exercise"
+]
+NextStep = (
+    Literal[
+        "ask_goal", "offer_trial", "offered", "schedule_trial", "declined", "stopped"
+    ]
+    | tuple[Topic, ...]
+)
+
+
+def trial_decision(
+    state: TrialState, text: str, intent: TrialIntent | None, quote: str | None
+) -> TrialDecision | None:
+    if not quote or not _quote(text, quote):
+        return None
+    if intent == "stop":
+        return "stopped"
+    if intent == "decline":
+        return "declined"
+    if intent == "request" or (intent == "accept" and state == "offered"):
+        return "consented"
+    if intent == "resume" and state == "stopped":
+        return "intro"
+    return None
+
+
+def next_step(
+    profile: Profile, questions: Mapping[Topic, QuestionStatus], trial: TrialState
+) -> NextStep:
+    if trial in ("stopped", "declined"):
+        return trial
+    if profile.goal is None:
+        return "ask_goal"
+    if trial == "consented":
+        return "schedule_trial"
+    if trial == "offered":
+        return "offered"
+    return next_topics(profile, questions) or "offer_trial"
+
+
 @dataclass(frozen=True)
 class StudentContext:
     profile: Profile
@@ -77,6 +125,7 @@ class StudentContext:
     question_events: Mapping[Topic, QuestionStatus] = field(
         default_factory=dict[Topic, QuestionStatus]
     )
+    trial: TrialState = "intro"
 
 
 def profile_changes(
@@ -89,6 +138,10 @@ def profile_changes(
     corrections: list[Observation],
     outcomes: Mapping[Topic, QuestionStatus],
     skip_quote: str | None = None,
+    preferred_address: str | None = None,
+    desired_result: str | None = None,
+    deadline: str | None = None,
+    availability: str | None = None,
 ) -> ProfileChanges:
     changes: ProfileChanges = {}
     if (
@@ -97,6 +150,26 @@ def profile_changes(
         and text.strip().casefold() == skip_quote.strip().casefold()
     ):
         return changes
+    if (
+        preferred_address
+        and (quote := _quote(text, preferred_address))
+        and quote != profile.preferred_address
+    ):
+        changes["preferred_address"] = quote
+    if (
+        desired_result
+        and (quote := _quote(text, desired_result))
+        and quote != profile.desired_result
+    ):
+        changes["desired_result"] = quote
+    if deadline and (quote := _quote(text, deadline)) and quote != profile.deadline:
+        changes["deadline"] = quote
+    if (
+        availability
+        and (quote := _quote(text, availability))
+        and quote != profile.availability
+    ):
+        changes["availability"] = quote
     if level == "retract":
         if profile.self_reported_cefr:
             changes["self_reported_cefr"] = None

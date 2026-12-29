@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from .ids import StudentID
-from .profile import ProfileChanges, QuestionStatus, Topic
+from .profile import ProfileChanges, QuestionStatus, Topic, TrialDecision
 
 
 class Stage(IntEnum):
@@ -50,6 +50,7 @@ class ProfileAnswer:
     arguments: str
     changes: ProfileChanges
     outcomes: dict[Topic, QuestionStatus]
+    trial_decision: TrialDecision | None
 
 
 type Write = GoalWrite | ProfileWrite
