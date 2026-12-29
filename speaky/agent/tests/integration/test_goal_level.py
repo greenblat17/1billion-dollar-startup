@@ -56,3 +56,50 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
     )
     arguments = json.loads(calls[-1]["arguments"])
     assert arguments == dialogue.reports.get(change, {"category": "work"})
+
+
+@pytest.mark.parametrize("level", [None, "B1"])
+def test_standalone_level_after_an_experience_question_requires_profile_tool(
+    level: str | None,
+) -> None:
+    core = ProfileAPI()
+    dialogue = Dialogue(
+        {"Для работы.": "work"},
+        reports={"B1.": {"level": level}},
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "Для работы.")
+        send(api, "2", "B1.")
+        request, response = dialogue.requests[-2:]
+        assert request.get("tool_choice") == {
+            "type": "function",
+            "function": {"name": "record_profile"},
+        }
+        assert not response.get("tools") and not response.get("tool_choice")
+        assert facts(dialogue)["self_reported_cefr"] == "B1"
+        assert facts(dialogue)["step"] == "strength"
+    assert [patch["changes"] for patch in core.patches] == [
+        {"self_reported_cefr": "B1"}
+    ]
+
+
+@pytest.mark.parametrize("text", ["B1?", "Хочу B1", "B1 или A2", "Не B1", "A2 в июне"])
+def test_do_not_force_a_level_tool_for_an_uncertain_answer(text: str) -> None:
+    core = ProfileAPI()
+    dialogue = Dialogue({"Для работы.": "work"})
+    with application(core, dialogue) as api:
+        send(api, "1", "Для работы.")
+        send(api, "2", text)
+    assert dialogue.requests[-1].get("tool_choice") in (None, "auto")
+    assert core.patches == []
+
+
+def test_provider_ignoring_the_required_level_call_cannot_advance() -> None:
+    core = ProfileAPI()
+    dialogue = Dialogue({"Для работы.": "work"})
+    with application(core, dialogue) as api:
+        send(api, "1", "Для работы.")
+        assert "Не удалось подтвердить" in send(api, "2", "B1.")
+        send(api, "3", "/start")
+        assert facts(dialogue)["questions"] == {"experience": "asked"}
+    assert core.patches == []

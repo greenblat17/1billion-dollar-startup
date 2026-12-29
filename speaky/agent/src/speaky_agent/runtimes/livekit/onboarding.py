@@ -215,9 +215,7 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
             "Закончи вопросом «Хочешь на бесплатный пробный урок?» на языке ученика."
         )
     if step == "schedule_trial":
-        return (
-            "Уточни недостающие данные о времени без вводной оценки или похвалы."
-        )
+        return "Уточни недостающие данные о времени без вводной оценки или похвалы."
     return NOT_GIVEN
 
 
@@ -260,6 +258,23 @@ class GoalTool:
     @property
     def questions(self) -> dict[Topic, QuestionStatus]:
         return self.profile.questions(self.events)
+
+    @property
+    def standalone_level(self) -> SelfAssessment | None:
+        questions = self.questions
+        if (
+            self.trial != "intro"
+            or not self.profile.goal
+            or questions.get("level") not in (None, "asked")
+            or "asked" not in (questions.get("experience"), questions.get("level"))
+            or "strength" in questions
+            or "weakness" in questions
+        ):
+            return None
+        answer = self.text.strip().rstrip(".!").upper()
+        if answer in ("A1", "A2", "B1", "B2", "C1", "C2"):
+            return answer
+        return None
 
     @property
     def step(self) -> NextStep:
@@ -342,6 +357,7 @@ class GoalTool:
             and goal_quote.casefold() in self.text.casefold()
         ):
             category = None
+        level = self.standalone_level or level
         if level == "retract":
             outcomes["level"] = "unknown"
         elif not level and not self.profile.self_reported_cefr:

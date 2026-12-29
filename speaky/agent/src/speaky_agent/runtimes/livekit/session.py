@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Literal, Protocol
 
 from livekit.agents import (
+    NOT_GIVEN,
     Agent,
     AgentSession,
     APIConnectOptions,
@@ -112,6 +113,9 @@ class LiveKit:
         tools: list[llm.Tool | llm.Toolset] = (
             [tool.save_goal, tool.record_profile] if can_save else []
         )
+        require_level = can_save and tool.standalone_level is not None
+        if require_level:
+            tools = [tool.record_profile]
         if can_save and tool.step == "schedule_trial":
             tools.append(tool.booking.schedule_trial_lesson)
         agent = Agent(
@@ -138,7 +142,15 @@ class LiveKit:
             async with model, session:
                 await start(session, agent)
                 await onboarding.guard(applied)
-                handle = session.generate_reply(user_input=user)
+                handle = session.generate_reply(
+                    user_input=user,
+                    tool_choice={
+                        "type": "function",
+                        "function": {"name": "record_profile"},
+                    }
+                    if require_level
+                    else NOT_GIVEN,
+                )
                 try:
                     await handle
                 except asyncio.CancelledError:
@@ -146,11 +158,13 @@ class LiveKit:
                     raise
                 if error := handle.exception():
                     raise error
+                if tool.outcome == Outcome.FAILED or (
+                    require_level and tool.outcome == Outcome.UNUSED
+                ):
+                    return [
+                        "Не удалось подтвердить сохранение данных. Давай попробуем ещё раз."
+                    ]
                 if tool.outcome != Outcome.UNUSED:
-                    if tool.outcome == Outcome.FAILED:
-                        return [
-                            "Не удалось подтвердить сохранение данных. Давай попробуем ещё раз."
-                        ]
                     if client.finish_reason != "tool_calls":
                         raise RuntimeError("Incomplete tool call")
                     profile = await onboarding.current_profile(
