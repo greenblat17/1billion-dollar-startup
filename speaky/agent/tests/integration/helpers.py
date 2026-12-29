@@ -13,7 +13,6 @@ from speaky_agent.domain.history import ConversationItem
 from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.persistence.database import Database
-from speaky_agent.infrastructure.persistence.delivery import PostgresDeliveries
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
 from speaky_agent.runtimes.text import Model, TextRuntime
@@ -78,11 +77,10 @@ class Controlled:
             self.closed += 1
 
 
-def controlled_app(runtime: TextRuntime, database: str) -> FastAPI:
+def controlled_app(runtime: TextRuntime) -> FastAPI:
     app = create_app()
     dependencies = TextDependencies(
         runtime,
-        record_delivery=PostgresDeliveries(Database(database, 5)).record,
         token=b"test-core",
         io_timeout=5,
         max_bytes=4096,
@@ -116,7 +114,7 @@ def client(
 ) -> TestClient:
     runtime = controlled_runtime(database, adapter, model=model, timeout=timeout)
     return TestClient(
-        controlled_app(runtime, database), base_url="https://agent", headers=HEADERS
+        controlled_app(runtime), base_url="https://agent", headers=HEADERS
     )
 
 

@@ -52,7 +52,7 @@ def interrupted_request(database: str, stage: str, pipe: Connection) -> None:
         await app(scope, receive, intercept)
 
     adapter = Paused()
-    app = controlled_app(controlled_runtime(database, adapter), database)
+    app = controlled_app(controlled_runtime(database, adapter))
     with TestClient(app):
         TestClient(lose_response, base_url="https://agent", headers=HEADERS).post(
             URL, json=batch("lost")

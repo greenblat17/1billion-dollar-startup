@@ -100,4 +100,4 @@ async def acknowledge(request: Request, deps: Dependencies) -> JSONResponse:
         receipt = data.to_domain()
     except ValueError:
         return error_response(ctx, 400, "INVALID_REQUEST")
-    return await execute(ctx, deps.record_delivery(receipt))
+    return await execute(ctx, deps.runtime.acknowledge(receipt))
