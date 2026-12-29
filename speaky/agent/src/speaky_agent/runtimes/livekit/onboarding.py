@@ -229,7 +229,14 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
                 "Достаточно одного дружеского вопроса до девяти слов. Начать можно с союза. "
                 "Можно попросить подсказать, если знает. Не уточняй пол и не проси оценить себя."
             )
-        if tool.text.strip().rstrip(".!").upper() == tool.profile.self_reported_cefr:
+        level = tool.profile.self_reported_cefr
+        answer = tool.text.strip().rstrip(".!").upper()
+        if level and answer in (
+            level,
+            f"У МЕНЯ {level}",
+            f"УРОВЕНЬ {level}",
+            f"МОЙ УРОВЕНЬ {level}",
+        ):
             return (
                 "По-свойски дай понять, что услышала, в пару слов от первого лица. "
                 f"Начни вопрос с союза. Не называй уровень второй раз. Выясни, {topic[step[0]]}. "
@@ -386,8 +393,9 @@ class GoalTool:
     async def save_goal(self, context: RunContext[None], category: Category) -> str:
         """Save a goal alone. For a goal AND profile facts use record_profile instead.
         Save corrections and refinements even with identical arguments. A skill alone is insufficient.
-        work: работа, study: учёба, travel: поездки, relocation: переезд, exams: экзамены,
-        everyday: повседневная жизнь. Use other only for a clear different goal. Never guess.
+        work: работа, study: учёба, travel: поездки, exams: экзамены,
+        relocation: переезд и обустройство на новом месте, включая бытовые дела,
+        everyday: обычная жизнь без привязки к обустройству. Use other only for a clear different goal. Never guess.
         """
         return await self._save(context, category, None)
 
@@ -414,8 +422,8 @@ class GoalTool:
         """Record all explicit facts, unknown answers and refusals in the latest message.
 
         Args:
-            category: New or corrected goal only, including a goal in the same message as other facts.
-            goal_quote: Exact words stating a new purpose in this message. Never repeat the existing goal.
+            category: New or corrected goal only, including a goal in the same message as other facts. Use the full message to identify the purpose. Settling in after a move, including managing daily errands independently, is relocation. For a work goal abroad use work. General daily communication is everyday.
+            goal_quote: Exact words including the context that motivates a new goal in this message. Never repeat the existing goal.
             level: Explicit current self-assessment only. «с нуля» = from_scratch. Use retract only for explicit withdrawal, never for «не знаю».
             experience: Verbatim quote about prior learning or use only. Never a goal, unknown or refusal.
             preferred_address: Exact name or form of address requested by the student.
