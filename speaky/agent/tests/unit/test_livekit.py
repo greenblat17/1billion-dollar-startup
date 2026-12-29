@@ -116,3 +116,19 @@ def test_phrasing_example_cannot_be_a_trial_offer() -> None:
         actual,
         "strength",
     )
+
+
+def test_scheduling_without_a_question_requests_time_in_plain_language() -> None:
+    assert prepare_reply(
+        ["Когда тебе удобно: укажи дату, точное время и часовой пояс."],
+        "schedule_trial",
+        answer_only=False,
+    ) == ("Когда удобно встретиться и в каком часовом поясе?", None)
+
+
+def test_scheduling_preserves_a_targeted_clarification() -> None:
+    clarification = "В семь утра или вечера?"
+    assert prepare_reply([clarification], "schedule_trial", answer_only=False) == (
+        clarification,
+        None,
+    )

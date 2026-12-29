@@ -31,7 +31,6 @@ from .onboarding import (
     instructions,
     reply_instructions,
 )
-from .trial import CLARIFY_TIME
 
 
 class TextSession(Protocol):
@@ -223,7 +222,9 @@ def prepare_reply(
         return "Не получилось сформулировать ответ. Давай попробуем ещё раз.", None
     before, question, _ = text.partition("?")
     if step == "schedule_trial":
-        return (before + question if question else CLARIFY_TIME), None
+        if not question:
+            return "Когда удобно встретиться и в каком часовом поясе?", None
+        return before + question, None
     if not question:
         return text, None
     # An example addressed to someone else is not a question for the learner.
