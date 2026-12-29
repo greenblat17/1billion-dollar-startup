@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Speaky Core text API
-  version: 1.0.0
+  version: 1.1.0
   description: Private Agent calls over TLS. Core owns the student profile and goal.
 servers:
   - url: https://core
@@ -93,6 +93,45 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/core/v1/students/{student_id}/execution:
+    put:
+      operationId: updateExecution
+      summary: Register, renew or release the trusted Agent execution
+      description: >
+        Use one stable operation_id per command across all three actions.
+        Retry the same student, action and tuple for the original ACK. An ACK
+        confirms that command only, never current authority. Changed input conflicts.
+        Agent supplies the confirmed UTC claim deadline with microsecond precision.
+        Register a higher epoch before writing. Renew only a live matching ID and
+        epoch with a later deadline. Release expires that generation or a higher
+        one, retaining the highest epoch. An older release is a successful no-op.
+        A goal write must match the complete registered tuple and be unexpired.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - $ref: '#/components/parameters/StudentPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExecutionWrite' }
+      responses:
+        '200':
+          description: Command committed, including a replay.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionAck' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -290,22 +329,39 @@ components:
           description: Stable ID unique per logical write within the trusted Agent.
           type: string
           minLength: 1
-        category_id:
-          description: Goal Map reference. TG-13 defines the catalog and valid entries.
-          type: string
-          minLength: 1
+        category_id: { $ref: '#/components/schemas/GoalCategory' }
         original_text: { type: string, minLength: 1 }
-        execution:
-          description: >
-            Agent runtime supplies this pre-registered fence outside model arguments.
-            Exclude it from business payload comparison. It cannot grant or renew a lease.
-          type: object
-          additionalProperties: false
-          required: [execution_id, execution_epoch, lease_expires_at]
-          properties:
-            execution_id: { $ref: '#/components/schemas/ID' }
-            execution_epoch: { type: integer, minimum: 1 }
-            lease_expires_at:
-              type: string
-              format: date-time
-              pattern: 'Z$'
+        execution: { $ref: '#/components/schemas/Execution' }
+    GoalCategory:
+      description: One explicit goal. Never use other to guess an unclear intention.
+      type: string
+      enum: [work, study, travel, relocation, exams, everyday, other]
+    Execution:
+      description: Trusted Agent claim outside model arguments. Goal writes never grant or extend it.
+      type: object
+      additionalProperties: false
+      required: [execution_id, execution_epoch, lease_expires_at]
+      properties:
+        execution_id: { $ref: '#/components/schemas/ID' }
+        execution_epoch: { type: integer, format: int64, minimum: 1 }
+        lease_expires_at:
+          type: string
+          format: date-time
+          x-go-type: string
+          pattern: 'Z$'
+    ExecutionWrite:
+      type: object
+      additionalProperties: false
+      required: [operation_id, action, execution]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+        action: { type: string, enum: [register, renew, release] }
+        execution: { $ref: '#/components/schemas/Execution' }
+    ExecutionAck:
+      type: object
+      additionalProperties: false
+      required: [operation_id, student_id, status]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+        student_id: { $ref: '#/components/schemas/ID' }
+        status: { type: string, enum: [completed] }

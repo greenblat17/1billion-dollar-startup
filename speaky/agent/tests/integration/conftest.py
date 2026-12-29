@@ -17,6 +17,15 @@ from speaky_agent.infrastructure.persistence.database import Database
 
 @pytest.fixture(scope="session")
 def database() -> Iterator[str]:
+    yield from private_database()
+
+
+@pytest.fixture
+def migration_database() -> Iterator[str]:
+    yield from private_database()
+
+
+def private_database() -> Iterator[str]:
     password = secrets.token_hex(24)
     container = subprocess.check_output(
         [

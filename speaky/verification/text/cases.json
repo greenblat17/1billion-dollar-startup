@@ -1,5 +1,32 @@
 [
   {
+    "name": "execution-register",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/execution",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "f1", "action": "register", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "status": 200,
+    "response": {"student_id": "s1", "operation_id": "f1", "status": "completed"}
+  },
+  {
+    "name": "execution-renew",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/execution",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "f2", "action": "renew", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:05:05Z"}},
+    "status": 200,
+    "response": {"student_id": "s1", "operation_id": "f2", "status": "completed"}
+  },
+  {
+    "name": "execution-release",
+    "method": "PUT",
+    "path": "/internal/core/v1/students/s1/execution",
+    "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
+    "body": {"operation_id": "f3", "action": "release", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:05:05Z"}},
+    "status": 200,
+    "response": {"student_id": "s1", "operation_id": "f3", "status": "completed"}
+  },
+  {
     "name": "start",
     "method": "POST",
     "path": "/internal/agent/v1/text-turns",
@@ -171,9 +198,9 @@
     "method": "PUT",
     "path": "/internal/core/v1/students/s1/goal",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
-    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "body": {"operation_id": "op1", "category_id": "everyday", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
     "status": 200,
-    "response": {"student_id": "s1", "operation_id": "op1", "status": "completed", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить"}}
+    "response": {"student_id": "s1", "operation_id": "op1", "status": "completed", "goal": {"goal_id": "g1", "category_id": "everyday", "original_text": "Хочу говорить"}}
   },
   {
     "name": "timeout-after-commit",
@@ -181,7 +208,7 @@
     "path": "/internal/core/v1/operations/op1",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
     "status": 200,
-    "response": {"student_id": "s1", "operation_id": "op1", "status": "completed", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить"}}
+    "response": {"student_id": "s1", "operation_id": "op1", "status": "completed", "goal": {"goal_id": "g1", "category_id": "everyday", "original_text": "Хочу говорить"}}
   },
   {
     "name": "goal-running",
@@ -196,7 +223,7 @@
     "method": "PUT",
     "path": "/internal/core/v1/students/s1/goal",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
-    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Иное", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "body": {"operation_id": "op1", "category_id": "everyday", "original_text": "Иное", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
     "status": 409,
     "response": {"request_id": "op1", "correlation_id": "trace-1", "error": {"code": "IDEMPOTENCY_CONFLICT", "message": "idempotency conflict", "retryable": false}}
   },
@@ -205,7 +232,7 @@
     "method": "PUT",
     "path": "/internal/core/v1/students/s1/goal",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
-    "body": {"operation_id": "op3", "category_id": "fixture-category", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2000-01-01T00:00:00Z"}},
+    "body": {"operation_id": "op3", "category_id": "everyday", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2000-01-01T00:00:00Z"}},
     "status": 403,
     "response": {"request_id": "op3", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
   },
@@ -215,7 +242,7 @@
     "path": "/internal/core/v1/students/s1/context",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
     "status": 200,
-    "response": {"student_id": "s1", "current_cefr": null, "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить"}}
+    "response": {"student_id": "s1", "current_cefr": null, "goal": {"goal_id": "g1", "category_id": "everyday", "original_text": "Хочу говорить"}}
   },
   {
     "name": "level-only",
@@ -230,18 +257,18 @@
     "method": "PUT",
     "path": "/internal/core/v1/students/s1/goal",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
-    "body": {"operation_id": "op2", "category_id": "fixture-category", "original_text": "Хочу говорить на работе", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "body": {"operation_id": "op2", "category_id": "work", "original_text": "Хочу говорить на работе", "execution": {"execution_id": "t2", "execution_epoch": 1, "lease_expires_at": "2030-01-02T03:04:05Z"}},
     "status": 200,
-    "response": {"student_id": "s1", "operation_id": "op2", "status": "completed", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить на работе"}}
+    "response": {"student_id": "s1", "operation_id": "op2", "status": "completed", "goal": {"goal_id": "g1", "category_id": "work", "original_text": "Хочу говорить на работе"}}
   },
   {
     "name": "repeat-first",
     "method": "PUT",
     "path": "/internal/core/v1/students/s1/goal",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
-    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 2, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "body": {"operation_id": "op1", "category_id": "everyday", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 2, "lease_expires_at": "2030-01-02T03:04:05Z"}},
     "status": 200,
-    "response": {"student_id": "s1", "operation_id": "op1", "status": "completed", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить"}}
+    "response": {"student_id": "s1", "operation_id": "op1", "status": "completed", "goal": {"goal_id": "g1", "category_id": "everyday", "original_text": "Хочу говорить"}}
   },
   {
     "name": "latest",
@@ -249,7 +276,7 @@
     "path": "/internal/core/v1/students/s1/context",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
     "status": 200,
-    "response": {"student_id": "s1", "current_cefr": "B1", "goal": {"goal_id": "g1", "category_id": "fixture-category", "original_text": "Хочу говорить на работе"}}
+    "response": {"student_id": "s1", "current_cefr": "B1", "goal": {"goal_id": "g1", "category_id": "work", "original_text": "Хочу говорить на работе"}}
   },
   {
     "name": "accepted",
@@ -347,7 +374,7 @@
     "method": "PUT",
     "path": "/internal/core/v1/students/s1/goal",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
-    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Хочу говорить"},
+    "body": {"operation_id": "op1", "category_id": "everyday", "original_text": "Хочу говорить"},
     "invalid": "request",
     "status": 400,
     "response": {"request_id": "op1", "correlation_id": "trace-1", "error": {"code": "INVALID_REQUEST", "message": "invalid request", "retryable": false}}
@@ -393,7 +420,7 @@
     "method": "PUT",
     "path": "/internal/core/v1/students/s2/goal",
     "headers": {"X-Student-ID": "s1", "X-Correlation-ID": "trace-1", "Authorization": "Bearer test-agent-to-core"},
-    "body": {"operation_id": "op1", "category_id": "fixture-category", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 2, "lease_expires_at": "2030-01-02T03:04:05Z"}},
+    "body": {"operation_id": "op1", "category_id": "everyday", "original_text": "Хочу говорить", "execution": {"execution_id": "t2", "execution_epoch": 2, "lease_expires_at": "2030-01-02T03:04:05Z"}},
     "status": 403,
     "response": {"request_id": "op1", "correlation_id": "trace-1", "error": {"code": "FORBIDDEN", "message": "forbidden", "retryable": false}}
   },

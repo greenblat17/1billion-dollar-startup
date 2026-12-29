@@ -8,6 +8,7 @@ package generated
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 const createIfAbsent = `-- name: CreateIfAbsent :exec
@@ -30,6 +31,24 @@ func (q *Queries) FindStudent(ctx context.Context, telegramUserID int64) (string
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockExecution = `-- name: LockExecution :one
+SELECT execution_id, execution_epoch, lease_expires_at FROM core.students
+WHERE id = $1 AND deletion_requested_at IS NULL FOR UPDATE
+`
+
+type LockExecutionRow struct {
+	ExecutionID    sql.NullString
+	ExecutionEpoch sql.NullInt64
+	LeaseExpiresAt sql.NullTime
+}
+
+func (q *Queries) LockExecution(ctx context.Context, id string) (LockExecutionRow, error) {
+	row := q.db.QueryRowContext(ctx, lockExecution, id)
+	var i LockExecutionRow
+	err := row.Scan(&i.ExecutionID, &i.ExecutionEpoch, &i.LeaseExpiresAt)
+	return i, err
 }
 
 const lockStudentForTurn = `-- name: LockStudentForTurn :one
@@ -70,4 +89,141 @@ func (q *Queries) ReadContext(ctx context.Context, id string) (ReadContextRow, e
 		&i.OriginalText,
 	)
 	return i, err
+}
+
+const readExecutionOperation = `-- name: ReadExecutionOperation :one
+SELECT operation_id, student_id, action, execution_id, execution_epoch, lease_expires_at FROM core.execution_operations WHERE operation_id = $1
+`
+
+func (q *Queries) ReadExecutionOperation(ctx context.Context, operationID string) (CoreExecutionOperation, error) {
+	row := q.db.QueryRowContext(ctx, readExecutionOperation, operationID)
+	var i CoreExecutionOperation
+	err := row.Scan(
+		&i.OperationID,
+		&i.StudentID,
+		&i.Action,
+		&i.ExecutionID,
+		&i.ExecutionEpoch,
+		&i.LeaseExpiresAt,
+	)
+	return i, err
+}
+
+const readGoalOperation = `-- name: ReadGoalOperation :one
+SELECT o.operation_id, o.student_id, o.goal_id, o.category_id, o.original_text FROM core.goal_operations o JOIN core.students s ON s.id = o.student_id
+WHERE operation_id = $1 AND s.deletion_requested_at IS NULL
+`
+
+func (q *Queries) ReadGoalOperation(ctx context.Context, operationID string) (CoreGoalOperation, error) {
+	row := q.db.QueryRowContext(ctx, readGoalOperation, operationID)
+	var i CoreGoalOperation
+	err := row.Scan(
+		&i.OperationID,
+		&i.StudentID,
+		&i.GoalID,
+		&i.CategoryID,
+		&i.OriginalText,
+	)
+	return i, err
+}
+
+const recordExecution = `-- name: RecordExecution :execrows
+INSERT INTO core.execution_operations (operation_id, student_id, action, execution_id, execution_epoch, lease_expires_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (operation_id) DO NOTHING
+`
+
+type RecordExecutionParams struct {
+	OperationID    string
+	StudentID      string
+	Action         string
+	ExecutionID    string
+	ExecutionEpoch int64
+	LeaseExpiresAt time.Time
+}
+
+func (q *Queries) RecordExecution(ctx context.Context, arg RecordExecutionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordExecution,
+		arg.OperationID,
+		arg.StudentID,
+		arg.Action,
+		arg.ExecutionID,
+		arg.ExecutionEpoch,
+		arg.LeaseExpiresAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const recordGoal = `-- name: RecordGoal :execrows
+INSERT INTO core.goal_operations (operation_id, student_id, goal_id, category_id, original_text)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (operation_id) DO NOTHING
+`
+
+type RecordGoalParams struct {
+	OperationID  string
+	StudentID    string
+	GoalID       string
+	CategoryID   string
+	OriginalText string
+}
+
+func (q *Queries) RecordGoal(ctx context.Context, arg RecordGoalParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordGoal,
+		arg.OperationID,
+		arg.StudentID,
+		arg.GoalID,
+		arg.CategoryID,
+		arg.OriginalText,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setExecution = `-- name: SetExecution :exec
+UPDATE core.students SET execution_id = $2, execution_epoch = $3, lease_expires_at = $4
+WHERE id = $1
+`
+
+type SetExecutionParams struct {
+	ID             string
+	ExecutionID    sql.NullString
+	ExecutionEpoch sql.NullInt64
+	LeaseExpiresAt sql.NullTime
+}
+
+func (q *Queries) SetExecution(ctx context.Context, arg SetExecutionParams) error {
+	_, err := q.db.ExecContext(ctx, setExecution,
+		arg.ID,
+		arg.ExecutionID,
+		arg.ExecutionEpoch,
+		arg.LeaseExpiresAt,
+	)
+	return err
+}
+
+const upsertGoal = `-- name: UpsertGoal :one
+INSERT INTO core.learning_goals (student_id, category_id, original_text)
+VALUES ($1, $2, $3)
+ON CONFLICT (student_id) WHERE active DO UPDATE
+SET category_id = EXCLUDED.category_id, original_text = EXCLUDED.original_text
+RETURNING id
+`
+
+type UpsertGoalParams struct {
+	StudentID    string
+	CategoryID   string
+	OriginalText string
+}
+
+func (q *Queries) UpsertGoal(ctx context.Context, arg UpsertGoalParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, upsertGoal, arg.StudentID, arg.CategoryID, arg.OriginalText)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }

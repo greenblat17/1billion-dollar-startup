@@ -1,12 +1,15 @@
 from importlib.resources import files
 
-import speaky_agent
+import migrations
+
 from speaky_agent.main import app, create_app
 
 
 def test_agent_package_includes_migration() -> None:
-    schema = files(speaky_agent).joinpath("infrastructure/persistence/schema.sql")
-    assert schema.is_file()
+    root = files(migrations)
+    assert root.joinpath("env.py").is_file()
+    assert root.joinpath("versions/0001_initial_schema.py").is_file()
+    assert root.joinpath("versions/0002_onboarding.py").is_file()
 
 
 def test_app_instances_do_not_share_overrides() -> None:

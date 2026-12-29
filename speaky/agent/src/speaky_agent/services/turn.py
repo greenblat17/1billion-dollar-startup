@@ -1,5 +1,4 @@
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Protocol
 from uuid import uuid4
 
@@ -14,9 +13,9 @@ class TurnRepository(Protocol):
     async def fail(self, claim: Claim) -> None: ...
 
 
-@dataclass(frozen=True)
 class TurnService:
-    repository: TurnRepository
+    def __init__(self, repository: TurnRepository) -> None:
+        self.repository = repository
 
     async def lookup(self, student_id: StudentID, request_id: RequestID) -> Result:
         return await self.repository.lookup(student_id, request_id)

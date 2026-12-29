@@ -2,9 +2,9 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import psycopg
+from migrations import run_locked, upgrade
 
 
 @dataclass(frozen=True)
@@ -19,9 +19,8 @@ class Database:
                 yield db
 
     async def migrate(self) -> None:
-        async with self.transaction() as db:
-            await db.execute("SELECT pg_advisory_xact_lock(8799301)")
-            await db.execute(Path(__file__).with_name("schema.sql").read_bytes())
+        async with asyncio.timeout(self.timeout):
+            await run_locked(self.dsn, upgrade)
 
 
 POSTGRES_TIMEOUT_SECONDS = 2.0

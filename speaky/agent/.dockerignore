@@ -4,6 +4,8 @@
 !uv.lock
 !src/
 !src/**
+!migrations/
+!migrations/**
 **/.env*
 **/__pycache__/
 **/*.py[cod]

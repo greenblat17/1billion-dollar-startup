@@ -13,3 +13,11 @@ type Goal struct {
 	CategoryID   string
 	OriginalText string
 }
+
+type GoalWrite struct {
+	StudentID    StudentID
+	OperationID  OperationID
+	CategoryID   string
+	OriginalText string
+	Execution    Execution
+}

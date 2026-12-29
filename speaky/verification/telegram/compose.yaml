@@ -1,0 +1,134 @@
+x-core: &core
+  image: ${COMPOSE_PROJECT_NAME}-core
+  pull_policy: never
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+  volumes:
+    - ${TG11_TLS}:/tls:ro
+
+x-core-env: &core-env
+  DATABASE_URL: postgresql://core:${CORE_PASSWORD}@postgres/speaky?sslmode=disable
+  SSL_CERT_FILE: /tls/cert.pem
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_DB: speaky
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      CORE_PASSWORD: ${CORE_PASSWORD}
+      AGENT_PASSWORD: ${AGENT_PASSWORD}
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ../../infra/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "speaky"]
+      interval: 1s
+      timeout: 2s
+      retries: 45
+
+  migrate:
+    image: ${COMPOSE_PROJECT_NAME}-core
+    pull_policy: never
+    command: [migrate]
+    environment: *core-env
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  core:
+    <<: *core
+    build: ../../core
+    environment:
+      <<: *core-env
+      CORE_CONTEXT_ADDR: ":8443"
+      CORE_CONTEXT_TIMEOUT: 5s
+      CORE_TLS_CERT_FILE: /tls/cert.pem
+      CORE_TLS_KEY_FILE: /tls/key.pem
+      AGENT_TO_CORE_TOKEN: ${AGENT_TO_CORE_TOKEN}
+
+  agent:
+    image: ${COMPOSE_PROJECT_NAME}-agent
+    pull_policy: never
+    build: ../../agent
+    depends_on:
+      core: {condition: service_started}
+    volumes:
+      - ${TG11_TLS}:/tls:ro
+    command:
+      - sh
+      - -ec
+      - |
+        touch /tmp/agent.lock
+        exec /app/.venv/bin/uvicorn speaky_agent.main:app --host 0.0.0.0 --port 8000 \
+          --ssl-certfile /tls/cert.pem --ssl-keyfile /tls/key.pem --no-proxy-headers
+    environment:
+      DATABASE_URL: postgresql://agent:${AGENT_PASSWORD}@postgres/speaky?sslmode=disable
+      SSL_CERT_FILE: /tls/cert.pem
+      CORE_URL: https://core:8443
+      CORE_TO_AGENT_TOKEN: ${CORE_TO_AGENT_TOKEN}
+      AGENT_TO_CORE_TOKEN: ${AGENT_TO_CORE_TOKEN}
+      OPENROUTER_API_KEY: ${TG11_MODEL_KEY}
+      AGENT_LOCK_FILE: /tmp/agent.lock
+      AGENT_MODEL: synthetic
+      AGENT_IO_TIMEOUT: "10"
+      AGENT_TURN_TIMEOUT: "20"
+      AGENT_LEASE_SECONDS: "30"
+      AGENT_MAX_BODY_BYTES: "65536"
+      AGENT_MODEL_RETRIES: "0"
+    healthcheck:
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - |
+          import urllib.request
+          for url in ('https://agent:8000', 'http://core:8080'):
+              urllib.request.urlopen(url + '/health/ready', timeout=2).close()
+      interval: 2s
+      timeout: 6s
+      retries: 30
+
+  boundary:
+    image: python:3.12.10-slim-bookworm
+    networks:
+      default:
+        aliases: [api.telegram.org, openrouter.ai]
+    volumes:
+      - ${TG11_TLS}:/tls:ro
+      - ./boundary.py:/boundary.py:ro
+    command: [python, -u, /boundary.py]
+    environment:
+      CASE: ${TG11_CASE}
+      FACT: ${TG11_FACT}
+      CHAT: ${TG11_CHAT}
+
+  poll:
+    <<: *core
+    command: [poll]
+    depends_on:
+      agent: {condition: service_healthy}
+      boundary: {condition: service_started}
+    environment:
+      <<: *core-env
+      TELEGRAM_BOT_TOKEN: ${TG11_BOT}
+      TELEGRAM_POLL_TIMEOUT: 2s
+
+  worker:
+    <<: *core
+    command: [worker]
+    depends_on:
+      agent: {condition: service_healthy}
+    environment:
+      <<: *core-env
+      TELEGRAM_BOT_TOKEN: ${TG11_BOT}
+      TELEGRAM_SEND_TIMEOUT: 5s
+      AGENT_BASE_URL: https://agent:8000
+      CORE_TO_AGENT_TOKEN: ${CORE_TO_AGENT_TOKEN}
+      CORE_AGENT_TIMEOUT: 25s
+      CORE_AGENT_MAX_CALLS: "3"
+
+networks:
+  default:
+    internal: true
+volumes:
+  data:

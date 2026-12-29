@@ -5,6 +5,7 @@ import tomllib
 
 HERE = Path(__file__).parent
 STUDENTS = "internal/students"
+CLIENT = "internal/telegram/clients/agent"
 HANDLERS = STUDENTS + "/handlers"
 REPOSITORY = STUDENTS + "/repository"
 SERVICE = STUDENTS + "/service"
@@ -38,6 +39,10 @@ def core_fixtures(core, binary, run):
             [REPOSITORY, "database/sql", "github.com/jackc/pgx/v5"],
             "HANDLER-DB",
         ),
+        ("internal/telegram/handlers", CLIENT, [], "TRANSPORT"),
+        ("internal/telegram/service", ENTITY, [CLIENT], "TRANSPORT"),
+        (CLIENT, "net/http", [HANDLERS, "github.com/go-chi/chi/v5", "internal/studentapi"], "TRANSPORT"),
+        (CLIENT, ENTITY, [REPOSITORY, "database/sql", "github.com/jackc/pgx/v5"], "LAYER"),
         ("internal/telegram", SERVICE, [DB], "PRIVATE"),
         (HANDLERS, ENTITY, [DB], "PRIVATE"),
         (SERVICE, ENTITY, [REPOSITORY, "database/sql", "internal/app/api"], "LAYER"),

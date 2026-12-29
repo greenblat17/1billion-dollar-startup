@@ -14,16 +14,17 @@ type Client interface {
 }
 
 type Runner struct {
-	client  Client
-	service *service.Service
+	client     Client
+	service    *service.Service
+	dispatcher *service.Dispatcher
 }
 
-func NewRunner(client Client, svc *service.Service) *Runner {
-	return &Runner{client: client, service: svc}
+func NewRunner(client Client, svc *service.Service, dispatcher *service.Dispatcher) *Runner {
+	return &Runner{client: client, service: svc, dispatcher: dispatcher}
 }
 
 func (w *Runner) Run(ctx context.Context) (err error) {
-	if err := w.service.RecoverPending(ctx, true); err != nil {
+	if err := w.recover(ctx, true); err != nil {
 		return err
 	}
 	if err := w.client.Start(ctx); err != nil {
@@ -37,9 +38,19 @@ func (w *Runner) Run(ctx context.Context) (err error) {
 		case <-ctx.Done():
 			return nil
 		case <-sweep.C:
-			if err := w.service.RecoverPending(ctx, false); err != nil {
+			if err := w.recover(ctx, false); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+func (w *Runner) recover(ctx context.Context, startup bool) error {
+	if err := w.service.RecoverPending(ctx, startup); err != nil {
+		return err
+	}
+	if w.dispatcher != nil {
+		return w.dispatcher.Recover(ctx, startup)
+	}
+	return nil
 }

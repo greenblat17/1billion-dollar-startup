@@ -1,7 +1,7 @@
 import asyncio
-from collections.abc import Sequence
 from threading import Event
 from typing import Any
+from unittest.mock import AsyncMock
 
 import psycopg
 from fastapi import FastAPI
@@ -9,13 +9,14 @@ from fastapi.testclient import TestClient
 
 from speaky_agent.api.dependencies import TextDependencies, get_text_dependencies
 from speaky_agent.dependencies import build_runtime
-from speaky_agent.domain.history import HistoryItem
-from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.history import ConversationItem
+from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
 from speaky_agent.runtimes.text import Model, TextRuntime
+from speaky_agent.services.onboarding import Onboarding
 
 URL = "/internal/agent/v1/text-turns"
 HEADERS = {
@@ -39,10 +40,13 @@ def batch(key: str, student: str = "A") -> dict[str, Any]:
 
 class Controlled:
     def __init__(self) -> None:
+        self.lookup_goal = AsyncMock(side_effect=AssertionError)
+        self.execution = AsyncMock(side_effect=AssertionError)
+        self.save = AsyncMock(side_effect=AssertionError)
         self.level = "A1"
         self.down = False
         self.fail = False
-        self.calls: list[tuple[Profile, list[HistoryItem]]] = []
+        self.calls: list[tuple[Profile, list[ConversationItem]]] = []
         self.closed = 0
         self.entered = Event()
         self.release = Event()
@@ -55,9 +59,10 @@ class Controlled:
         return Profile(self.level, student_id)
 
     async def generate(
-        self, profile: Profile, history: Sequence[HistoryItem], incoming: Start | Batch
+        self, context: StudentContext, incoming: Start | Batch, onboarding: Onboarding
     ) -> list[str]:
-        self.calls.append((profile, list(history)))
+        profile = context.profile
+        self.calls.append((profile, list(context.history)))
         try:
             if profile.goal == "A":
                 self.entered.set()

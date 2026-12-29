@@ -11,7 +11,7 @@ import (
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/handlers"
 )
 
-func AgentRoutes(students handlers.ContextService, token string, timeout time.Duration) http.Handler {
+func AgentRoutes(students handlers.StudentService, token string, timeout time.Duration) http.Handler {
 	router := chi.NewRouter()
 	router.Use(handlers.ResponseHeaders, auth.Bearer(token, handlers.Unauthenticated))
 	return studentapi.HandlerWithOptions(handlers.New(students, timeout), studentapi.ChiServerOptions{

@@ -82,3 +82,92 @@ func (p *Postgres) RegisterStudent(ctx context.Context, userID int64) (entity.St
 	}
 	return id, nil
 }
+
+func (p *Postgres) LockExecution(ctx context.Context, id entity.StudentID) (entity.Execution, error) {
+	tx, err := db.RequireTransaction(ctx, p.pool)
+	if err != nil {
+		return entity.Execution{}, err
+	}
+	row, err := generated.New(tx).LockExecution(ctx, string(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.Execution{}, entity.ErrNotFound
+	}
+	if err != nil {
+		return entity.Execution{}, fmt.Errorf("lock execution: %w", err)
+	}
+	return entity.Execution{ID: entity.ExecutionID(row.ExecutionID.String), Epoch: row.ExecutionEpoch.Int64, Deadline: row.LeaseExpiresAt.Time.UTC()}, nil
+}
+
+func (p *Postgres) ExecutionOperation(ctx context.Context, id entity.OperationID) (entity.ExecutionCommand, error) {
+	row, err := p.queries(ctx).ReadExecutionOperation(ctx, string(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.ExecutionCommand{}, entity.ErrNotFound
+	}
+	if err != nil {
+		return entity.ExecutionCommand{}, fmt.Errorf("read execution operation: %w", err)
+	}
+	return entity.ExecutionCommand{
+		StudentID: entity.StudentID(row.StudentID), OperationID: id, Action: entity.Action(row.Action),
+		Execution: entity.Execution{ID: entity.ExecutionID(row.ExecutionID), Epoch: row.ExecutionEpoch, Deadline: row.LeaseExpiresAt.UTC()},
+	}, nil
+}
+
+func (p *Postgres) SaveExecution(ctx context.Context, cmd entity.ExecutionCommand, next entity.Execution) error {
+	tx, err := db.RequireTransaction(ctx, p.pool)
+	if err != nil {
+		return err
+	}
+	q := generated.New(tx)
+	count, err := q.RecordExecution(ctx, generated.RecordExecutionParams{
+		OperationID: string(cmd.OperationID), StudentID: string(cmd.StudentID), Action: string(cmd.Action),
+		ExecutionID: string(cmd.Execution.ID), ExecutionEpoch: cmd.Execution.Epoch, LeaseExpiresAt: cmd.Execution.Deadline,
+	})
+	if err != nil {
+		return fmt.Errorf("record execution operation: %w", err)
+	}
+	if count == 0 {
+		return entity.ErrIdentityMismatch
+	}
+	return q.SetExecution(ctx, generated.SetExecutionParams{
+		ID: string(cmd.StudentID), ExecutionID: sql.NullString{String: string(next.ID), Valid: true},
+		ExecutionEpoch: sql.NullInt64{Int64: next.Epoch, Valid: true}, LeaseExpiresAt: sql.NullTime{Time: next.Deadline, Valid: true},
+	})
+}
+
+func (p *Postgres) GoalOperation(ctx context.Context, student entity.StudentID, id entity.OperationID) (entity.Goal, error) {
+	row, err := p.queries(ctx).ReadGoalOperation(ctx, string(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.Goal{}, entity.ErrNotFound
+	}
+	if err != nil {
+		return entity.Goal{}, fmt.Errorf("read goal operation: %w", err)
+	}
+	if row.StudentID != string(student) {
+		return entity.Goal{}, entity.ErrIdentityMismatch
+	}
+	return entity.Goal{GoalID: row.GoalID, CategoryID: row.CategoryID, OriginalText: row.OriginalText}, nil
+}
+
+func (p *Postgres) SaveGoal(ctx context.Context, cmd entity.GoalWrite) (entity.Goal, error) {
+	tx, err := db.RequireTransaction(ctx, p.pool)
+	if err != nil {
+		return entity.Goal{}, err
+	}
+	q := generated.New(tx)
+	id, err := q.UpsertGoal(ctx, generated.UpsertGoalParams{
+		StudentID: string(cmd.StudentID), CategoryID: cmd.CategoryID, OriginalText: cmd.OriginalText,
+	})
+	if err != nil {
+		return entity.Goal{}, fmt.Errorf("upsert goal: %w", err)
+	}
+	count, err := q.RecordGoal(ctx, generated.RecordGoalParams{
+		OperationID: string(cmd.OperationID), StudentID: string(cmd.StudentID), GoalID: id, CategoryID: cmd.CategoryID, OriginalText: cmd.OriginalText,
+	})
+	if err != nil {
+		return entity.Goal{}, fmt.Errorf("record goal operation: %w", err)
+	}
+	if count == 0 {
+		return entity.Goal{}, entity.ErrIdentityMismatch
+	}
+	return entity.Goal{GoalID: id, CategoryID: cmd.CategoryID, OriginalText: cmd.OriginalText}, nil
+}

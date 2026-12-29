@@ -113,6 +113,12 @@ def check_goals(cases):
     assert level["current_cefr"] == "B1" and level["goal"] is None
     assert cases["missing-student"]["status"] == 404
 
+    for action in ("register", "renew", "release"):
+        command = cases["execution-" + action]
+        assert command["method"] == "PUT" and command["path"] == student_path + "/execution"
+        assert command["body"]["action"] == action and command["status"] == 200
+        assert command["response"]["operation_id"] == command["body"]["operation_id"]
+
     first = cases["write"]
     second = cases["refine"]
     replay = cases["repeat-first"]

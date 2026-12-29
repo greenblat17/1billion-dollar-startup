@@ -44,3 +44,15 @@ func (j *River[Tx]) NeedsReplacement(ctx context.Context, tx Tx, id entity.JobID
 		return true, nil
 	}
 }
+
+func (j *River[Tx]) Dispatch(ctx context.Context, tx Tx, d entity.Dispatch) (entity.JobID, error) {
+	queue := worker.AgentQueue
+	if d.DeliveryID != "" {
+		queue = worker.DeliveryQueue
+	}
+	job, err := j.client.InsertTx(ctx, tx, worker.DispatchArgs(d), &river.InsertOpts{Queue: queue, MaxAttempts: 1})
+	if err != nil {
+		return 0, err
+	}
+	return entity.JobID(job.Job.ID), nil
+}

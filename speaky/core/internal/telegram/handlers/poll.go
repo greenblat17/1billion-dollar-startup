@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/clients/botapi"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/entity"
-	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/handlers/botapi"
 )
 
 type Poller struct {

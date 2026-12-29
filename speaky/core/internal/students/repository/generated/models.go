@@ -4,4 +4,23 @@
 
 package generated
 
-import ()
+import (
+	"time"
+)
+
+type CoreExecutionOperation struct {
+	OperationID    string
+	StudentID      string
+	Action         string
+	ExecutionID    string
+	ExecutionEpoch int64
+	LeaseExpiresAt time.Time
+}
+
+type CoreGoalOperation struct {
+	OperationID  string
+	StudentID    string
+	GoalID       string
+	CategoryID   string
+	OriginalText string
+}
