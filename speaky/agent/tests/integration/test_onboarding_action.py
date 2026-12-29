@@ -141,3 +141,33 @@ def test_refusal_to_estimate_level_before_a_counterquestion_survives_restart() -
             "experience": "answered",
             "level": "declined",
         }
+
+
+def test_unexpected_difficulty_defers_offer_until_the_student_continues(
+    db: psycopg.Connection,
+) -> None:
+    core = ProfileAPI()
+    core.profile["self_reported_cefr"] = "A2"
+    text = "Когда называют номер заказа, я путаю цифры."
+    dialogue = Dialogue(
+        reports={
+            text: {
+                "skills": [
+                    {
+                        "skill": "listening",
+                        "assessment": "weakness",
+                        "description": "путаю цифры",
+                    }
+                ]
+            }
+        }
+    )
+    with application(core, dialogue) as api:
+        assert send(api, "1", GOAL) == "Что уже получается?"
+        assert "?" not in send(api, "2", text)
+        assert facts(dialogue)["step"] == "support"
+    with application(core, dialogue) as api:
+        assert send(api, "3", "/start") == OFFER
+    assert db.execute(
+        "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
+    ).fetchall() == [(["strength"],), ([],), (["trial"],)]

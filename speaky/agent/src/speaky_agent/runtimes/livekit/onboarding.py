@@ -238,14 +238,17 @@ class GoalTool:
         if isinstance(step, tuple) or step in ("offer_trial", "offered"):
             if "?" in self.text or "？" in self.text:
                 return "reply"
-        if isinstance(step, tuple):
+        # If a learner answers a question about strengths with a difficulty,
+        # acknowledge that detour before moving to the offer.
+        if isinstance(step, tuple) or (
+            step == "offer_trial" and self.questions.get("strength") == "asked"
+        ):
             if any(
                 item.assessment == "weakness" and item not in self.initial_skills
                 for item in self.profile.self_reported_skills
             ):
                 return "support"
-            return step[0]
-        return step
+        return step[0] if isinstance(step, tuple) else step
 
     @function_tool
     async def save_goal(self, context: RunContext[None], category: Category) -> str:
