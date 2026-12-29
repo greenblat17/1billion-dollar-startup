@@ -189,6 +189,9 @@ class LiveKit:
                     and item.text_content
                     and not item.interrupted
                 ]
+                if step == "offer_trial" and " ".join(replies).count("?") > 1:
+                    # Only the invitation may be answered by the next short "yes".
+                    return ["Хочешь попробовать бесплатный пробный урок?"]
                 if step == "schedule_trial":
                     first, question, _ = " ".join(replies).partition("?")
                     return [first + question if question else CLARIFY_TIME]

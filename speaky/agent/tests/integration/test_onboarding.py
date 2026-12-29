@@ -207,13 +207,26 @@ def application(core: StudentAPI, dialogue: Dialogue) -> TestClient:
 
 
 def send(
-    api: TestClient, key: str, text: str, status: int = 200, *, acknowledge: bool = True
+    api: TestClient,
+    key: str,
+    text: str | list[str],
+    status: int = 200,
+    *,
+    acknowledge: bool = True,
 ) -> str:
     ids = {"message_id": key, "update_id": key}
     incoming = (
         {"type": "start", **ids}
         if text == "/start"
-        else {"type": "batch", "messages": [dict(ids, text=text)]}
+        else {
+            "type": "batch",
+            "messages": [dict(ids, text=text)]
+            if isinstance(text, str)
+            else [
+                dict(message_id=f"{key}{i}", update_id=f"{key}{i}", text=part)
+                for i, part in enumerate(text)
+            ],
+        }
     )
     response = api.post(
         URL, json={"request_id": key, "student_id": "A", "input": incoming}

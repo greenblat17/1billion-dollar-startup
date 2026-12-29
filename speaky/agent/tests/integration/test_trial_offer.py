@@ -162,6 +162,8 @@ def test_return_to_scheduling_keeps_one_question(
 @pytest.mark.parametrize(
     ("reply", "quote", "consented"),
     [
+        ("Не хочу упражнений\nсразу на пробный", "сразу на пробный", True),
+        ("Не хочу на пробный\nзавтра в 19:00 по Москве", "хочу на пробный", False),
         ("Не хочу упражнений, сразу на пробный", "сразу на пробный", True),
         ("Не хочу обсуждать, сразу на пробный", "сразу на пробный", True),
         ("Не хочу на пробный", "хочу на пробный", False),
@@ -184,7 +186,7 @@ def test_request_after_level_question(
         monkeypatch.setattr(test_onboarding, "NEXT", "Какой у тебя уровень?")
         send(api, "1", test_onboarding.GOAL)
         assert facts(dialogue)["step"] == ["experience", "level"]
-        send(api, "2", reply)
+        send(api, "2", reply.splitlines() if "\n" in reply else reply)
         assert db.execute(
             "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
         ).fetchone() == ("consented" if consented else None,)
@@ -200,6 +202,9 @@ def test_request_after_level_question(
 @pytest.mark.parametrize(
     ("reply", "delivered", "consented", "booked"),
     [
+        ("Да\nзавтра в 19:00 по Москве", True, True, True),
+        ("Да\nзавтра в 19:00 по Москве", False, False, False),
+        ("Да\nнет, позже", True, False, False),
         ("Да, завтра в 19:00 по Москве", True, True, True),
         ("Да, завтра в 19:00", True, True, False),
         ("Да, завтра в 19:00 по Москве", False, False, False),
@@ -236,11 +241,16 @@ def test_time_with_offer_reply(
         timezone="Europe/Moscow",
     )
     with app(core, dialogue) as api:
-        monkeypatch.setattr(test_onboarding, "NEXT", "Хочешь бесплатный пробный урок?")
-        send(api, "1", test_onboarding.GOAL, acknowledge=delivered)
+        invite = "Хочешь попробовать бесплатный пробный урок?"
+        monkeypatch.setattr(
+            test_onboarding,
+            "NEXT",
+            "Какие трудности в английском чувствуешь сейчас? " + invite,
+        )
+        offer = send(api, "1", test_onboarding.GOAL, acknowledge=delivered)
         assert facts(dialogue)["step"] == "offer_trial"
         assert not core.commands
-        answer = send(api, "2", reply)
+        answer = send(api, "2", reply.splitlines() if "\n" in reply else reply)
         assert db.execute(
             "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
         ).fetchone() == ("consented" if consented else None,)
@@ -250,6 +260,7 @@ def test_time_with_offer_reply(
         assert [
             t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
         ] == (["schedule_trial_lesson"] if consented else [])
+        assert offer == invite
         if booked:
             assert "03.01.2030 в 19:00 (Europe/Moscow)" in answer
             send(api, "3", "/start")

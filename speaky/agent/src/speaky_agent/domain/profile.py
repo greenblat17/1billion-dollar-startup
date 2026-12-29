@@ -150,15 +150,24 @@ _TIME_REPLY = re.compile(
 )
 
 
+def _consent_text(text: str) -> str:
+    # Preserve the boundaries of Telegram messages during consent checks.
+    return ", ".join(
+        " ".join(line.split()) for line in text.splitlines() if line.strip()
+    )
+
+
 def _supports_consent(text: str, quote: str, *, reply: bool) -> bool:
     # Validate the surrounding message too. A model may quote only the positive
     # fragment of a question, a refusal or a request for something else.
-    message = " ".join(text.split())
-    fragment = " ".join(quote.split()).casefold()
+    message = _consent_text(text)
+    fragment = _consent_text(quote).casefold()
     if not reply and (skip := _OPTIONAL_REFUSAL.match(message)):
         message = message[skip.end() :]
         fragment = fragment.removeprefix(skip.group().casefold())
-    if _TRIAL_REFUSAL.search(message):
+    if _TRIAL_REFUSAL.search(message) or _TRIAL_REFUSAL.search(
+        message.replace(", ", " ")
+    ):
         return False
     if reply:
         first, *rest = re.split(r"\s*,\s*", message.rstrip(".!"))
