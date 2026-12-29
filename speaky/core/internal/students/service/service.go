@@ -176,3 +176,7 @@ func (s *Service) UpdateProfile(ctx context.Context, cmd entity.ProfileWrite) (e
 	}
 	return result, nil
 }
+
+func (s *Service) LockExecution(ctx context.Context, id entity.StudentID) (entity.Execution, error) {
+	return s.repo.LockExecution(ctx, id)
+}

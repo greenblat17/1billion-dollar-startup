@@ -26,9 +26,11 @@ func newStudentAPI(t *testing.T) studentAPI {
 	t.Helper()
 	db := database(t, nil)
 	db.SetMaxOpenConns(4)
-	svc := studentService(db)
+	deps := app.NewDependencies(db)
 	token := rand.Text()
-	return studentAPI{db: db, routes: app.AgentRoutes(svc, token, 5*time.Second), id: string(resolve(t, svc, start())), token: token}
+	routes, err := deps.NewAgentRoutes(token, 5*time.Second)
+	must(t, err)
+	return studentAPI{db: db, routes: routes, id: string(resolve(t, deps.Students, start())), token: token}
 }
 
 func (a studentAPI) request(t *testing.T, path string, body any) *http.Request {

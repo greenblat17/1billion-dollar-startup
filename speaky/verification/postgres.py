@@ -28,6 +28,11 @@ REQUIRED = {
         "TestStudentProfileAuthorization",
         "TestStudentProfileValidation",
         "TestStudentProfileRollback",
+        "TestTrialRecovery",
+        "TestTrialConcurrentBookings",
+        "TestTrialGuards",
+        "TestTrialEligibility",
+        "TestTrialRollback",
     )
 }
 
@@ -42,12 +47,12 @@ def evidence(output):
             continue
         action = event["Action"]
         if action in ("skip", "fail"):
-            raise SystemExit(f"TG-07/TG-13/TG-24 {action}: {key[0]} {test}")
+            raise SystemExit(f"TG-07/TG-13/TG-24/TG-29 {action}: {key[0]} {test}")
         if test == key[1] and action in ("run", "pass"):
             events[key].append(action)
     for key, actions in sorted(events.items()):
         if actions != ["run", "pass"]:
-            raise SystemExit(f"TG-07/TG-13/TG-24 missing run/pass for {key}: {actions}")
+            raise SystemExit(f"TG-07/TG-13/TG-24/TG-29 missing run/pass for {key}: {actions}")
 
 
 def test_core(core, env):
@@ -120,6 +125,6 @@ def test_core(core, env):
                 )
             )
             for key in sorted(REQUIRED):
-                print("PASS TG-07/TG-13/TG-24", *key)
+                print("PASS TG-07/TG-13/TG-24/TG-29", *key)
         finally:
             compose("down", "-v", "--remove-orphans")

@@ -38,9 +38,7 @@ func NewDependencies(pool *sql.DB) *Dependencies {
 }
 
 func (d *Dependencies) newPrivateServer() (*http.Server, error) {
-	return httpserver.NewPrivate(os.Getenv, func(token string, timeout time.Duration) http.Handler {
-		return AgentRoutes(d.Students, token, timeout)
-	})
+	return httpserver.NewPrivate(os.Getenv, d.NewAgentRoutes)
 }
 
 func (d *Dependencies) newTelegramPoller() (*handlers.Poller, error) {
@@ -55,8 +53,12 @@ func (d *Dependencies) newTelegramPoller() (*handlers.Poller, error) {
 	return handlers.NewPoller(os.Getenv("TELEGRAM_BOT_TOKEN"), timeout, nil, svc.Accept)
 }
 
+func (d *Dependencies) producer() (*river.Client[*sql.Tx], error) {
+	return river.NewClient(riverdatabasesql.New(d.pool), &river.Config{Schema: "core", PollOnly: true})
+}
+
 func (d *Dependencies) telegramRepository() (*repository.Postgres, error) {
-	producer, err := river.NewClient(riverdatabasesql.New(d.pool), &river.Config{Schema: "core", PollOnly: true})
+	producer, err := d.producer()
 	if err != nil {
 		return nil, err
 	}

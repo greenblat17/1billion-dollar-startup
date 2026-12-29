@@ -26,7 +26,7 @@ class Guardrails(unittest.TestCase):
                 postgres.evidence("\n".join(invalid))
 
     def test_drift(self):
-        for folder in (generation.DATABASE, generation.API):
+        for folder in generation.OUTPUTS:
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 path = root / folder / "output.go"

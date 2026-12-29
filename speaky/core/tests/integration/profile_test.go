@@ -68,7 +68,8 @@ func TestStudentProfileHistory(t *testing.T) {
 	original := a.patchProfile(t, first, grant, profile, 200)
 	checkProfileJSON(t, original, map[string]any{"student_id": a.id, "operation_id": first, "status": "completed", "profile": profile})
 	a.db = database(t, nil)
-	a.routes = app.AgentRoutes(studentService(a.db), a.token, 5*time.Second)
+	a.routes, err = app.NewDependencies(a.db).NewAgentRoutes(a.token, 5*time.Second)
+	must(t, err)
 	check(profile)
 	changes := map[string]any{"self_reported_cefr": "B1"}
 	saved := a.patchProfile(t, second, grant, changes, 200)
