@@ -1,0 +1,87 @@
+import psycopg
+import pytest
+
+from . import test_onboarding
+from .test_onboarding import GOAL, LEVEL, NEXT, OFFER, Dialogue, application, send
+from .test_profile import ProfileAPI, facts
+
+pytestmark = pytest.mark.usefixtures("text_env", "db")
+
+
+def test_only_delivered_topic_is_closed_on_return(
+    db: psycopg.Connection,
+) -> None:
+    core, dialogue = ProfileAPI(), Dialogue()
+    with application(core, dialogue) as api:
+        assert send(api, "1", GOAL, acknowledge=False) == NEXT
+        assert send(api, "2", "/start") == NEXT
+        assert facts(dialogue)["questions"] == {}
+    with application(core, dialogue) as api:
+        assert send(api, "3", "/start") == LEVEL
+        assert facts(dialogue)["questions"] == {"experience": "asked"}
+    assert db.execute(
+        "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
+    ).fetchall() == [(["experience"],), (["experience"],), (["level"],)]
+    assert db.execute(
+        "SELECT body FROM agent.messages WHERE role='assistant' ORDER BY sequence_no"
+    ).fetchall() == [(NEXT,), (NEXT,), (LEVEL,)]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_question_about_trial_is_not_consent_opportunity(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch, legacy: bool
+) -> None:
+    core = ProfileAPI()
+    core.profile["self_reported_cefr"] = "A2"
+    core.profile["self_reported_skills"] = [
+        {"skill": "listening", "assessment": "strength", "description": "понимаю"},
+        {
+            "skill": "speaking",
+            "assessment": "weakness",
+            "description": "говорить трудно",
+        },
+    ]
+    dialogue = Dialogue(reports={"Да": {"trial_intent": "accept", "trial_quote": "Да"}})
+    with application(core, dialogue) as api:
+        if legacy:
+            assert send(api, "1", GOAL) == OFFER
+            db.execute(
+                "UPDATE agent.messages SET body='Ты знаешь, как проходит пробный урок?' WHERE role='assistant'"
+            )
+        else:
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    test_onboarding,
+                    "OFFER",
+                    "Во время пробного можно говорить по-русски. Понятно?",
+                )
+                assert send(api, "1", GOAL) != OFFER
+            assert db.execute(
+                "SELECT asked_topics FROM agent.text_turns"
+            ).fetchone() == ([],)
+    with application(core, dialogue) as api:
+        assert send(api, "2", "Да") == OFFER
+        assert facts(dialogue)["step"] == "offer_trial"
+        send(api, "3", "Да")
+        assert facts(dialogue)["step"] == "schedule_trial"
+
+
+def test_unknown_level_and_counterquestion_do_not_consume_skills(
+    db: psycopg.Connection,
+) -> None:
+    text = "В гостинице. Уровень не знаю. А ты ИИ?"
+    dialogue = Dialogue(reports={text: {"experience": "В гостинице"}})
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", GOAL)
+        assert "?" not in send(api, "2", text)
+        assert facts(dialogue)["step"] == "reply"
+    with application(core, dialogue) as api:
+        assert send(api, "3", "/start") == "Что уже получается?"
+        assert facts(dialogue)["questions"] == {
+            "experience": "answered",
+            "level": "unknown",
+        }
+    assert db.execute(
+        "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
+    ).fetchall() == [(["experience"],), ([],), (["strength"],)]

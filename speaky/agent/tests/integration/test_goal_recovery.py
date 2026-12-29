@@ -23,6 +23,7 @@ from .test_migrations import cli
 from .test_onboarding import (
     GOAL,
     GREETING,
+    LEVEL,
     NEXT,
     Dialogue,
     StudentAPI,
@@ -132,7 +133,8 @@ def test_restore_goal_call(
         ]
     core.unavailable = False
     with application(core, dialogue) as restarted:
-        assert send(restarted, "3", "/start") == NEXT
+        expected = LEVEL if interruption == "none" else NEXT
+        assert send(restarted, "3", "/start") == expected
     assert len(core.writes) == 1
     assert core.calls.count("lookup") == int(interruption != "none")
     key = core.result["operation_id"]

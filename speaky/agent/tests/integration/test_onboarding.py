@@ -21,7 +21,9 @@ from .helpers import ACK, HEADERS, URL, accepted
 GOAL = "Хочу уверенно общаться на рабочих созвонах."
 GREETING = "Привет! Я Саша, AI-репетитор английского. Зачем тебе английский?"
 CLARIFY = "В каких ситуациях тебе хотелось бы говорить по-английски?"
-NEXT = "Давай разберём рабочий созвон. С чего обычно начинается встреча?"
+NEXT = "Какой у тебя уже есть опыт с английским?"
+LEVEL = "Как ты сейчас оцениваешь свой английский?"
+OFFER = "Хочешь на бесплатный пробный урок?"
 
 
 class Dialogue(httpx2.AsyncBaseTransport):
@@ -71,7 +73,23 @@ class Dialogue(httpx2.AsyncBaseTransport):
         elif (
             last["role"] == "tool" or "Цель уже подтверждена" in messages[0]["content"]
         ):
-            delta["content"] = NEXT
+            prompt = messages[0]["content"]
+            step = json.loads(prompt[prompt.index("{") :])["step"]
+            if step in ("experience", "level", "strength", "weakness"):
+                delta["content"] = {
+                    "experience": NEXT,
+                    "level": LEVEL,
+                    "strength": "Что уже получается?",
+                    "weakness": "Что пока сложно?",
+                }[step]
+            elif step == "reply":
+                delta["content"] = "Можно не спешить."
+            elif step == "offer_trial":
+                delta["content"] = OFFER
+            elif step == "offered":
+                delta["content"] = "Можно не спешить."
+            else:
+                delta["content"] = NEXT
         elif last["content"] == "/start":
             delta["content"] = GREETING
         else:
@@ -250,7 +268,7 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
         assert not core.calls
         assert send(api, "3", GOAL) == NEXT
         assert send(api, "3", GOAL) == NEXT
-        assert send(api, "4", "/start") == NEXT
+        assert send(api, "4", "/start") == LEVEL
     expected = ["register", "write", "lookup"]
     if fault == "before":
         expected.extend(["renew", "write"])

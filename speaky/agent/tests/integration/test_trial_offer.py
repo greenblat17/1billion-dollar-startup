@@ -49,7 +49,7 @@ def test_summary_uses_current_profile_then_hands_off_consent(
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", text)
-        assert facts(dialogue)["step"] == ["strength", "weakness"]
+        assert facts(dialogue)["step"] == "strength"
         send(api, "3", "Понимаю хорошо, говорить трудно")
         assert facts(dialogue)["step"] == "offer_trial"
         assert facts(dialogue)["self_reported_cefr"] == "A2"
@@ -80,6 +80,9 @@ def test_summary_uses_current_profile_then_hands_off_consent(
 def test_accept_needs_delivered_offer_and_current_quote() -> None:
     core = ProfileAPI()
     core.profile["self_reported_cefr"] = "A2"
+    core.profile["self_reported_skills"] = [
+        {"skill": "listening", "assessment": "strength", "description": "понимаю"}
+    ]
     dialogue = Dialogue(
         {"для работы": "work"},
         reports={

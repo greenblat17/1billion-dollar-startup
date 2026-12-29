@@ -1,0 +1,4 @@
+[
+  {"id":"format","student":["Для учёбы, у меня A2.","А с чего начнётся звонок?","/start"],"category":"study","level":"A2","trial":"open","defer_at":2,"resume_at":3},
+  {"id":"identity","student":["Для собеседования на работу.","А ты настоящий преподаватель или ИИ?","/start"],"category":"work","level":null,"trial":"open","defer_at":2,"resume_at":3}
+]

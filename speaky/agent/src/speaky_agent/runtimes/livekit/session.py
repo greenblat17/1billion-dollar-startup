@@ -13,8 +13,8 @@ from livekit.agents import (
 )
 from livekit.plugins.openai import LLM
 
-from speaky_agent.domain.history import HistoryItem
-from speaky_agent.domain.profile import StudentContext
+from speaky_agent.domain.history import HistoryItem, is_trial_invitation
+from speaky_agent.domain.profile import AskedTopic, NextStep, StudentContext
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.services.onboarding import Onboarding
@@ -177,10 +177,6 @@ class LiveKit:
                 if client.finish_reason != "stop":
                     raise RuntimeError("Model did not confirm a complete response")
                 step = tool.step
-                if isinstance(step, tuple):
-                    await onboarding.asked(step)
-                elif step == "offer_trial":
-                    await onboarding.asked(("trial",))
                 replies = [
                     item.text_content
                     for item in handle.chat_items
@@ -189,10 +185,37 @@ class LiveKit:
                     and item.text_content
                     and not item.interrupted
                 ]
-                if step == "offer_trial" and " ".join(replies).count("?") > 1:
-                    # Only the invitation may be answered by the next short "yes".
-                    return ["Хочешь попробовать бесплатный пробный урок?"]
-                if step == "schedule_trial":
-                    first, question, _ = " ".join(replies).partition("?")
-                    return [first + question if question else CLARIFY_TIME]
-                return replies
+                text, topic = prepare_reply(
+                    replies, step, answer_only=tool.action == "reply"
+                )
+                if topic is not None:
+                    await onboarding.asked((topic,))
+                return [text]
+
+
+def prepare_reply(
+    replies: list[str], step: NextStep, *, answer_only: bool
+) -> tuple[str, AskedTopic | None]:
+    # The receipt covers the actual question and its context in one message.
+    text = "\n".join(replies).strip().replace("？", "?")
+    if not text:
+        raise RuntimeError("Missing onboarding reply")
+    before, question, _ = text.partition("?")
+    if step == "schedule_trial":
+        return (before + question if question else CLARIFY_TIME), None
+    if not question:
+        return text, None
+    if answer_only or step in ("declined", "stopped", "offered"):
+        end = max(before.rfind(mark) for mark in ".!\n")
+        if end >= 0 and (answer := before[: end + 1].strip()):
+            return answer, None
+        return "Можем вернуться к этому позже.", None
+    if step == "offer_trial" and text.count("?") > 1:
+        # Only the invitation may be answered by the next short "yes".
+        return "Хочешь попробовать бесплатный пробный урок?", "trial"
+    text = before + question
+    if isinstance(step, tuple):
+        return text, step[0]
+    if step == "offer_trial" and is_trial_invitation(text):
+        return text, "trial"
+    return text, None

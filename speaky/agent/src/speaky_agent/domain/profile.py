@@ -75,6 +75,18 @@ def next_topics(
     return ()
 
 
+def explicitly_unknown_level(text: str) -> bool:
+    # A qualified answer can arrive before we have asked about the level.
+    return bool(
+        re.search(
+            r"(?:^|[.!?,;]\s*)(?:я )?(?:свой )?(?:уровень (?:английского )?не знаю|"
+            r"не знаю (?:свой )?уровень|i don['’]t know my level)(?=$|[.!?,;])",
+            text.strip(),
+            re.IGNORECASE,
+        )
+    )
+
+
 def standalone_skip(
     text: str,
     questions: Mapping[Topic, QuestionStatus],

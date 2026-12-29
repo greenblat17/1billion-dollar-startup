@@ -1,7 +1,12 @@
 import json
 from dataclasses import dataclass
 
-from speaky_agent.domain.history import ConversationItem, HistoryItem, ToolExchange
+from speaky_agent.domain.history import (
+    ConversationItem,
+    HistoryItem,
+    ToolExchange,
+    is_trial_invitation,
+)
 from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.profile import QuestionStatus, Topic, TrialState
 
@@ -57,7 +62,8 @@ class PostgresHistoryRepository:
                     if "?" in text:
                         for topic in topics:
                             if topic == "trial":
-                                trial = "offered"
+                                if is_trial_invitation(text):
+                                    trial = "offered"
                             else:
                                 events.setdefault(topic, "asked")
                     continue

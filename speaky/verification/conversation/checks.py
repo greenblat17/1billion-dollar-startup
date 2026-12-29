@@ -41,6 +41,18 @@ def violations(case, turns):
                 "profile_after"
             ][i]:
                 errors.append(f"stale profile {i + 1}")
+        if case.get("defer_at") == i + 1 and (
+            turn["asked"]
+            or "?" in turn["reply"]
+            or turn["questions"] != turns[i - 1]["questions"]
+        ):
+            errors.append(f"counterquestion changed the plan {i + 1}")
+        if case.get("resume_at") == i + 1 and (
+            len(turn["asked"]) != 1
+            or turn["asked"][0] in turns[i - 1]["questions"]
+            or turn["questions"].get(turn["asked"][0]) != "asked"
+        ):
+            errors.append(f"wrong topic after restart {i + 1}")
         if case.get("offer_at") == i + 1 and (
             turn["trial"] != "offered" or turn["asked"] != ["trial"]
         ):

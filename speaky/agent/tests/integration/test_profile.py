@@ -246,7 +246,12 @@ def test_missing_skip_quotes_survive_restart_without_profile_writes(
     with application(core, dialogue) as api:
         send(api, "10", "/start")
         send(api, "11", "для поездок")
+        send(api, "11b", "/start")
+        assert facts(dialogue)["step"] == "level"
         send(api, "12", "не знаю")
+        assert facts(dialogue)["step"] == "strength"
+        send(api, "12b", "/start")
+        assert facts(dialogue)["step"] == "weakness"
         send(api, "13", "не хочу обсуждать")
     with application(core, dialogue) as api:
         send(api, "14", "/start")
@@ -279,9 +284,11 @@ def test_unconfirmed_skip_does_not_close_topics(
     core = ProfileAPI()
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
+        send(api, "1b", "/start")
+        assert facts(dialogue)["step"] == "level"
         send(api, "2", text)
     assert facts(dialogue)["questions"] == {"experience": "asked", "level": "asked"}
-    assert facts(dialogue)["step"] == ["strength", "weakness"]
+    assert facts(dialogue)["step"] == "strength"
     assert not core.patches
 
 
