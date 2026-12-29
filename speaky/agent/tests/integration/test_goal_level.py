@@ -69,7 +69,7 @@ def test_standalone_level_after_an_experience_question_requires_profile_tool(
     )
     with application(core, dialogue) as api:
         send(api, "1", "Для работы.")
-        send(api, "2", "B1.")
+        assert send(api, "2", "B1.") == "Что пока сложно?"
         request, response = dialogue.requests[-2:]
         assert request.get("tool_choice") == {
             "type": "function",
@@ -77,7 +77,7 @@ def test_standalone_level_after_an_experience_question_requires_profile_tool(
         }
         assert not response.get("tools") and not response.get("tool_choice")
         assert facts(dialogue)["self_reported_cefr"] == "B1"
-        assert facts(dialogue)["step"] == "strength"
+        assert facts(dialogue)["step"] == "weakness"
     assert [patch["changes"] for patch in core.patches] == [
         {"self_reported_cefr": "B1"}
     ]

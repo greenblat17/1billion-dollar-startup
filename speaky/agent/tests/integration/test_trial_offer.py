@@ -49,7 +49,7 @@ def test_summary_uses_current_profile_then_hands_off_consent(
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", text)
-        assert facts(dialogue)["step"] == "strength"
+        assert facts(dialogue)["step"] == "weakness"
         send(api, "3", "Понимаю хорошо, говорить трудно")
         assert facts(dialogue)["step"] == "offer_trial"
         assert facts(dialogue)["self_reported_cefr"] == "A2"

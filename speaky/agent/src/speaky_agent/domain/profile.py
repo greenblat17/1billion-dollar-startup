@@ -74,6 +74,8 @@ def next_topics(
         remaining: tuple[Topic, ...] = tuple(
             topic for topic in group if topic not in questions
         )
+        if remaining == ("strength", "weakness") and profile.self_reported_cefr:
+            return ("weakness", "strength")
         if remaining:
             return remaining
     return ()

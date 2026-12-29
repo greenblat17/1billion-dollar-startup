@@ -144,14 +144,19 @@ def test_refusal_to_estimate_level_before_a_counterquestion_survives_restart() -
         }
 
 
-def test_difficulty_instead_of_a_strength_is_enough_to_offer(
-    db: psycopg.Connection,
+@pytest.mark.parametrize(
+    ("level", "question", "topic"),
+    [("A2", "Что пока сложно?", "weakness"), (None, "Что уже получается?", "strength")],
+)
+def test_reported_difficulty_is_enough_after_either_skill_question(
+    db: psycopg.Connection, level: str | None, question: str, topic: str
 ) -> None:
     core = ProfileAPI()
-    core.profile["self_reported_cefr"] = "A2"
+    core.profile["self_reported_cefr"] = level
     text = "Когда называют номер заказа, я путаю цифры."
     dialogue = Dialogue(
         reports={
+            "Уровень не знаю": {"unknown": ["level"], "skip_quote": "Уровень не знаю"},
             text: {
                 "skills": [
                     {
@@ -160,16 +165,22 @@ def test_difficulty_instead_of_a_strength_is_enough_to_offer(
                         "description": "путаю цифры",
                     }
                 ]
-            }
+            },
         }
     )
     with application(core, dialogue) as api:
-        assert send(api, "1", GOAL) == "Что уже получается?"
-        assert send(api, "2", text) == OFFER
+        if level is None:
+            assert send(api, "1", GOAL) == NEXT
+        assert send(api, "2", GOAL if level else "Уровень не знаю") == question
+        assert send(api, "3", text) == OFFER
         assert facts(dialogue)["step"] == "offer_trial"
+        assert facts(dialogue)["questions"].get("strength") == (
+            None if level else "asked"
+        )
     with application(core, dialogue) as api:
-        assert "?" not in send(api, "3", "/start")
+        assert "?" not in send(api, "4", "/start")
         assert facts(dialogue)["step"] == "offered"
+    earlier = [] if level else [(["experience"],)]
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
-    ).fetchall() == [(["strength"],), (["trial"],), ([],)]
+    ).fetchall() == [*earlier, ([topic],), (["trial"],), ([],)]
