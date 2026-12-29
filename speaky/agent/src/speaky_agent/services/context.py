@@ -1,14 +1,36 @@
+import asyncio
+from dataclasses import dataclass
 from typing import Protocol
 
 from speaky_agent.domain.history import ConversationItem
 from speaky_agent.domain.ids import StudentID
+from speaky_agent.domain.onboarding import Action, Execution, GoalWrite
 from speaky_agent.domain.profile import Profile, StudentContext
 
-from .onboarding import GoalCore
+
+@dataclass(frozen=True)
+class Scope:
+    student: StudentID
+    correlation_id: str
+    deadline: float
+    owner: asyncio.Task[object]
+
+    def check_active(self) -> None:
+        if self.owner.cancelling() or self.owner.done():
+            raise asyncio.CancelledError
+        if asyncio.get_running_loop().time() >= self.deadline:
+            raise TimeoutError
 
 
-class Core(GoalCore, Protocol):
+class Core(Protocol):
     async def context(self, student_id: StudentID, correlation_id: str) -> Profile: ...
+    async def execution(
+        self, scope: Scope, action: Action, grant: Execution
+    ) -> None: ...
+    async def lookup_goal(self, scope: Scope, write: GoalWrite) -> bool: ...
+    async def save(self, scope: Scope, write: GoalWrite, grant: Execution) -> bool:
+        """Return False only for confirmed absence after a lost response."""
+        ...
 
 
 class HistoryRepository(Protocol):

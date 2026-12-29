@@ -36,11 +36,13 @@ class PostgresOnboarding:
             _, stage, _ = await self._current(db, claim)
             return stage
 
-    async def prepare(self, claim: Claim, write: GoalWrite, call_id: str) -> Execution:
+    async def prepare(
+        self, claim: Claim, write: GoalWrite, call_id: str, expected: Stage
+    ) -> Execution:
         async with self.database.transaction() as db:
             student, stage, execution = await self._current(db, claim)
             if (
-                stage != Stage.ASK_GOAL
+                stage != expected
                 or student != write.student
                 or claim.turn_id != write.operation_id
             ):
@@ -60,10 +62,10 @@ class PostgresOnboarding:
             )
             return Execution(claim.turn_id, execution.epoch + 1, execution.expires_at)
 
-    async def renew(self, claim: Claim) -> Execution:
+    async def renew(self, claim: Claim, expected: Stage) -> Execution:
         async with self.database.transaction() as db:
             _, stage, execution = await self._current(db, claim)
-            if stage != Stage.ASK_GOAL:
+            if stage != expected:
                 raise RuntimeError("Cannot renew after transition")
             cursor = await db.execute(
                 """UPDATE agent.text_turns SET expires_at=clock_timestamp()+%s*interval '1 second'
@@ -75,10 +77,10 @@ class PostgresOnboarding:
                 raise RuntimeError("Cannot renew expired turn")
             return Execution(claim.turn_id, execution.epoch, row[0])
 
-    async def begin_write(self, claim: Claim) -> None:
+    async def begin_write(self, claim: Claim, expected: Stage) -> None:
         async with self.database.transaction() as db:
             _, stage, _ = await self._current(db, claim)
-            if stage != Stage.ASK_GOAL:
+            if stage != expected:
                 raise RuntimeError("Stale goal write")
             changed = await db.execute(
                 """UPDATE agent.text_turns SET goal_outcome='pending'

@@ -14,7 +14,6 @@ from livekit.agents import (
 from livekit.plugins.openai import LLM
 
 from speaky_agent.domain.history import HistoryItem
-from speaky_agent.domain.onboarding import Stage
 from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
@@ -79,9 +78,9 @@ class LiveKit:
         )
         applied = await onboarding.restore(context.profile.goal)
         tool = GoalTool(onboarding, user)
-        can_save = applied == Stage.ASK_GOAL and isinstance(incoming, Batch)
+        can_save = isinstance(incoming, Batch)
         agent = Agent(
-            instructions=instructions(context.profile),
+            instructions=instructions(context.profile, can_save=can_save),
             tools=[tool.save_goal] if can_save else [],
         )
         # The Agent constructor discards calls to tools no longer enabled.
@@ -118,7 +117,8 @@ class LiveKit:
                         ]
                     if client.finish_reason != "tool_calls":
                         raise RuntimeError("Incomplete tool call")
-                    applied = await tool.apply(agent, context.profile)
+                    profile = await onboarding.current_profile()
+                    applied = await tool.apply(agent, profile)
                     await onboarding.guard(applied)
                     client.finish_reason = None
                     handle = session.generate_reply()
