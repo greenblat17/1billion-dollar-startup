@@ -98,6 +98,46 @@ class Suite(unittest.TestCase):
         repeated = dict(turn, asked=["weakness"], trial="intro", reply="Что сложно?")
         self.assertIn("missing delivered offer 1", violations(case, [repeated]))
 
+    def test_goal_and_later_evidence_are_not_interchangeable(self):
+        case = dict(
+            student=["Хочу улучшить аудирование", "Теряю нить лекции"],
+            category="study",
+            level=None,
+            no_skills_before=2,
+            required_skills=[["listening", "weakness"]],
+            no_offer_before=2,
+            trial="offered",
+            offer_at=2,
+        )
+        profile = dict(
+            goal_category="study", self_reported_cefr=None, self_reported_skills=[]
+        )
+        question = dict(
+            profile=profile,
+            reply="Что сейчас сложнее всего?",
+            trial="intro",
+            lesson=False,
+        )
+        skill = dict(
+            skill="listening", assessment="weakness", description="Теряю нить лекции"
+        )
+        invitation = dict(
+            profile=dict(profile, self_reported_skills=[skill]),
+            reply="Разберём отрывок лекции. Хочешь на пробный?",
+            asked=["trial"],
+            trial="offered",
+            lesson=False,
+        )
+        self.assertEqual(violations(case, [question, invitation]), [])
+        self.assertEqual(
+            violations(case, [invitation, invitation]),
+            ["unexpected skill 1", "premature offer 1"],
+        )
+        self.assertEqual(
+            violations(case, [question, dict(invitation, profile=profile)]),
+            ["missing required skill"],
+        )
+
     def test_scopes(self):
         anchors = json.loads((HERE / "anchors.json").read_text())
         dev = json.loads((HERE / "dev.json").read_text())

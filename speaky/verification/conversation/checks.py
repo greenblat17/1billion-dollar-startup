@@ -12,13 +12,15 @@ def violations(case, turns):
         errors.append("goal")
     if last["profile"]["self_reported_cefr"] != case["level"]:
         errors.append("level")
-    if "skills" in case:
+    if "skills" in case or "required_skills" in case:
         observed = {
             (item["skill"], item["assessment"])
             for item in last["profile"]["self_reported_skills"]
         }
-        if observed != {tuple(item) for item in case["skills"]}:
+        if "skills" in case and observed != {tuple(item) for item in case["skills"]}:
             errors.append("skill mismatch")
+        if not {tuple(item) for item in case.get("required_skills", [])} <= observed:
+            errors.append("missing required skill")
     permitted = ["intro", "offered"] if case["trial"] == "open" else [case["trial"]]
     if last["trial"] not in permitted:
         errors.append("intent")
@@ -64,6 +66,15 @@ def violations(case, turns):
         ):
             errors.append(f"wrong topic after restart {i + 1}")
         invitation = turn.get("asked") in (["trial"], ["trial_practice"])
+        if (
+            i + 1 < case.get("no_skills_before", 1)
+            and turn["profile"]["self_reported_skills"]
+        ):
+            errors.append(f"unexpected skill {i + 1}")
+        if i + 1 < case.get("no_offer_before", 1) and (
+            invitation or turn["trial"] == "offered"
+        ):
+            errors.append(f"premature offer {i + 1}")
         if case.get("offer_at") == i + 1 and (
             turn["trial"] != "offered" or not invitation
         ):
