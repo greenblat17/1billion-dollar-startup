@@ -105,7 +105,8 @@ class LiveKit:
         )
         applied = await onboarding.restore(context.profile.goal)
         tool = GoalTool(onboarding, user, context, self.now)
-        can_save = isinstance(incoming, Batch)
+        # Acknowledging an explanation supplies no new profile facts.
+        can_save = isinstance(incoming, Batch) and not tool.acknowledging
         if not can_save and tool.trial in PAUSE_REPLIES:
             await onboarding.guard(applied)
             return [PAUSE_REPLIES[tool.trial]]

@@ -311,7 +311,8 @@ class GoalTool:
             if self.trial == "intro"
             else {}
         )
-        self.resuming = context.resumes_difficulty(text)
+        self.acknowledging = context.acknowledges_answer(text)
+        self.resuming = self.acknowledging and context.interrupted_first_difficulty
         self.can_accept_short_reply = context.can_accept_short_reply
         self.deferred = context.defers_invitation(text)
 

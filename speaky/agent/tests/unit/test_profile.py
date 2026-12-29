@@ -2,10 +2,12 @@ from dataclasses import asdict
 
 import pytest
 
+from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import (
     Observation,
     Profile,
     SelfAssessment,
+    StudentContext,
     explicit_level_skip,
     profile_changes,
     standalone_skill_refusal,
@@ -184,3 +186,23 @@ def test_declining_skills_preserves_reported_strength_and_other_topics() -> None
         "Я не хочу обсуждать свои навыки!",
         {"weakness": "asked", "strength": "answered", "experience": "asked"},
     ) == {"weakness": "declined"}
+
+
+@pytest.mark.parametrize(
+    ("answer", "reply", "acknowledgement"),
+    [
+        ("Я ИИ.", "Ясно!", True),
+        ("Я ИИ.", "Понятно. Трудно говорить.", False),
+        ("Я ИИ.", "Да, я B1.", False),
+        ("Я ИИ. А ты?", "Да.", False),
+        ("Я ИИ.", "Понятно?", False),
+    ],
+)
+def test_acknowledgement_does_not_hide_new_facts_or_answers(
+    answer: str, reply: str, acknowledgement: bool
+) -> None:
+    context = StudentContext(
+        Profile(None, "для работы"),
+        (HistoryItem("user", "Ты ИИ?"), HistoryItem("assistant", answer)),
+    )
+    assert context.acknowledges_answer(reply) is acknowledgement

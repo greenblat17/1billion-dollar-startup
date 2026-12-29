@@ -221,11 +221,17 @@ def test_resume_interrupted_difficulty_after_an_explanation(
         assert facts(dialogue)["step"] == "reply"
     with application(core, dialogue) as api:
         send(api, "3", reply)
+        assert not dialogue.requests[-1].get("tools")
+        assert "record_profile" not in dialogue.requests[-1]["messages"][0]["content"]
+        assert not core.patches
         assert facts(dialogue)["trial"] == "intro"
         assert facts(dialogue)["step"] == "weakness"
         assert facts(dialogue)["questions"]["weakness"] == "asked"
         assert "strength" not in facts(dialogue)["questions"]
         assert send(api, "4", difficulty) == OFFER
+        assert core.patches[-1]["changes"]["self_reported_skills"] == [
+            {"skill": "speaking", "assessment": "weakness", "description": difficulty}
+        ]
         assert facts(dialogue)["questions"]["weakness"] == "answered"
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"

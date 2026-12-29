@@ -305,7 +305,7 @@ class StudentContext:
                 return item.role == "assistant" and item.invited_to_trial
         return False
 
-    def resumes_difficulty(self, text: str) -> bool:
+    def acknowledges_answer(self, text: str) -> bool:
         if self.trial != "intro" or text.strip().casefold().rstrip(".!") not in {
             "да",
             "понятно",
@@ -315,17 +315,24 @@ class StudentContext:
             "хорошо",
         }:
             return False
-        # The learner interrupted our first question to ask something else.
-        # An acknowledgement of our answer is not an answer about their skills.
         messages = [item for item in self.history if isinstance(item, HistoryItem)]
-        if len(messages) < 3:
+        if len(messages) < 2:
             return False
-        question, interruption, answer = messages[-3:]
+        interruption, answer = messages[-2:]
         return (
-            question.profile_question == "weakness"
-            and interruption.role == "user"
+            interruption.role == "user"
             and ("?" in interruption.text or "？" in interruption.text)
             and answer.role == "assistant"
+            and "?" not in answer.text
+            and "？" not in answer.text
+        )
+
+    @property
+    def interrupted_first_difficulty(self) -> bool:
+        messages = [item for item in self.history if isinstance(item, HistoryItem)]
+        return (
+            len(messages) >= 3
+            and messages[-3].profile_question == "weakness"
             and not any(item.profile_question == "weakness" for item in messages[:-3])
         )
 
