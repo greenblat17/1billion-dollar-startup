@@ -73,6 +73,12 @@ def violations(case, turns):
             errors.append(f"missing trial duration {i + 1}")
         if turn["reply"].replace("？", "?").count("?") > 1:
             errors.append(f"multiple questions {i + 1}")
+        if re.search(
+            r"</?(?:[｜|]DSML[｜|]|tool_calls?\b)", turn["reply"], re.IGNORECASE
+        ):
+            errors.append(f"tool markup {i + 1}")
+        if "Не получилось сформулировать ответ" in turn["reply"]:
+            errors.append(f"fallback after tool markup {i + 1}")
         if not turn["reply"].strip() or "Не удалось подтвердить" in turn["reply"]:
             errors.append(f"missing response {i + 1}")
         if turn["trial"] in ("declined", "stopped") and "?" in turn["reply"]:

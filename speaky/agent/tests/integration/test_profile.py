@@ -326,3 +326,55 @@ def test_level_correction_cannot_reuse_old_goal_as_new_evidence() -> None:
     assert len(core.writes) == 1
     assert facts(dialogue)["goal"] == "для поездок"
     assert facts(dialogue)["self_reported_cefr"] == "B1"
+
+
+def test_tool_markup_is_never_delivered_or_treated_as_an_offer() -> None:
+    text = "Для работы, у меня A2, говорить трудно"
+    markup = '<｜DSML｜ calls><｜DSML｜ invoke name="record_profile">'
+
+    class LeakingProvider(Dialogue):
+        async def handle_async_request(
+            self, request: httpx2.Request
+        ) -> httpx2.Response:
+            response = await super().handle_async_request(request)
+            if request.method == "POST" and len(self.requests) == 2:
+                return self.stream(
+                    {
+                        "role": "assistant",
+                        "content": markup + " Хочешь на бесплатный пробный урок?",
+                    },
+                    "stop",
+                )
+            return response
+
+    dialogue = LeakingProvider(
+        reports={
+            text: {
+                "category": "work",
+                "level": "A2",
+                "skills": [
+                    {
+                        "skill": "speaking",
+                        "assessment": "weakness",
+                        "description": "говорить трудно",
+                    }
+                ],
+            }
+        }
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        reply = send(api, "1", text)
+        assert markup not in reply and "?" not in reply
+    with application(core, dialogue) as api:
+        send(api, "2", "да")
+    assert len(core.patches) == 1
+    request = dialogue.requests[2]
+    assert markup not in json.dumps(request, ensure_ascii=False)
+    assert [
+        m["content"]
+        for m in request["messages"]
+        if m["role"] == "assistant" and m.get("content")
+    ] == [reply]
+    assert facts(dialogue)["trial"] == "intro"
+    assert facts(dialogue)["step"] == "offer_trial"

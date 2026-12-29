@@ -131,6 +131,14 @@ class Suite(unittest.TestCase):
         )
 
         self.assertIn(
+            "tool markup 1",
+            violations(case, [dict(turn, reply="<｜DSML｜ calls>")]),
+        )
+        self.assertIn(
+            "fallback after tool markup 1",
+            violations(case, [dict(turn, reply="Не получилось сформулировать ответ.")]),
+        )
+        self.assertIn(
             "missing trial duration 1",
             violations(
                 dict(case, duration_at=1), [dict(turn, reply="Около 45 минут.")]

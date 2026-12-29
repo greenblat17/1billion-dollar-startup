@@ -218,6 +218,9 @@ def prepare_reply(
     text = "\n".join(replies).strip().replace("？", "?")
     if not text:
         raise RuntimeError("Missing onboarding reply")
+    # Providers can serialize a tool call as ordinary text with finish_reason=stop.
+    if re.search(r"</?(?:[｜|]DSML[｜|]|tool_calls?\b)", text, re.IGNORECASE):
+        return "Не получилось сформулировать ответ. Давай попробуем ещё раз.", None
     before, question, _ = text.partition("?")
     if step == "schedule_trial":
         return (before + question if question else CLARIFY_TIME), None
