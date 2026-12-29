@@ -274,6 +274,7 @@ UNRECORDED = "Answer not fully confirmed"
 
 class Outcome(Enum):
     UNUSED = auto()
+    NEEDS_QUOTE = auto()
     STARTED = auto()
     FAILED = auto()
     SAVED = auto()
@@ -299,7 +300,7 @@ class GoalTool:
         self.events = dict(context.question_events)
         self.require_goal = self.profile.goal is not None
         self._outcome = Outcome.UNUSED
-        self.retry_skills: list[tuple[str, str]] | None = None
+        self._retry_skills: list[tuple[str, str]] | None = None
         self.resuming = context.resumes_difficulty(text)
         self.can_accept_short_reply = context.can_accept_short_reply
         self.deferred = context.defers_invitation(text)
@@ -307,6 +308,11 @@ class GoalTool:
     @property
     def outcome(self) -> Outcome:
         return self._outcome
+
+    def prepare_skill_retry(self) -> None:
+        if self._outcome != Outcome.NEEDS_QUOTE:
+            raise RuntimeError("No skill quote to retry")
+        self._outcome = Outcome.UNUSED
 
     @property
     def questions(self) -> dict[Topic, QuestionStatus]:
@@ -404,6 +410,8 @@ class GoalTool:
             unknown: Topics the student explicitly cannot answer, e.g. level for «не знаю» about level.
             declined: Topics the student refuses. For a general refusal include all remaining topics.
         """
+        if self._outcome != Outcome.UNUSED:
+            return UNRECORDED
         # A standalone answer cannot also supply a new goal or other profile facts.
         if self.deferred or self.standalone_level is not None:
             answer = ProfileAnswer(
@@ -415,7 +423,7 @@ class GoalTool:
             return await self._save(context, None, answer)
         # Retry only a read of skill evidence, before any write. A retry cannot
         # introduce a new skill, a profile correction, or a trial decision.
-        if self.retry_skills is not None or (
+        if self._retry_skills is not None or (
             skills
             and self.trial == "intro"
             and self.profile.goal
@@ -431,12 +439,13 @@ class GoalTool:
                 skill_quote(self.text, item.description) is None
                 for item in skills or []
             )
-            if self.retry_skills is not None:
-                if missing or not only_skills or requested != self.retry_skills:
+            if self._retry_skills is not None:
+                if missing or not only_skills or requested != self._retry_skills:
                     self._outcome = Outcome.FAILED
                     return UNRECORDED
             elif only_skills and missing:
-                self.retry_skills = requested
+                self._outcome = Outcome.NEEDS_QUOTE
+                self._retry_skills = requested
                 return UNRECORDED
         outcomes: dict[Topic, QuestionStatus] = {}
         if skip_quote is None and self.trial == "intro":

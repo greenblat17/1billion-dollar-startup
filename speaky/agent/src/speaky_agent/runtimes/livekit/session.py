@@ -157,13 +157,11 @@ class LiveKit:
                         raise
                     if error := handle.exception():
                         raise error
-                    if require_profile or not tool.retry_skills:
+                    if tool.outcome != Outcome.NEEDS_QUOTE:
                         break
-                    if (
-                        client.finish_reason != "tool_calls"
-                        or tool.outcome != Outcome.UNUSED
-                    ):
+                    if require_profile or client.finish_reason != "tool_calls":
                         raise RuntimeError("Invalid skill extraction")
+                    tool.prepare_skill_retry()
                     require_profile = True
                     client.finish_reason = None
                     await agent.update_instructions(

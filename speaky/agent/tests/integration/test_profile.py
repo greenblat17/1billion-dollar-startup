@@ -465,3 +465,37 @@ def test_skill_quote_retry_is_bounded_and_cannot_change_intent(repair: str) -> N
     )
     expected = [{"self_reported_skills": [heard, valid]}] if repair == "valid" else []
     assert [patch["changes"] for patch in core.patches] == expected
+
+
+def test_rejected_quote_cannot_authorize_another_call_in_the_same_reply() -> None:
+    text = "Мне трудно самой начать встречу."
+    invalid = {
+        "skill": "speaking",
+        "assessment": "weakness",
+        "description": "начать встречи",
+    }
+    valid = dict(invalid, description="трудно самой начать встречу")
+
+    class ExtraCall(Dialogue):
+        def stream(self, delta: dict[str, Any], reason: str) -> httpx2.Response:
+            if len(self.requests) == 3:
+                delta["tool_calls"].append(
+                    {
+                        "index": 1,
+                        "id": "unrequested",
+                        "type": "function",
+                        "function": {
+                            "name": "record_profile",
+                            "arguments": json.dumps({"skills": [valid]}),
+                        },
+                    }
+                )
+            return super().stream(delta, reason)
+
+    core = ProfileAPI()
+    dialogue = ExtraCall({"для работы": "work"}, reports={text: {"skills": [invalid]}})
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        assert "Не удалось подтвердить" in send(api, "2", text)
+    assert len(dialogue.requests) == 4
+    assert not core.patches
