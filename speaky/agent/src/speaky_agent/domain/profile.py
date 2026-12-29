@@ -87,6 +87,17 @@ def explicitly_unknown_level(text: str) -> bool:
     )
 
 
+def expresses_skip(quote: str) -> bool:
+    return bool(
+        re.search(
+            r"\b(?:не (?:знаю|уверен[аы]?|могу сказать|помню|хочу|буду)|без понятия|"
+            r"пропуст\w*|затрудняюсь|skip|not sure|no idea|don['’]t (?:know|want))\b",
+            quote,
+            re.IGNORECASE,
+        )
+    )
+
+
 def standalone_skip(
     text: str,
     questions: Mapping[Topic, QuestionStatus],

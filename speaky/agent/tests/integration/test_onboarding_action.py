@@ -85,3 +85,15 @@ def test_unknown_level_and_counterquestion_do_not_consume_skills(
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
     ).fetchall() == [(["experience"],), ([],), (["strength"],)]
+
+
+def test_quoting_a_counterquestion_does_not_make_it_an_unknown_answer() -> None:
+    text = "А ты настоящий преподаватель или ИИ?"
+    dialogue = Dialogue(reports={text: {"unknown": ["experience"], "skip_quote": text}})
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", GOAL)
+        send(api, "2", text)
+    with application(core, dialogue) as api:
+        assert send(api, "3", "/start") == LEVEL
+        assert facts(dialogue)["questions"] == {"experience": "asked"}
