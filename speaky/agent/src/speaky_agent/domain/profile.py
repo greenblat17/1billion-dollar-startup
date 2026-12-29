@@ -440,7 +440,7 @@ def profile_changes(
         if not (
             item.skill == "vocabulary"
             and item.assessment == "weakness"
-            and item.description in speech
+            and any(item.description in quote for quote in speech)
         )
     ]
     corrected = {item.skill for item in additions}

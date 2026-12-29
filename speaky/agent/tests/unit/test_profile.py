@@ -208,13 +208,18 @@ def test_acknowledgement_does_not_hide_new_facts_or_answers(
     assert context.acknowledges_answer(reply) is acknowledgement
 
 
-def test_word_retrieval_while_speaking_is_not_two_separate_observations() -> None:
-    speaking = Observation("speaking", "weakness", "не могу подобрать слова")
-    duplicate = Observation("vocabulary", "weakness", speaking.description)
+@pytest.mark.parametrize(
+    "speech", ["не могу подобрать слова", "когда выступаю, не могу подобрать слова"]
+)
+def test_word_retrieval_while_speaking_is_not_two_separate_observations(
+    speech: str,
+) -> None:
+    speaking = Observation("speaking", "weakness", speech)
+    duplicate = Observation("vocabulary", "weakness", "не могу подобрать слова")
     vocabulary = Observation("vocabulary", "weakness", "забываю названия")
     changes = profile_changes(
         Profile(None, "для работы"),
-        "На собраниях не могу подобрать слова и забываю названия",
+        "На собраниях, когда выступаю, не могу подобрать слова и забываю названия",
         level=None,
         experience=None,
         skills=[duplicate, speaking, vocabulary],
