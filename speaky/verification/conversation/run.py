@@ -18,7 +18,7 @@ from speaky_agent.runtimes.livekit.session import LiveKit
 from .checks import violations
 from .fixture import sandbox
 from .judge import HERE, key
-from .trace import collect_tool_calls
+from .trace import collect_completion
 
 
 class Meter(httpx2.AsyncHTTPTransport):
@@ -46,7 +46,7 @@ class Meter(httpx2.AsyncHTTPTransport):
                 continue
             chunk = json.loads(line[6:])
             entry.update(generation=chunk.get("id"), model=chunk.get("model"))
-            collect_tool_calls(entry, chunk)
+            collect_completion(entry, chunk)
             if usage := chunk.get("usage"):
                 entry.update(tokens=usage["total_tokens"])
                 if usage.get("cost") is not None:
@@ -105,10 +105,12 @@ async def run(args):
                                 )
                             )
                             start = time.monotonic()
+                            first_call = len(calls)
                             result = await lab.turn(student, text, model)
                             turns.append(
                                 dict(
                                     result,
+                                    call_range=[first_call, len(calls)],
                                     started=now.isoformat(),
                                     seconds=round(time.monotonic() - start, 3),
                                 )

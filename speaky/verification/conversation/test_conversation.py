@@ -8,7 +8,7 @@ from . import judge
 from .checks import violations
 from .compare import check_final_inputs, fingerprint, match, score
 from .judge import HERE, evaluate, validate
-from .trace import collect_tool_calls
+from .trace import collect_completion
 
 
 class Suite(unittest.TestCase):
@@ -25,9 +25,9 @@ class Suite(unittest.TestCase):
             [{"index": 0, "function": {"arguments": '"B1"}'}}],
             None,
         ):
-            collect_tool_calls(
+            collect_completion(
                 entry,
-                {"choices": [{"delta": {"tool_calls": parts, "content": "ignored"}}]},
+                {"choices": [{"delta": {"tool_calls": parts, "reasoning": "ignored"}}]},
             )
         self.assertEqual(
             entry,
@@ -38,6 +38,12 @@ class Suite(unittest.TestCase):
                 }
             },
         )
+
+    def test_trace_distinguishes_a_multi_question_draft_from_a_fallback(self):
+        entry = {}
+        for part in ["Что трудно?", " Хочешь на пробный?", None]:
+            collect_completion(entry, {"choices": [{"delta": {"content": part}}]})
+        self.assertEqual(entry, {"reply": "Что трудно? Хочешь на пробный?"})
 
     def test_scopes(self):
         anchors = json.loads((HERE / "anchors.json").read_text())

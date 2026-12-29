@@ -1,9 +1,12 @@
-"""Retain streamed tool arguments separately from the facts accepted by Core."""
+"""Keep actual model text and arguments separate from accepted facts and delivered replies."""
 
 
-def collect_tool_calls(entry, chunk):
+def collect_completion(entry, chunk):
     for choice in chunk.get("choices", []):
-        for part in choice.get("delta", {}).get("tool_calls") or []:
+        delta = choice.get("delta", {})
+        if choice.get("index", 0) == 0 and isinstance(delta.get("content"), str):
+            entry["reply"] = entry.get("reply", "") + delta["content"]
+        for part in delta.get("tool_calls") or []:
             function = part.get("function") or {}
             key = f"{choice.get('index', 0)}:{part.get('index', 0)}"
             calls = entry.setdefault("tool_calls", {})
