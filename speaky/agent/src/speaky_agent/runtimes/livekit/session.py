@@ -231,7 +231,7 @@ def _plain_example(match: re.Match[str]) -> str:
     content = match[1]
     if (
         "?" in content
-        and match.string[: match.start()].rstrip().endswith(":")
+        and re.search(r":\s*(?:[-*•]\s+)?$", match.string[: match.start()])
         and not any(mark in content for mark in '«“"')
     ):
         return f"«{content}»"

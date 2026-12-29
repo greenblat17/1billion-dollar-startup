@@ -166,6 +166,10 @@ def test_scheduling_preserves_a_targeted_clarification() -> None:
             "Скажи: «Can you help?»",
         ),
         (
+            "Например:\n- **Can we meet later?** — «Можем попозже?»\n- **Let's wait.**",
+            "Например:\n- «Can we meet later?»",
+        ),
+        (
             "Лучше «When? Where?»",
             "Лучше «When?»",
         ),
