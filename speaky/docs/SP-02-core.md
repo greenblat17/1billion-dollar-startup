@@ -196,7 +196,9 @@ Student — собственный стабильный ID, не Telegram ID. Le
 
 ### 3.2. Регистрация, цель, контекст
 
-Регистрация только `/start`, повтор не сбрасывает данные. Telegram identity уникальна среди действующих студентов. Имя/обращение, timezone, предпочтения, самооценка — структурированные данные, минимальный профиль. Единственное обязательное содержательное поле до Trial — основная цель. Goal Map: стабильная категория из согласованного каталога плюс оригинальная формулировка ученика. Точный каталог категорий в источниках этой консолидации не восстановлен; не придумывать. Target CEFR и deadline могут отсутствовать при регистрации, но целевой CEFR явно согласовывается до генерации Roadmap; интенсивность определяется расписанием. Сохранять цель сразу, уточнять ту же запись при onboarding, новую запись создавать при содержательном изменении цели; параметры корректировать в существующей. Только одна актуальная цель.
+Регистрация только `/start`, повтор не сбрасывает данные. Telegram identity уникальна среди действующих студентов. Имя/обращение, timezone, предпочтения, самооценка входят в профиль. Единственное обязательное содержательное поле до Trial — основная цель. Goal Map объединяет категорию из [GoalCategory](../core/api/openapi/text-v1.yaml) и исходную формулировку ученика. Целевой CEFR и срок могут отсутствовать при регистрации. Целевой CEFR явно согласовывается до генерации Roadmap. Интенсивность определяется расписанием.
+
+Во время знакомства `updateGoal` сохраняет однозначную цель сразу и исправляет ту же запись с сохранением `goal_id` (TG-13). При содержательной смене учебной цели с переходом на новую программу создаётся новая запись. Корректировка параметров сохраняет прежнюю запись. Актуальная цель всегда одна.
 
 Self-Reported Skills: `students.self_reported_skills` JSONB, массив `{skill, assessment: strength|weakness, description}`; исходная формулировка, sparse, без баллов. Собирать при знакомстве, обновлять позже; передавать на Trial, Assessment, Roadmap. Самооценка — гипотеза, не доказательство; не меняет текущий Knowledge Status/метрики напрямую. При Initial Assessment может быть исходным ориентиром CEFR по fallback-правилу и повлиять на первоначальные lower-level assumptions (§5.2.4). Фактические свидетельства приоритетны.
 
@@ -667,7 +669,7 @@ Core проверяет IDs, допустимость статуса, provenance
 flowchart TD
  T[Occurred Trial] --> A{Supported LLM estimate?}
  A -->|Yes| E[Assessment reference level]
- A -->|No| S{Self-report available?}
+ A -->|No| S{Self-report within A1 to C1?}
  S -->|Yes| E
  S -->|No| C[Clarify in Telegram]
  C --> Q{Approximate level established?}
@@ -1249,7 +1251,7 @@ Each CF describes product scenario, transaction boundary and failure behavior. L
 
 ### CF-001 — Student Registration & Context
 
-**Сценарий ученика.** Ученик впервые пишет /start, сообщает цель и позже возвращается в чат.
+**Сценарий ученика.** Ученик пишет `/start`, сообщает цель и сведения о себе, возвращается в чат и решает, записаться ли на Trial. Порядок вопросов задают [Product §7.2](product-specification.md#onboarding-telegram) и [SP-01 §5.5](SP-01-agent.md#onboarding-state).
 
 **Техническая последовательность (логическая).**
 
@@ -1267,26 +1269,50 @@ sequenceDiagram
   C->>D: atomic student creation if absent
  end
  rect rgb(240,248,239)
-  Note over B,E: 2. Знакомство с Сашей и сохранение цели
+  Note over B,E: 2. Каждый ход знакомства, включая возврат
   B->>E: text turn with trusted ID
-  E->>B: save agreed goal
-  B->>D: persist goal
+  E->>B: getStudentProfile
+  B-->>E: current goal, computed CEFR, self-report
+  opt Clear goal or correction
+   E->>B: updateGoal
+   B-->>E: confirmed goal
+  end
+  opt New or corrected profile facts
+   E->>B: updateStudentProfile
+   B->>D: check execution, commit changes and result
+   B-->>E: confirmed profile
+  end
  end
  rect rgb(251,245,235)
-  Note over B,E: 3. Продолжение общения с актуальным контекстом
-  E->>B: read student context
-  B-->>E: confirmed context
+  Note over B,E: 3. Резюме и предложение в Agent
+  opt Goal, consent and agreed time
+   E->>B: schedule_trial (CF-002)
+   B-->>E: confirmed Lesson or error
+  end
  end
 ```
 
-**Проверяемый результат.** Повторный /start сохраняет ID и цель; отсутствие цели не позволяет подтвердить запись на Trial.
+**Проверяемый результат.** Повторный `/start` сохраняет ID, цель и профиль. Если цель известна, неизвестный уровень и пропущенные вопросы не блокируют Trial. Без цели Core отклоняет запись.
 
-**Правила основного пути и отказов.**
+**Данные и их происхождение.** Только доверенный `/start` создаёт Student. Для существующего ученика Core возвращает согласованный снимок актуальных данных. Agent сохраняет связь операции с исходными сообщениями ученика в истории turn. Статусы вопросов остаются в Workflow State. Отказ, пропуск или «не знаю» сами по себе не создают запись и не стирают прежние факты.
 
-1. Receive durable `/start` and verify external identity; transaction get-or-create Student; repeat returns existing Student, never reset.
-2. Load computed Student Context, Agent onboarding starts/continues. Save main goal as soon as expressed, optional name/timezone/skills/CEFR as learned; use typed idempotent updates. Only main goal required for Trial, not all profile fields.
-3. Goal refinement updates same current goal during onboarding. Self-Reported Skills structured JSONB, no score. Return confirmed facts to Agent; context is freshly calculated on each new turn/lesson.
-4. If mutation timeout, query/retry same operation. No creation by arbitrary message, stale worker or deletion-in-progress identity. Agent personal memory is not substitute for structured profile. Lifecycle computed from independent facts.
+| Поле [OpenAPI](../core/api/openapi/text-v1.yaml) | Кто задаёт значение |
+|---|---|
+| `context.goal` | Core возвращает актуальную цель TG-13 или `null`. При смене намерения во время знакомства остаётся одна активная цель. |
+| `context.current_cefr` | Core вычисляет A1–C1 по §5.7. До вычисления возвращает `null`. |
+| `profile.self_reported_cefr` | Ученик сообщает «с нуля» (`from_scratch`), A1, A2, B1, B2, C1 или C2. Без самооценки возвращаем `null`. Отдельные варианты «с нуля» и C2 не округляем до границ каталога. |
+| `profile.self_reported_skills` | Список наблюдений со слов ученика по §3.2. Если сведений нет, возвращаем `[]`. У одного навыка могут быть и сильная сторона, и трудность. |
+| `profile.experience`, `preferred_address`, `deadline`, `desired_result`, `availability` | Опыт, удобное обращение, срок, желаемый результат и доступное время в формулировке ученика. Неизвестные поля опускаем. Доступность не создаёт расписание. |
+
+Профиль передаётся на Trial и в Initial Assessment. Запись сведений не меняет Knowledge Status, вычисленный CEFR или каталог. Для ориентира по §5.2.4 подходят только уровни каталога A1–C1. Предварительный fallback после Trial не заполняет пустую самооценку.
+
+**Чтение, запись и восстановление.** [Контракт TG-23](https://app.notion.com/p/445045c3d57681bbac05c5a31552e8e1) задаёт операции для реализации в TG-24. Общий префикс путей `/internal/core/v1`. Пилот TG-15 сохраняет прежний `GET /students/{student_id}/context`.
+
+1. В начале хода полного знакомства Agent получает контекст одним `GET /students/{student_id}/profile`. Доверенные ID ученика в адресе, заголовке и результате должны совпадать. Недоступность Core не означает пустой профиль.
+2. Agent сохраняет `operation_id` и изменения до `PATCH /students/{student_id}/profile`. Core обновляет только переданные поля. При исправлении уровня A2 на B1 список навыков сохраняется. Если передан сам список, он заменяется целиком, поэтому Agent включает все актуальные наблюдения. Явный отзыв самооценки передаётся как `null`. При разборе PATCH в Go нужно проверить присутствие ключа. Обычный указатель даёт `nil` и для пропуска, и для `null`.
+3. Core проверяет владельца, исключает удаляемого ученика и применяет §10.3. Для новой записи требуется действующий `execution` под блокировкой Student. Просроченное право даёт 403, неверные данные 422. Изменения и результат фиксируются атомарно. Повтор с тем же содержимым возвращает прежний результат даже после истечения права. Подмена данных под тем же ID даёт 409.
+4. При потере ответа Agent вызывает `GET /profile-operations/{operation_id}`. При 202 ждёт, при подтверждённом 404 повторяет те же изменения с тем же ID и действующим правом. Ошибка чтения оставляет исход неизвестным. Ответ 200 подтверждает исходный результат. Для резюме после восстановления Agent читает свежий профиль.
+5. После резюме и согласия Agent согласует время. В CF-002 Core повторно проверяет цель, право на Trial, полномочия исполнения, время, часовой пояс и конфликты. Согласие не создаёт Lesson. Подтверждение возможно только по результату Core.
 
 ### CF-002 — Lesson Scheduling & Management
 

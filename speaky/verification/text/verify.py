@@ -171,6 +171,28 @@ def check_goals(cases):
     assert cases["timeout-after-commit"]["response"] == first["response"]
 
 
+def check_profiles(cases):
+    initial = cases["profile-a2"]["response"]
+    correction = cases["profile-correction"]
+    assert correction["body"]["changes"] == {"self_reported_cefr": "B1"}
+    updated = dict(initial["profile"], self_reported_cefr="B1")
+    assert correction["response"]["profile"] == updated
+    assert cases["profile-b1"]["response"]["profile"] == updated
+    assert cases["profile-recover"]["response"] == initial
+    assert cases["profile-retract"]["body"]["changes"] == {"self_reported_cefr": None}
+    beginner = cases["profile-from-scratch"]["response"]
+    assert beginner["profile"]["self_reported_cefr"] == "from_scratch"
+    advanced = cases["profile-c2"]["response"]
+    assert advanced["profile"]["self_reported_cefr"] == "C2"
+    assert advanced["context"]["current_cefr"] == "B2"
+    for name in ("profile-unknown", "profile-declined", "profile-b1"):
+        snapshot = cases[name]["response"]
+        assert snapshot["context"]["current_cefr"] is None
+        assert snapshot["context"]["goal"]["category_id"] == "work"
+        if name != "profile-b1":
+            assert snapshot["profile"]["self_reported_cefr"] is None
+
+
 def check_receipts(cases):
     turn = cases["batch"]["response"]
     messages = [m["message_id"] for m in turn["messages"]]
@@ -327,6 +349,12 @@ def main():
                 assert case["body"][field] == case["response"][field]
             for field in ("student_id", "turn_id", "request_id"):
                 assert case["body"][field] == cases["batch"]["response"][field]
+        elif case["method"] == "GET" and case["path"].endswith("/profile"):
+            assert case["response"]["context"]["student_id"] == student
+        elif case["method"] == "PATCH":
+            assert case["response"]["operation_id"] == case["body"]["operation_id"]
+            for field, value in case["body"]["changes"].items():
+                assert case["response"]["profile"][field] == value
         elif case["method"] == "GET" and not case["path"].endswith("/context"):
             key = "request_id" if service == "agent" else "operation_id"
             assert case["path"].endswith("/" + case["response"][key])
@@ -342,6 +370,7 @@ def main():
     assert cases["foreign-student"]["status"] == cases["stale-owner"]["status"] == 403
     check_turns(cases)
     check_goals(cases)
+    check_profiles(cases)
     check_receipts(cases)
     check_delivery_traces(cases)
     print(
