@@ -67,6 +67,11 @@ def violations(case, turns):
             turn["trial"] != "offered" or turn["asked"] != ["trial"]
         ):
             errors.append(f"missing delivered offer {i + 1}")
+        level = turn["profile"]["self_reported_cefr"]
+        if turn.get("asked") == ["trial"] and level and level != "from_scratch":
+            summary = turn["reply"].upper().translate(str.maketrans("АВС", "ABC"))
+            if not re.search(rf"\b{re.escape(level)}\b", summary):
+                errors.append(f"missing current self-assessment {i + 1}")
         if case.get("duration_at") == i + 1 and not re.search(
             r"\b20\s*(?:мин|min)", turn["reply"], re.IGNORECASE
         ):

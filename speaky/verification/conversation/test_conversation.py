@@ -149,6 +149,36 @@ class Suite(unittest.TestCase):
             violations(dict(case, offer_at=1), [dict(turn, asked=["trial"])]),
         )
 
+    def test_offer_uses_the_current_self_assessment_from_core(self):
+        case = dict(
+            student=["Уточню, у меня уже B1."],
+            category="work",
+            level="B1",
+            trial="offered",
+            offer_at=1,
+        )
+        turn = dict(
+            reply="Возьмём фразы для В1. Хочешь на бесплатный пробный урок?",
+            profile=dict(goal_category="work", self_reported_cefr="B1"),
+            trial="offered",
+            asked=["trial"],
+            lesson=False,
+        )
+        self.assertEqual(violations(case, [turn]), [])
+        for text in ("Хочешь на пробный урок?", "Начнём с A2. Хочешь на пробный урок?"):
+            self.assertIn(
+                "missing current self-assessment 1",
+                violations(case, [dict(turn, reply=text)]),
+            )
+        turn["profile"]["self_reported_cefr"] = None
+        self.assertEqual(
+            violations(
+                dict(case, level=None),
+                [dict(turn, reply="Хочешь на пробный урок?")],
+            ),
+            [],
+        )
+
     def test_booking_live_and_saved_use_the_same_clock(self):
         case = dict(
             student=["завтра в 7 вечера по Москве"],
