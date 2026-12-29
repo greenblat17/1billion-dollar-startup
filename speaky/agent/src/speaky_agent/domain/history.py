@@ -4,6 +4,8 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+Topic = Literal["experience", "level", "strength", "weakness"]
+
 
 @dataclass(frozen=True)
 class HistoryItem:
@@ -11,6 +13,7 @@ class HistoryItem:
     text: str
     received_at: datetime | None = None
     invited_to_trial: bool = False
+    profile_question: Topic | None = None
 
 
 @dataclass(frozen=True)

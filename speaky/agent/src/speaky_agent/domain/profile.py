@@ -4,11 +4,11 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Literal, TypedDict
 
 from .history import ConversationItem, HistoryItem, InvitationTopic
+from .history import Topic as Topic
 
 Skill = Literal["speaking", "listening", "grammar", "vocabulary"]
 Assessment = Literal["strength", "weakness"]
 SelfAssessment = Literal["from_scratch", "A1", "A2", "B1", "B2", "C1", "C2"]
-Topic = Literal["experience", "level", "strength", "weakness"]
 AskedTopic = Topic | InvitationTopic
 QuestionStatus = Literal["asked", "unknown", "declined", "skipped", "answered"]
 QUESTION_GROUPS: tuple[tuple[Topic, ...], ...] = (
@@ -291,6 +291,30 @@ class StudentContext:
             ):
                 return item.role == "assistant" and item.invited_to_trial
         return False
+
+    def resumes_difficulty(self, text: str) -> bool:
+        if self.trial != "intro" or text.strip().casefold().rstrip(".!") not in {
+            "да",
+            "понятно",
+            "ага",
+            "ясно",
+            "ок",
+            "хорошо",
+        }:
+            return False
+        # The learner interrupted our first question to ask something else.
+        # An acknowledgement of our answer is not an answer about their skills.
+        messages = [item for item in self.history if isinstance(item, HistoryItem)]
+        if len(messages) < 3:
+            return False
+        question, interruption, answer = messages[-3:]
+        return (
+            question.profile_question == "weakness"
+            and interruption.role == "user"
+            and ("?" in interruption.text or "？" in interruption.text)
+            and answer.role == "assistant"
+            and not any(item.profile_question == "weakness" for item in messages[:-3])
+        )
 
     def defers_invitation(self, text: str) -> bool:
         if self.trial != "offered" or not self.history:

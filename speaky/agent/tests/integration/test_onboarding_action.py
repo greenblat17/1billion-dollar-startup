@@ -185,3 +185,54 @@ def test_reported_difficulty_is_enough_after_either_skill_question(
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
     ).fetchall() == [*earlier, ([topic],), (["trial"],), ([],)]
+
+
+@pytest.mark.parametrize("reply", ["Да.", "Понятно."])
+def test_resume_interrupted_difficulty_after_an_explanation(
+    db: psycopg.Connection, reply: str
+) -> None:
+    core = ProfileAPI()
+    core.profile["self_reported_cefr"] = "A2"
+    difficulty = "Трудно самой начать встречу."
+    dialogue = Dialogue(
+        reports={
+            difficulty: {
+                "skills": [
+                    {
+                        "skill": "speaking",
+                        "assessment": "weakness",
+                        "description": difficulty,
+                    }
+                ]
+            }
+        }
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", GOAL)
+        assert facts(dialogue)["step"] == "weakness"
+        send(api, "2", "А я с человеком разговариваю или с ИИ?")
+        assert facts(dialogue)["step"] == "reply"
+    with application(core, dialogue) as api:
+        send(api, "3", reply)
+        assert facts(dialogue)["trial"] == "intro"
+        assert facts(dialogue)["step"] == "weakness"
+        assert facts(dialogue)["questions"]["weakness"] == "asked"
+        assert "strength" not in facts(dialogue)["questions"]
+        assert send(api, "4", difficulty) == OFFER
+        assert facts(dialogue)["questions"]["weakness"] == "answered"
+    assert db.execute(
+        "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
+    ).fetchall() == [(["weakness"],), ([],), (["weakness"],), (["trial"],)]
+
+
+@pytest.mark.parametrize("reply", ["Понятно.", "/start"])
+def test_do_not_retry_an_unanswered_difficulty_without_an_interruption(
+    reply: str,
+) -> None:
+    core = ProfileAPI()
+    core.profile["self_reported_cefr"] = "A2"
+    dialogue = Dialogue()
+    with application(core, dialogue) as api:
+        send(api, "1", GOAL)
+        send(api, "2", reply)
+        assert facts(dialogue)["step"] == "strength"

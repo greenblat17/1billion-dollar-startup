@@ -143,11 +143,19 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
                 "strength": "что уже получается в его ситуации",
                 "weakness": "в какой момент ему особенно трудно",
             }
-            guidance += (
-                "Коротко прими последнюю мысль человека и от неё перейди к одному простому вопросу. "
-                f"Сейчас узнай, {focus[step[0]]}. "
-                "Если уже ответил, не расспрашивай повторно. Никаких советов и урока. "
-            )
+            if tool.resuming and step == ("weakness",):
+                guidance += (
+                    "Ты уже ответила на встречный вопрос. Человек подтвердил, что всё понятно. "
+                    "Вернись к его ситуации. Он пока не говорил, что мешает. "
+                    "Вместо прежнего общего вопроса о сложности задай один более конкретный вопрос о том, "
+                    "на каком моменте хотелось бы помощи. Не предлагай варианты ответов."
+                )
+            else:
+                guidance += (
+                    "Коротко прими последнюю мысль человека и от неё перейди к одному простому вопросу. "
+                    f"Сейчас узнай, {focus[step[0]]}. "
+                    "Если уже ответил, не расспрашивай повторно. Никаких советов и урока. "
+                )
         else:
             guidance += (
                 "Когда предлагаешь пробный, кратко свяжи цель с пользой разговора. "
@@ -264,6 +272,7 @@ class GoalTool:
         self.events = dict(context.question_events)
         self.require_goal = self.profile.goal is not None
         self._outcome = Outcome.UNUSED
+        self.resuming = context.resumes_difficulty(text)
         self.can_accept_short_reply = context.can_accept_short_reply
         self.deferred = context.defers_invitation(text)
 
@@ -302,7 +311,14 @@ class GoalTool:
 
     @property
     def step(self) -> NextStep:
-        return next_step(self.profile, self.questions, self.trial)
+        step = next_step(self.profile, self.questions, self.trial)
+        if (
+            self.resuming
+            and step == ("strength",)
+            and self.questions.get("weakness") == "asked"
+        ):
+            return ("weakness",)
+        return step
 
     @property
     def action(self) -> str:

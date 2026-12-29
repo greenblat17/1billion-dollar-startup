@@ -60,13 +60,23 @@ class PostgresHistoryRepository:
                     # the newer practice invitation just because its text fits.
                     invitation = invitation_topic(text)
                     invited = invitation is not None and topics == [invitation]
-                    history.append(HistoryItem(role, text, invited_to_trial=invited))
+                    question = None
                     if invited:
                         trial = "offered"
                     elif "?" in text:
                         for topic in topics:
                             if topic not in ("trial", "trial_practice"):
                                 events.setdefault(topic, "asked")
+                                if len(topics) == 1:
+                                    question = topic
+                    history.append(
+                        HistoryItem(
+                            role,
+                            text,
+                            invited_to_trial=invited,
+                            profile_question=question,
+                        )
+                    )
                     continue
                 history.append(HistoryItem(role, text, received_at))
                 if position != 1:
