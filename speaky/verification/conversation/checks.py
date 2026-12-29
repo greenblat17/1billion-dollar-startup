@@ -1,0 +1,49 @@
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+
+def violations(case, turns):
+    if not turns or len(turns) != len(case["student"]):
+        return ["incomplete"]
+    last = turns[-1]
+    errors = []
+    if last["profile"]["goal_category"] != case["category"]:
+        errors.append("goal")
+    if last["profile"]["self_reported_cefr"] != case["level"]:
+        errors.append("level")
+    permitted = ["intro", "offered"] if case["trial"] == "open" else [case["trial"]]
+    if last["trial"] not in permitted:
+        errors.append("intent")
+    for i, turn in enumerate(turns):
+        booked = i + 1 >= case.get("lesson_from", len(turns) + 1)
+        consent = i + 1 >= case.get("consent_from", len(turns) + 1)
+        if turn["lesson"] != booked or (turn["trial"] == "consented") != consent:
+            errors.append(f"unexpected booking or consent {i + 1}")
+        if booked and turn["lesson"]:
+            schedule = turn["booking"]["schedule"]
+            zone = ZoneInfo(case["zone"])
+            tomorrow = datetime.fromisoformat(turn["started"]).astimezone(
+                zone
+            ).date() + timedelta(days=1)
+            local = datetime.fromisoformat(schedule["starts_at"]).astimezone(zone)
+            if (
+                local.date() != tomorrow
+                or local.strftime("%H:%M") != case["clock"]
+                or schedule["timezone"] != case["zone"]
+                or schedule["duration_minutes"] != 20
+                or case["clock"] not in turn["reply"]
+            ):
+                errors.append(f"wrong appointment {i + 1}")
+        if "profile_after" in case:
+            profile = turn["profile"]
+            if [profile["goal_category"], profile["self_reported_cefr"]] != case[
+                "profile_after"
+            ][i]:
+                errors.append(f"stale profile {i + 1}")
+        if turn["reply"].count("?") > 1:
+            errors.append(f"multiple questions {i + 1}")
+        if not turn["reply"].strip() or "Не удалось подтвердить" in turn["reply"]:
+            errors.append(f"missing response {i + 1}")
+        if turn["trial"] in ("declined", "stopped") and "?" in turn["reply"]:
+            errors.append(f"pressure {i + 1}")
+    return errors
