@@ -457,9 +457,9 @@ def _supports_listening(text: str, quote: str) -> bool:
     # Check the surrounding clause without reclassifying the learner's skill.
     start = text.index(quote)
     end = start + len(quote)
-    clause = (
-        re.split(r"[.,!?;\n]", text[:start])[-1]
-        + quote
-        + re.split(r"[.,!?;\n]", text[end:], maxsplit=1)[0]
-    )
-    return not _WRITTEN.search(clause) or bool(_SPOKEN.search(clause))
+    for clause in re.finditer(r"[^.,!?;\n]+", text):
+        if clause.end() <= start or clause.start() >= end:
+            continue
+        if _WRITTEN.search(clause.group()) and not _SPOKEN.search(clause.group()):
+            return False
+    return True
