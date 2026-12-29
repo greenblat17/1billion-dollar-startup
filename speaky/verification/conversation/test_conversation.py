@@ -95,6 +95,19 @@ class Suite(unittest.TestCase):
             ),
             [],
         )
+        leveled = dict(turn, profile=dict(turn["profile"], self_reported_cefr="B2"))
+        summary = "Подстроюсь под B2.\n" + invitation
+        self.assertIn(
+            "missing trial summary 1",
+            violations(case | {"level": "B2"}, [dict(leveled, reply=summary)]),
+        )
+        self.assertEqual(
+            violations(
+                case | {"level": "B2"},
+                [dict(leveled, reply="Разберём, как спросить дорогу. " + summary)],
+            ),
+            [],
+        )
         repeated = dict(turn, asked=["weakness"], trial="intro", reply="Что сложно?")
         self.assertIn("missing delivered offer 1", violations(case, [repeated]))
 

@@ -79,12 +79,16 @@ def violations(case, turns):
             turn["trial"] != "offered" or not invitation
         ):
             errors.append(f"missing delivered offer {i + 1}")
-        if (
-            case.get("require_summary")
-            and turn.get("asked") == ["trial"]
-            and not re.search(r"[.!]\s+\S", turn["reply"])
-        ):
-            errors.append(f"missing trial summary {i + 1}")
+        if case.get("require_summary") and turn.get("asked") == ["trial"]:
+            # Naming the level alone is not a plan for the learner's goal.
+            proposal = re.sub(
+                r"^Подстроюсь под (?:(?:твой|ваш) )?(?:уровень )?[ABCАВС][12][.!]\s*",
+                "",
+                turn["reply"].strip(),
+                flags=re.IGNORECASE,
+            )
+            if not re.search(r"[.!]\s+\S", proposal):
+                errors.append(f"missing trial summary {i + 1}")
         level = turn["profile"]["self_reported_cefr"]
         if invitation and level and level != "from_scratch":
             summary = turn["reply"].upper().translate(str.maketrans("АВС", "ABC"))
