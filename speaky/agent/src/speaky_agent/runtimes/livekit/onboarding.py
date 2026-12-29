@@ -396,7 +396,7 @@ class GoalTool:
             availability: Exact quote about general availability, never a booking.
             trial_intent: request for an explicit request to book a trial, accept for agreement to a delivered offer, decline to decline or postpone trial, decline_exercise to refuse only exercise, stop to end questioning, resume to explicitly continue after stop.
             trial_quote: Exact words expressing this intent in the current message.
-            skills: New observations. Use reading for comprehension of written text and writing for written production. Vocabulary requires a claim about words or expressions. Quote exact fragments, one per observation. «Понимаю хорошо» = listening strength, «говорить трудно» = speaking weakness. «Правила знаю, применять трудно, слова забываю» = grammar strength, grammar weakness, vocabulary weakness.
+            skills: New observations. Use reading for comprehension of written text and writing for written production. Vocabulary requires a claim about words or expressions. For each description copy the shortest continuous quote from the latest message. Keep the original word and clause order. Never paraphrase, combine or reorder fragments. «Понимаю хорошо» = listening strength, «говорить трудно» = speaking weakness. «Правила знаю, применять трудно, слова забываю» = grammar strength, grammar weakness, vocabulary weakness.
             corrections: Exact old observations explicitly replaced by new ones for the same skill.
             skip_quote: Exact fragment expressing ignorance or refusal, not silence.
             unknown: Topics the student explicitly cannot answer, e.g. level for «не знаю» about level.
