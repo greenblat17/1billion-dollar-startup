@@ -227,3 +227,87 @@ def test_word_retrieval_while_speaking_is_not_two_separate_observations(
         outcomes={},
     )
     assert changes == {"self_reported_skills": [asdict(speaking), asdict(vocabulary)]}
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "expected"),
+    [
+        ("Хочу подтянуть аудирование", "Хочу подтянуть аудирование", None),
+        ("Хочу подтянуть аудирование", "подтянуть аудирование", None),
+        ("Хочу подтянуть аудирование", "аудирование", None),
+        ("I want to improve my listening", "my listening", None),
+        (
+            "Хочу подтянуть аудирование, потому что экзамен через месяц",
+            "аудирование",
+            None,
+        ),
+        (
+            "Хочу подтянуть аудирование. А ещё теряю ключи",
+            "хочу подтянуть аудирование",
+            None,
+        ),
+        ("Хочу подтянуть аудирование, потому что теряю ключи", "аудирование", None),
+        (
+            "Хочу подтянуть аудирование, потому что теряю нить лекции",
+            "хочу подтянуть аудирование",
+            "теряю нить лекции",
+        ),
+        (
+            "Хочу подтянуть аудирование, потому что теряю нить лекции",
+            "аудирование",
+            "теряю нить лекции",
+        ),
+        (
+            "Хочу подтянуть аудирование, потому что теряю нить лекции",
+            "теряю нить лекции",
+            "теряю нить лекции",
+        ),
+        (
+            "Хочу подтянуть аудирование, потому что теряю нить лекции",
+            "хочу подтянуть аудирование, потому что теряю нить лекции",
+            "теряю нить лекции",
+        ),
+        (
+            "Хочу подтянуть аудирование, потому что уже не теряю нить лекции",
+            "аудирование",
+            None,
+        ),
+        (
+            "Хочу улучшить речь. Не понимаю собеседника на слух",
+            "не понимаю собеседника на слух",
+            "Не понимаю собеседника на слух",
+        ),
+    ],
+)
+def test_a_learning_goal_is_not_a_skill_assessment(
+    text: str, quote: str, expected: str | None
+) -> None:
+    changes = profile_changes(
+        Profile(None, "для учёбы"),
+        text,
+        level=None,
+        experience=None,
+        skills=[Observation("listening", "weakness", quote)],
+        corrections=[],
+        outcomes={},
+    )
+    if expected is None:
+        assert not changes
+    else:
+        assert changes == {
+            "self_reported_skills": [
+                asdict(Observation("listening", "weakness", expected))
+            ]
+        }
+
+
+def test_wanting_to_improve_is_not_evidence_of_strength_either() -> None:
+    assert not profile_changes(
+        Profile(None, "для учёбы"),
+        "Хочу подтянуть аудирование",
+        level=None,
+        experience=None,
+        skills=[Observation("listening", "strength", "аудирование")],
+        corrections=[],
+        outcomes={},
+    )

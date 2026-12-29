@@ -682,3 +682,49 @@ def test_quoted_feedback_followed_by_inability_is_a_current_obstacle() -> None:
     assert facts(dialogue)["step"] == "offer_trial"
     assert facts(dialogue)["trial"] == "intro"
     assert facts(dialogue)["self_reported_skills"] == []
+
+
+@pytest.mark.parametrize(
+    ("skill", "target"),
+    [("listening", "аудирование"), ("reading", "чтение"), ("writing", "письмо")],
+)
+def test_wish_leaves_room_for_level_correction_and_real_difficulty(
+    skill: str, target: str
+) -> None:
+    wish = f"У меня B1, хочу подтянуть {target}."
+    difficulty = "На лекции я теряю нить рассказа"
+    report = {
+        "skill": "listening",
+        "assessment": "weakness",
+        "description": "теряю нить рассказа",
+    }
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            wish: {
+                "level": "B1",
+                "skills": [
+                    {"skill": skill, "assessment": "weakness", "description": target}
+                ],
+            },
+            "Поправка, у меня B2": {"level": "B2"},
+            difficulty: {"skills": [report]},
+        },
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", wish)
+        assert facts(dialogue)["step"] != "offer_trial"
+        assert facts(dialogue)["questions"].get("weakness") != "answered"
+    with application(core, dialogue) as api:
+        send(api, "3", "Поправка, у меня B2")
+        assert facts(dialogue)["trial"] == "intro"
+        assert facts(dialogue)["self_reported_skills"] == []
+        send(api, "4", difficulty)
+    assert [patch["changes"] for patch in core.patches] == [
+        {"self_reported_cefr": "B1"},
+        {"self_reported_cefr": "B2"},
+        {"self_reported_skills": [report]},
+    ]
+    assert facts(dialogue)["step"] == "offer_trial"

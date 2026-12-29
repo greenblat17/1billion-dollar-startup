@@ -29,6 +29,7 @@ from speaky_agent.domain.profile import (
     explicit_level_skip,
     expresses_skip,
     next_step,
+    observation_quote,
     profile_changes,
     situational_obstacle,
     skill_quote,
@@ -528,7 +529,7 @@ class GoalTool:
         if any(
             item.skill in ("reading", "writing")
             and item.assessment == "weakness"
-            and skill_quote(self.text, item.description)
+            and observation_quote(self.text, item.description, item.assessment)
             for item in skills or []
         ):
             outcomes.setdefault("weakness", "answered")

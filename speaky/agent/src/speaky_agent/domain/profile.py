@@ -424,7 +424,7 @@ def profile_changes(
         replace(item, description=quote)
         for item in skills
         if item.assessment not in outcomes
-        and (quote := skill_quote(text, item.description))
+        and (quote := observation_quote(text, item.description, item.assessment))
         and (item.skill != "listening" or _supports_listening(text, quote))
     ]
     # One report about speaking does not by itself establish a separate
@@ -471,6 +471,44 @@ def skill_quote(text: str, fragment: str) -> str | None:
     if len(words) >= 3 and words[0] + words[-1] in ("«»", "“”", '""'):
         return _quote(text, words[1:-1])
     return None
+
+
+_ASPIRATION = re.compile(
+    r"\b(?:(?:хочу|нужно|хотел[аи]? бы|планирую) (?:немного )?"
+    r"(?:подтянуть|улучшить|прокачать|развить|повысить|научиться)|"
+    r"(?:want|need|would like) to (?:improve|learn|develop))\b"
+    r"[^,;.!?\n]*?(?=[,;.!?\n]|\s+(?:потому что|так как|because)\b|$)",
+    re.IGNORECASE,
+)
+_CAUSE = re.compile(
+    r",?\s*(?:потому что|так как|because)\s+([^.;!?\n]+)", re.IGNORECASE
+)
+
+
+def observation_quote(text: str, fragment: str, assessment: Assessment) -> str | None:
+    quote = skill_quote(text, fragment)
+    if not quote:
+        return None
+    start = text.index(quote)
+    for wish in _ASPIRATION.finditer(text):
+        if wish.end() <= start or wish.start() >= start + len(quote):
+            continue
+        if assessment == "strength":
+            return None
+        # A wish can be quoted without its reason. Accept only an explicit
+        # obstacle from that same sentence, never a deadline or a goal.
+        reason = _CAUSE.match(text, wish.end())
+        if not reason or not situational_obstacle(text, reason[1]):
+            return None
+        if not re.search(
+            r"\b(?:нить|смысл|мысль|реч\w*|слов\w*|говор\w*|ответ\w*|понима\w*|"
+            r"слыша\w*|слух|understand|speak|hear|reply|words?)\b",
+            reason[1],
+            re.IGNORECASE,
+        ):
+            return None
+        return reason[1].strip()
+    return quote
 
 
 def situational_obstacle(text: str, fragment: str) -> bool:
