@@ -1,8 +1,11 @@
+import asyncio
 from datetime import UTC, datetime
 
 import pytest
 
+from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.domain.trial import Schedule, resolve_schedule
+from speaky_agent.runtimes.livekit.trial import CLARIFY_TIME, TrialTool
 
 NOW = datetime(2030, 1, 1, 22, 30, tzinfo=UTC)
 
@@ -36,3 +39,29 @@ def test_full_24_hour_clock_does_not_need_a_period(hour: int) -> None:
 )
 def test_ambiguous_invalid_or_past(day: str, clock: str, zone: str) -> None:
     assert resolve_schedule(NOW, day, clock, zone, None) is None
+
+
+@pytest.mark.parametrize(
+    ("quoted", "expected"),
+    [
+        ("19:00", Schedule(datetime(2030, 1, 3, 16, tzinfo=UTC), "Europe/Moscow")),
+        ("19:30", CLARIFY_TIME),
+        ("19:001", CLARIFY_TIME),
+    ],
+)
+def test_hour_only_tool_call_must_preserve_student_minutes(
+    quoted: str, expected: Schedule | str
+) -> None:
+    context = StudentContext(Profile(None, "в жизни"), (), trial="consented")
+    tool = TrialTool(NOW, context, f"завтра в {quoted} по Москве")
+    asyncio.run(
+        TrialTool.schedule_trial_lesson(
+            tool,
+            day="tomorrow",
+            day_quote="завтра",
+            clock="19",
+            timezone="Europe/Moscow",
+            zone_quote="по Москве",
+        )
+    )
+    assert tool.choice == expected
