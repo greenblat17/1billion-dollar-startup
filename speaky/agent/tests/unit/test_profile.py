@@ -108,3 +108,43 @@ def test_skill_may_quote_verbatim_words_but_may_not_invent_them(
                 asdict(Observation("speaking", "weakness", expected))
             ]
         }
+
+
+@pytest.mark.parametrize(
+    ("text", "reported", "supported"),
+    [
+        ("В меню всё понятно.", "В меню всё понятно", False),
+        ("В меню всё понятно.", "всё понятно", False),
+        ("Письменное сообщение понимаю.", "понимаю", False),
+        ("В переписке разбираюсь.", "В переписке разбираюсь", False),
+        ("I understand the written message.", "understand the written message", False),
+        (
+            "Хорошо понимаю устный рассказ о меню.",
+            "понимаю устный рассказ о меню",
+            True,
+        ),
+        ("Официант рассказывает про меню, я понимаю.", "я понимаю", True),
+        ("Понимаю голосовые сообщения.", "Понимаю голосовые сообщения", True),
+        ("Текст читать сложно, а на слух легко.", "на слух легко", True),
+        ("Понимаю.", "Понимаю", False),
+        ("Я понимаю!", "понимаю", False),
+        ("Понимаю хорошо.", "Понимаю хорошо", True),
+        ("Читаю легко но говорить сложно.", "Читаю легко", False),
+        ("Подкасты понимаю без текста.", "Подкасты понимаю без текста", True),
+        ("Понимаю, что официант говорит о меню.", "что официант говорит о меню", True),
+        ("Понимаю, но трудно говорить.", "Понимаю", True),
+    ],
+)
+def test_listening_evidence_distinguishes_spoken_and_written_context(
+    text: str, reported: str, supported: bool
+) -> None:
+    changes = profile_changes(
+        Profile(None, "для поездок"),
+        text,
+        level=None,
+        experience=None,
+        skills=[Observation("listening", "strength", reported)],
+        corrections=[],
+        outcomes={},
+    )
+    assert bool(changes) is supported

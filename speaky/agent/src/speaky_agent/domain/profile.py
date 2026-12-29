@@ -405,6 +405,7 @@ def profile_changes(
         for item in skills
         if item.assessment not in outcomes
         and (quote := _skill_quote(text, item.description))
+        and (item.skill != "listening" or _supports_listening(text, quote))
     ]
     corrected = {item.skill for item in additions}
     retained = [
@@ -434,3 +435,31 @@ def _skill_quote(text: str, fragment: str) -> str | None:
     if len(words) >= 3 and words[0] + words[-1] in ("«»", "“”", '""'):
         return _quote(text, words[1:-1])
     return None
+
+
+_WRITTEN = re.compile(
+    r"\b(?:меню|письм\w*|переписк\w*|текст\w*|чита\w*|прочита\w*|"
+    r"written|texts?|emails?|reading|menus?)\b",
+    re.IGNORECASE,
+)
+_SPOKEN = re.compile(
+    r"\b(?:на слух|слыш\w*|слуша\w*|устн\w*|рассказ\w*|говорит|говорят|подкаст\w*|"
+    r"голосов\w*|аудио\w*|вслух|podcasts?|spoken|voice|audio|aloud|hear|listen\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def _supports_listening(text: str, quote: str) -> bool:
+    # An acknowledgement alone does not say what the learner understands.
+    if text.strip(" .!?…\n").casefold() in {"понимаю", "я понимаю", "i understand"}:
+        return False
+    # A short quote like “всё понятно” can omit the written medium.
+    # Check the surrounding clause without reclassifying the learner's skill.
+    start = text.index(quote)
+    end = start + len(quote)
+    clause = (
+        re.split(r"[.,!?;\n]", text[:start])[-1]
+        + quote
+        + re.split(r"[.,!?;\n]", text[end:], maxsplit=1)[0]
+    )
+    return not _WRITTEN.search(clause) or bool(_SPOKEN.search(clause))

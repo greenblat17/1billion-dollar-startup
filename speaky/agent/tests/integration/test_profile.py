@@ -382,3 +382,25 @@ def test_tool_markup_is_never_delivered_or_treated_as_an_offer() -> None:
     ] == [reply]
     assert facts(dialogue)["trial"] == "intro"
     assert facts(dialogue)["step"] == "offer_trial"
+
+
+def test_misclassified_written_comprehension_never_reaches_core() -> None:
+    text = "В меню всё понятно. А поменять заказ вслух не могу."
+    written = {
+        "skill": "listening",
+        "assessment": "strength",
+        "description": "В меню всё понятно",
+    }
+    spoken = {
+        "skill": "speaking",
+        "assessment": "weakness",
+        "description": "поменять заказ вслух не могу",
+    }
+    core = ProfileAPI()
+    dialogue = Dialogue(reports={text: {"skills": [written, spoken]}})
+    with application(core, dialogue) as api:
+        send(api, "1", text)
+    assert [patch["changes"] for patch in core.patches] == [
+        {"self_reported_skills": [spoken]}
+    ]
+    assert facts(dialogue)["self_reported_skills"] == [spoken]
