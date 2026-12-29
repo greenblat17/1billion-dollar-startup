@@ -303,10 +303,32 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
         "everyday",
         "other",
     }
-    assert (
-        resumed["messages"][-1]["role"] == "tool"
-        and "confirmed" in resumed["messages"][-1]["content"]
-    )
+    # The additional instruction applies to this reply only. The next turn
+    # restores the tool exchange and the delivered text, without that instruction.
+    user, call, result, guidance = resumed["messages"][-4:]
+    assert user["role"] == "user" and user["content"] == GOAL
+    assert call["role"] == "assistant"
+    (invocation,) = call["tool_calls"]
+    assert invocation["function"]["name"] == "save_goal"
+    assert result["role"] == "tool" and result["tool_call_id"] == invocation["id"]
+    assert result["content"] == "Goal confirmed by Core"
+    assert guidance["role"] == "system" and guidance["content"].strip()
+    following = repeat["messages"]
+    assert [m["role"] for m in following[-5:]] == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+    ]
+    assert following[-5]["content"] == GOAL
+    assert following[-4]["tool_calls"][0]["id"] == invocation["id"]
+    assert following[-3]["tool_call_id"] == invocation["id"]
+    assert following[-3]["content"] == result["content"]
+    assert following[-2]["content"] == NEXT
+    assert following[-1]["content"] == "/start"
+    assert [m for m in following if m["role"] == "system"] == [following[0]]
+    assert guidance["content"] not in json.dumps(following, ensure_ascii=False)
     assert not resumed.get("tools") and not repeat.get("tools")
     assert GOAL in repeat["messages"][0]["content"]
     assert GREETING in [m.get("content") for m in repeat["messages"]]
