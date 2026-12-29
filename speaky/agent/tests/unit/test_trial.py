@@ -118,3 +118,43 @@ def test_today_does_not_roll_forward_while_waiting_for_the_model() -> None:
         )
     )
     assert tool.choice == CLARIFY_TIME
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "expected"),
+    [
+        ("утром", "утром", False),
+        ("не вечером", "вечером", False),
+        ("утром или вечером", "утром или вечером", False),
+        ("вечером", "вечер", False),
+        ("вечером", "вечером", True),
+        ("7 вечера", "7 вечера", True),
+        ("7pm", "pm", True),
+        ("7 p.m.", "p.m.", True),
+    ],
+)
+def test_period_needs_the_students_matching_words(
+    text: str, quote: str, expected: bool
+) -> None:
+    context = StudentContext(Profile(None, "в жизни"), (), trial="consented")
+    tool = TrialTool(
+        lambda: NOW, context, f"завтра в 7 по Москве, {text}", received_at=NOW
+    )
+    asyncio.run(
+        TrialTool.schedule_trial_lesson(
+            tool,
+            day="tomorrow",
+            day_quote="завтра",
+            clock="7",
+            timezone="Europe/Moscow",
+            zone_quote="Москве",
+            period="pm",
+            period_quote=quote,
+        )
+    )
+    if expected:
+        assert tool.choice == Schedule(
+            datetime(2030, 1, 3, 16, tzinfo=UTC), "Europe/Moscow"
+        )
+    else:
+        assert isinstance(tool.choice, str)

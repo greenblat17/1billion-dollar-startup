@@ -35,6 +35,26 @@ class TrialTool:
             quote.casefold() in text for text, _ in self.student
         )
 
+    def _period_matches(self, period: Literal["am", "pm"], quote: str) -> bool:
+        # A quoted number or city proves nothing about the choice of half-day.
+        fragment = quote.strip().casefold()
+        if not fragment:
+            return False
+        marker = re.compile(
+            r"(?<![a-zа-яё])(?:(?P<am>утр(?:о|а|ом)|ночи|ночью|morning|a\.?m\.?)"
+            r"|(?P<pm>вечер(?:а|ом)?|дн[её]м|дня|afternoon|evening|p\.?m\.?))(?!\w)"
+        )
+        markers = list(marker.finditer(fragment))
+        if len(markers) != 1 or markers[0].lastgroup != period:
+            return False
+        quoted = re.compile(rf"(?<![a-zа-яё]){re.escape(fragment)}(?!\w)")
+        for text, _ in self.student:
+            for match in quoted.finditer(text):
+                before = text[: match.start() + markers[0].start()]
+                if not re.search(r"\b(?:не|not|i)\s+$", before):
+                    return True
+        return False
+
     def _day_sources(self, quote: str) -> tuple[datetime | None, ...]:
         if not quote.strip():
             return ()
@@ -69,6 +89,14 @@ class TrialTool:
             and re.search(rf"(?<![\d:]){clock}:00(?![\d:])", self.text)
         ):
             clock += ":00"
+        # A redundant PM can be dropped only when the quoted clock itself
+        # already encodes that exact afternoon time. Never shift 07:00 to 19:00.
+        if (
+            period == "pm"
+            and period_quote == clock
+            and re.fullmatch(r"(?:1[3-9]|2[0-3]):[0-5][0-9]", clock)
+        ):
+            period = None
         sources = self._day_sources(day_quote)
         relative = re.findall(
             r"\b(завтра|tomorrow|сегодня|today)\b", day_quote.casefold()
@@ -80,7 +108,7 @@ class TrialTool:
             for text, _ in self.student
         ):
             self.choice = CLARIFY_TIME
-        elif period and not self._quoted(period_quote or ""):
+        elif period and not self._period_matches(period, period_quote or ""):
             self.choice = "Ты имеешь в виду утро или вечер?"
         elif not self._quoted(zone_quote):
             self.choice = "В каком часовом поясе или городе ты будешь?"

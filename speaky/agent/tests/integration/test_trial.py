@@ -360,3 +360,47 @@ def test_tomorrow_survives_midnight_and_restart() -> None:
     assert command["starts_at"] == "2030-01-02T16:00:00Z"
     assert command["timezone"] == "Europe/Moscow"
     assert "02.01.2030 в 19:00 (Europe/Moscow)" in reply
+
+
+@pytest.mark.parametrize(
+    ("clock", "period", "quote", "expected"),
+    [
+        ("7", "pm", "7", None),
+        ("7", "pm", "Москве", None),
+        ("07:00", "pm", "07:00", None),
+        ("19:00", "am", "19:00", None),
+        ("19:00", "pm", "19:00", "19:00"),
+        ("19:30", "pm", "19:30", "19:30"),
+        ("07:00", None, None, "07:00"),
+    ],
+)
+def test_inferred_period_cannot_shift_a_quoted_clock(
+    clock: str, period: str | None, quote: str | None, expected: str | None
+) -> None:
+    core, dialogue = TrialAPI(), Scheduling()
+    text = f"завтра в {clock} по Москве"
+    dialogue.choices[text] = {
+        **AGREED,
+        "clock": clock,
+        "period": period,
+        "period_quote": quote,
+    }
+    with app(core, dialogue) as api:
+        send(api, "1", GOAL)
+        send(api, "2", REQUEST)
+        reply = send(api, "3", text, acknowledge=False)
+        final_id = api.get(URL + "/3").json()["final_message_id"]
+    if expected is None:
+        assert "?" in reply and not final_id
+        assert not core.commands
+    else:
+        assert final_id and f"{expected} (Europe/Moscow)" in reply
+        (command,) = core.commands
+        assert (
+            command["starts_at"]
+            == {
+                "07:00": "2030-01-03T04:00:00Z",
+                "19:00": "2030-01-03T16:00:00Z",
+                "19:30": "2030-01-03T16:30:00Z",
+            }[expected]
+        )
