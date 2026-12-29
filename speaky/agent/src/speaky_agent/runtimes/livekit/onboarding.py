@@ -30,6 +30,7 @@ from speaky_agent.domain.profile import (
     expresses_skip,
     next_step,
     profile_changes,
+    skill_quote,
     standalone_skip,
     standalone_trial_request,
     trial_decision,
@@ -298,6 +299,7 @@ class GoalTool:
         self.events = dict(context.question_events)
         self.require_goal = self.profile.goal is not None
         self._outcome = Outcome.UNUSED
+        self.retry_skills: list[tuple[str, str]] | None = None
         self.resuming = context.resumes_difficulty(text)
         self.can_accept_short_reply = context.can_accept_short_reply
         self.deferred = context.defers_invitation(text)
@@ -411,6 +413,31 @@ class GoalTool:
                 "declined" if self.deferred else None,
             )
             return await self._save(context, None, answer)
+        # Retry only a read of skill evidence, before any write. A retry cannot
+        # introduce a new skill, a profile correction, or a trial decision.
+        if self.retry_skills is not None or (
+            skills
+            and self.trial == "intro"
+            and self.profile.goal
+            and self.action != "reply"
+        ):
+            only_skills = not any(
+                value
+                for key, value in json.loads(context.function_call.arguments).items()
+                if key != "skills"
+            )
+            requested = sorted((item.skill, item.assessment) for item in skills or [])
+            missing = any(
+                skill_quote(self.text, item.description) is None
+                for item in skills or []
+            )
+            if self.retry_skills is not None:
+                if missing or not only_skills or requested != self.retry_skills:
+                    self._outcome = Outcome.FAILED
+                    return UNRECORDED
+            elif only_skills and missing:
+                self.retry_skills = requested
+                return UNRECORDED
         outcomes: dict[Topic, QuestionStatus] = {}
         if skip_quote is None and self.trial == "intro":
             outcomes = standalone_skip(

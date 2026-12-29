@@ -117,10 +117,8 @@ class LiveKit:
             tools = [tool.record_profile]
         if can_save and tool.step == "schedule_trial":
             tools.append(tool.booking.schedule_trial_lesson)
-        agent = Agent(
-            instructions=instructions(tool, can_save=can_save),
-            tools=tools,
-        )
+        initial = instructions(tool, can_save=can_save)
+        agent = Agent(instructions=initial, tools=tools)
         # The Agent constructor discards calls to tools no longer enabled.
         await agent.update_chat_ctx(
             restored_chat(context), exclude_invalid_function_calls=False
@@ -141,22 +139,42 @@ class LiveKit:
             async with model, session:
                 await start(session, agent)
                 await onboarding.guard(applied)
-                handle = session.generate_reply(
-                    user_input=user,
-                    tool_choice={
-                        "type": "function",
-                        "function": {"name": "record_profile"},
-                    }
-                    if require_profile
-                    else NOT_GIVEN,
-                )
-                try:
-                    await handle
-                except asyncio.CancelledError:
-                    onboarding.cancel_tool()
-                    raise
-                if error := handle.exception():
-                    raise error
+                # A rejected quote permits only one forced, skills-only retry.
+                while True:
+                    handle = session.generate_reply(
+                        user_input=user,
+                        tool_choice={
+                            "type": "function",
+                            "function": {"name": "record_profile"},
+                        }
+                        if require_profile
+                        else NOT_GIVEN,
+                    )
+                    try:
+                        await handle
+                    except asyncio.CancelledError:
+                        onboarding.cancel_tool()
+                        raise
+                    if error := handle.exception():
+                        raise error
+                    if require_profile or not tool.retry_skills:
+                        break
+                    if (
+                        client.finish_reason != "tool_calls"
+                        or tool.outcome != Outcome.UNUSED
+                    ):
+                        raise RuntimeError("Invalid skill extraction")
+                    require_profile = True
+                    client.finish_reason = None
+                    await agent.update_instructions(
+                        "Повтори извлечение только навыков. Для каждого описания скопируй точные "
+                        "слова из сообщения без перестановки и изменения окончаний. "
+                        + initial
+                    )
+                    await agent.update_tools([tool.record_profile])
+                    await agent.update_chat_ctx(
+                        restored_chat(context), exclude_invalid_function_calls=False
+                    )
                 if tool.outcome == Outcome.FAILED or (
                     require_profile and tool.outcome == Outcome.UNUSED
                 ):

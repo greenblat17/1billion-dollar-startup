@@ -404,3 +404,64 @@ def test_misclassified_written_comprehension_never_reaches_core() -> None:
         {"self_reported_skills": [spoken]}
     ]
     assert facts(dialogue)["self_reported_skills"] == [spoken]
+
+
+@pytest.mark.parametrize("repair", ["valid", "invalid", "consent", "skill"])
+def test_skill_quote_retry_is_bounded_and_cannot_change_intent(repair: str) -> None:
+    text = "Я понимаю коллег, но трудно самой начать встречу."
+    heard = {
+        "skill": "listening",
+        "assessment": "strength",
+        "description": "понимаю коллег",
+    }
+    invalid = {
+        "skill": "speaking",
+        "assessment": "weakness",
+        "description": "трудно самой начать встречи",
+    }
+    valid = dict(invalid, description="трудно самой начать встречу")
+
+    class Repair(Dialogue):
+        async def handle_async_request(
+            self, request: httpx2.Request
+        ) -> httpx2.Response:
+            if len(self.requests) == 3:
+                self.reports[text] = {
+                    "skills": [heard, invalid if repair == "invalid" else valid]
+                }
+                if repair == "skill":
+                    self.reports[text]["skills"] = [dict(valid, skill="grammar")]
+                if repair == "consent":
+                    self.reports[text].update(
+                        trial_intent="request", trial_quote="встречу"
+                    )
+            return await super().handle_async_request(request)
+
+    core = ProfileAPI()
+    dialogue = Repair(
+        {"для работы": "work"}, reports={text: {"skills": [heard, invalid]}}
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        reply = send(api, "2", text)
+        assert len(dialogue.requests) == (5 if repair == "valid" else 4)
+        repeated = dialogue.requests[3]
+        assert [x["function"]["name"] for x in repeated["tools"]] == ["record_profile"]
+        assert repeated["tool_choice"]["function"]["name"] == "record_profile"
+        assert repeated["messages"][-1] == {"role": "user", "content": text}
+        assert invalid["description"] not in json.dumps(repeated, ensure_ascii=False)
+        if repair == "valid":
+            assert facts(dialogue)["trial"] == "intro"
+        else:
+            assert "Не удалось подтвердить" in reply
+        send(api, "3", "/start")
+    assert len(dialogue.requests) == (6 if repair == "valid" else 5)
+    assert invalid["description"] not in json.dumps(
+        dialogue.requests[-1], ensure_ascii=False
+    )
+    assert (
+        "повтори извлечение"
+        not in json.dumps(dialogue.requests[-1], ensure_ascii=False).lower()
+    )
+    expected = [{"self_reported_skills": [heard, valid]}] if repair == "valid" else []
+    assert [patch["changes"] for patch in core.patches] == expected

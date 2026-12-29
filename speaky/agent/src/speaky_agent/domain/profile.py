@@ -404,7 +404,7 @@ def profile_changes(
         replace(item, description=quote)
         for item in skills
         if item.assessment not in outcomes
-        and (quote := _skill_quote(text, item.description))
+        and (quote := skill_quote(text, item.description))
         and (item.skill != "listening" or _supports_listening(text, quote))
     ]
     corrected = {item.skill for item in additions}
@@ -427,7 +427,7 @@ def _quote(text: str, fragment: str) -> str | None:
     return None
 
 
-def _skill_quote(text: str, fragment: str) -> str | None:
+def skill_quote(text: str, fragment: str) -> str | None:
     if exact := _quote(text, fragment):
         return exact
     # Some tools add quotation marks around an otherwise verbatim observation.
