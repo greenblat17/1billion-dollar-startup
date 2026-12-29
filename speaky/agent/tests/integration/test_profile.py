@@ -539,3 +539,41 @@ def test_explicit_skill_refusal_closes_only_skills(report: dict[str, Any]) -> No
         "strength": "declined",
     }
     assert facts(dialogue)["trial"] == "offered"
+
+
+@pytest.mark.parametrize(
+    ("skill", "quote", "expected"),
+    [
+        ("writing", "трудно писать письма", "offer_trial"),
+        ("reading", "трудно читать письма", "offer_trial"),
+        ("writing", "трудно вести переписку", "weakness"),
+    ],
+)
+def test_quoted_difficulty_outside_core_skill_list_survives_restart(
+    skill: str, quote: str, expected: str
+) -> None:
+    text = "У меня B2, трудно писать письма, трудно читать письма. Как ты поможешь?"
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            text: {
+                "level": "B2",
+                "skills": [
+                    {"skill": skill, "assessment": "weakness", "description": quote}
+                ],
+            }
+        },
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", text)
+        assert facts(dialogue)["step"] == "reply"
+    with application(core, dialogue) as api:
+        send(api, "3", "/start")
+    assert [patch["changes"] for patch in core.patches] == [
+        {"self_reported_cefr": "B2"}
+    ]
+    assert facts(dialogue)["step"] == expected
+    assert facts(dialogue)["trial"] == "intro"
+    assert facts(dialogue)["self_reported_skills"] == []

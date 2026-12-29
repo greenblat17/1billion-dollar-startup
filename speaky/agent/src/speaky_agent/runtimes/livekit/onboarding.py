@@ -508,6 +508,15 @@ class GoalTool:
             outcomes=outcomes,
             skip_quote=skip_quote,
         )
+        # Reading and writing are outside Core's skill list. A quoted
+        # difficulty still answers the conversation question across turns.
+        if any(
+            item.skill in ("reading", "writing")
+            and item.assessment == "weakness"
+            and skill_quote(self.text, item.description)
+            for item in skills or []
+        ):
+            outcomes.setdefault("weakness", "answered")
         decision = trial_decision(
             self.trial,
             self.text,
