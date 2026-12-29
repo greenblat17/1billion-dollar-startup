@@ -16,6 +16,8 @@ import (
 )
 
 type StudentService interface {
+	UpdateProfile(context.Context, entity.ProfileWrite) (entity.Profile, error)
+	GetProfileOperationResult(context.Context, entity.StudentID, entity.OperationID) (entity.Profile, error)
 	UpdateExecution(context.Context, entity.ExecutionCommand) error
 	UpdateGoal(context.Context, entity.GoalWrite) (entity.Goal, error)
 	GetOperationResult(context.Context, entity.StudentID, entity.OperationID) (entity.Goal, error)

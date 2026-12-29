@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -126,7 +127,8 @@ func TestStartPreservesProfileAndCurrentGoal(t *testing.T) {
 		t.Fatalf("wrong active goal after repeat: %+v", profile.Goal)
 	}
 	empty, err := svc.GetContext(ctx, other)
-	if err != nil || empty != (entity.StudentContext{StudentID: other}) {
+	want := entity.StudentContext{StudentID: other, Profile: entity.Profile{SelfReportedSkills: []entity.SelfReportedSkill{}}}
+	if err != nil || !reflect.DeepEqual(empty, want) {
 		t.Fatalf("other student inherited data: %+v err=%v", empty, err)
 	}
 }
@@ -276,7 +278,7 @@ func TestPendingDeletionCannotBeReopened(t *testing.T) {
 		}
 	}
 	checkRegistration(t, db, update.SenderID, id)
-	if profile, err := svc.GetContext(ctx, id); profile != (entity.StudentContext{}) || !errors.Is(err, entity.ErrNotFound) {
+	if profile, err := svc.GetContext(ctx, id); !reflect.DeepEqual(profile, entity.StudentContext{}) || !errors.Is(err, entity.ErrNotFound) {
 		t.Fatalf("pending deletion returned %+v, err=%v", profile, err)
 	}
 }

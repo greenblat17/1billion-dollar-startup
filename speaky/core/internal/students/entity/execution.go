@@ -18,6 +18,10 @@ type Execution struct {
 	Deadline time.Time
 }
 
+func (current Execution) Authorizes(grant Execution, now time.Time) bool {
+	return current == grant && current.Deadline.After(now)
+}
+
 type Action string
 
 const (

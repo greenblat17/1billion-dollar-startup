@@ -6,6 +6,7 @@ type StudentContext struct {
 	StudentID   StudentID
 	CurrentCEFR *string
 	Goal        *Goal
+	Profile     Profile
 }
 
 type Goal struct {

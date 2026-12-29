@@ -55,7 +55,8 @@ def build_outputs(core, run):
                 "-generate",
                 "types,chi-server",
                 "-include-operation-ids",
-                "getStudentContext,updateGoal,getOperationResult,updateExecution",
+                "getStudentContext,updateGoal,getOperationResult,updateExecution,"
+                "getStudentProfile,updateStudentProfile,getProfileOperationResult",
                 "-package",
                 "studentapi",
                 "-o",

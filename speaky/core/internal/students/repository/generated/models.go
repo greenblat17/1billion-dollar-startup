@@ -5,6 +5,7 @@
 package generated
 
 import (
+	"encoding/json"
 	"time"
 )
 
@@ -23,4 +24,11 @@ type CoreGoalOperation struct {
 	GoalID       string
 	CategoryID   string
 	OriginalText string
+}
+
+type CoreProfileOperation struct {
+	OperationID string
+	StudentID   string
+	Changes     json.RawMessage
+	Profile     json.RawMessage
 }

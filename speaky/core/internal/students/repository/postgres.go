@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -38,9 +39,17 @@ func (p *Postgres) ReadContext(ctx context.Context, id entity.StudentID) (entity
 	if err != nil {
 		return entity.StudentContext{}, fmt.Errorf("read student context: %w", err)
 	}
-	result := entity.StudentContext{StudentID: entity.StudentID(row.ID)}
-	if row.CurrentCefr.Valid {
-		result.CurrentCEFR = &row.CurrentCefr.String
+	profile := entity.Profile{
+		SelfReportedCEFR: optionalText(row.SelfReportedCefr),
+		Experience:       optionalText(row.Experience), PreferredAddress: optionalText(row.PreferredAddress),
+		DesiredResult: optionalText(row.DesiredResult), Deadline: optionalText(row.Deadline),
+		Availability: optionalText(row.Availability),
+	}
+	if err := json.Unmarshal(row.SelfReportedSkills, &profile.SelfReportedSkills); err != nil {
+		return entity.StudentContext{}, fmt.Errorf("decode self-reported skills: %w", err)
+	}
+	result := entity.StudentContext{
+		StudentID: entity.StudentID(row.ID), CurrentCEFR: optionalText(row.CurrentCefr), Profile: profile,
 	}
 	if row.GoalID.Valid {
 		result.Goal = &entity.Goal{
