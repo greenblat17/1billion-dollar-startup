@@ -26,7 +26,7 @@ env -u COMPOSE_COMPATIBILITY uv run --no-project --python 3.12.10 python speaky/
 
 - **start** — `/start` → `Hello!`.
 - **tell** — `My pet is named <fact>` → `I will remember.`. Возьми случайную кличку из `fact` отчёта.
-- **recall** — `What is my pet's name?` → `Your pet is named <fact>`. В `model_inputs[2]` проверь все три сообщения по порядку, в `history[2]` и `telegram[2]` — одинаковый ответ.
+- **recall** — `What is my pet's name?` → `Your pet is named <fact>`. В `model_inputs[2]` проверь три сообщения ученика по порядку, в `history[2].assistant` и `telegram[2].text` — одинаковый ответ.
 
 ## Gotchas
 

@@ -79,6 +79,8 @@ Agent вызывает [GET Student Context](core/api/openapi/text-v1.yaml) с B
 
 ## Проверки
 
+[Качество знакомства с Сашей](verification/conversation/README.md) проверяем на синтетических диалогах. Офлайн-тесты входят в verify. Сравнение с реальными моделями запускаем отдельно с бюджетом.
+
 Для полного прогона нужны Docker Compose v2 и [sqlc v1.20.0](https://github.com/sqlc-dev/sqlc/releases/tag/v1.20.0) в PATH. Проверь версию командой `sqlc version`. Установи Go версии из [core/go.mod](core/go.mod), uv 0.7.8 и Python из [agent/.python-version](agent/.python-version). Например, для установки uv через pipx используй `pipx install uv==0.7.8`. Из каталога `speaky/`:
 
 ```sh
