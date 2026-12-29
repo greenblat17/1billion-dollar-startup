@@ -241,6 +241,15 @@ class Suite(unittest.TestCase):
         skills.clear()
         self.assertIn("skill mismatch", violations(case, turns))
 
+    def test_full_routes_check_spoken_skills_on_the_same_menu_dialogue(self):
+        cases = json.loads((HERE / "wide.json").read_text())
+        self.assertEqual(len(cases), 7)
+        self.assertTrue(all(case["skills"] for case in cases))
+        menu = next(case for case in cases if case["id"] == "travel")
+        focused = json.loads((HERE / "skills.json").read_text())[0]
+        self.assertEqual(menu["student"], focused["student"])
+        self.assertEqual(menu["skills"], focused["skills"])
+
     def test_blind_order_is_encoded_and_decoded_in_both_directions(self):
         def answer(request, timeout):
             body = json.loads(request.data)
