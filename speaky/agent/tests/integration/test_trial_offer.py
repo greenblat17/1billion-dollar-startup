@@ -577,3 +577,43 @@ def test_practice_invitation_requires_matching_receipt_and_action(
         assert db.execute(
             "SELECT trial_decision FROM agent.text_turns WHERE request_id='3'"
         ).fetchone() == (None,)
+
+
+def test_refusal_during_a_pause_keeps_the_pause_and_has_a_short_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    core = profile_ready_for_trial()
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            "Нет, позже": {"trial_intent": "decline", "trial_quote": "Нет, позже"},
+            "Не хочу упражнений, хочу на пробный урок": {
+                "trial_intent": "request",
+                "trial_quote": "хочу на пробный урок",
+            },
+        },
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        pause = send(api, "2", "Нет, позже")
+    with application(core, dialogue) as api:
+        with monkeypatch.context() as response:
+            response.setattr(test_onboarding, "CLARIFY", "Поняла. посторонний")
+            assert (
+                send(api, "3", "Не хочу начинать репетицию в чате.")
+                == "Хорошо, не будем."
+            )
+        assert send(api, "4", "/start") == pause
+        assert (
+            send(api, "5", "Не хочу пока обсуждать это. А потом можно?")
+            != "Хорошо, не будем."
+        )
+        history = [
+            item.get("content")
+            for item in dialogue.requests[-1]["messages"]
+            if item["role"] == "assistant"
+        ]
+        assert "Хорошо, не будем." in history
+        assert "Поняла. посторонний" not in history
+        send(api, "6", "Не хочу упражнений, хочу на пробный урок")
+        assert facts(dialogue)["step"] == "schedule_trial"

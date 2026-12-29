@@ -211,6 +211,16 @@ class LiveKit:
                 if client.finish_reason != "stop":
                     raise RuntimeError("Model did not confirm a complete response")
                 step = tool.step
+                # A refusal of an activity during an existing pause needs no
+                # elaboration. Keep tool decisions, questions and new requests.
+                if step in PAUSE_REPLIES and re.fullmatch(
+                    r"(?:я )?не (?:хочу|буду) (?:сейчас |пока )?"
+                    r"(?:начинать|продолжать|обсуждать|выполнять|делать|рассказывать)"
+                    r"\b[^,;.!?？\n]*[.!…]*",
+                    user.strip(),
+                    re.IGNORECASE,
+                ):
+                    return ["Хорошо, не будем."]
                 replies = [
                     item.text_content
                     for item in handle.chat_items
