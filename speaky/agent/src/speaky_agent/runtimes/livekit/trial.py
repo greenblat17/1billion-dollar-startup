@@ -49,6 +49,12 @@ class TrialTool:
             period: am or pm only for an explicit morning/evening with 12-hour time.
             period_quote: Exact student words for am or pm, e.g. вечером.
         """
+        if (
+            period is None
+            and re.fullmatch(r"[0-9]{2}", clock)
+            and re.search(rf"(?<![\d:]){clock}:00(?![\d:])", self.text)
+        ):
+            clock += ":00"
         if self.choice is not None:
             self.choice = CLARIFY_TIME
         elif not self._quoted(day_quote) or not any(
