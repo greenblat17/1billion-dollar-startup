@@ -54,8 +54,9 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
         | {"questions": tool.questions, "trial": tool.trial, "step": action},
         ensure_ascii=False,
     )
+    # Only a committed tool call is followed by separate writing instructions.
     if (
-        not can_save
+        tool.outcome == Outcome.SAVED
         and action != "reply"
         and (isinstance(step, tuple) or step == "offer_trial")
     ):
@@ -120,7 +121,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
     else:
         guidance = (
             "Цель уже подтверждена. Актуальная цель из профиля важнее старых ответов. "
-            "На /start продолжи знакомство с текущей темы без повтора цели. "
+            "На /start продолжи знакомство с текущей темы без приветствия, представления и повтора цели. "
             "Не переспрашивай цель и не проси подтвердить её. "
         )
         if can_save:

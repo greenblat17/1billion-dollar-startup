@@ -19,6 +19,13 @@ def test_only_delivered_topic_is_closed_on_return(
     with application(core, dialogue) as api:
         assert send(api, "3", "/start") == EXPERIENCE
         assert facts(dialogue)["questions"] == {"level": "asked"}
+    after_save, retry, resumed = [
+        request["messages"][0]["content"] for request in dialogue.requests[-3:]
+    ]
+    assert "продолжи знакомство с текущей темы" not in after_save
+    assert "продолжи знакомство с текущей темы" in retry
+    assert "продолжи знакомство с текущей темы" in resumed
+    assert "приходилось ли уже говорить" in resumed
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
     ).fetchall() == [(["level"],), (["level"],), (["experience"],)]
