@@ -28,6 +28,7 @@ from .onboarding import (
     GoalTool,
     Outcome,
     instructions,
+    reply_instructions,
 )
 from .trial import CLARIFY_TIME
 
@@ -160,7 +161,9 @@ class LiveKit:
                     if tool.trial != context.trial and tool.trial in PAUSE_REPLIES:
                         return [PAUSE_REPLIES[tool.trial]]
                     client.finish_reason = None
-                    handle = session.generate_reply()
+                    handle = session.generate_reply(
+                        instructions=reply_instructions(tool)
+                    )
                     await handle
                     if error := handle.exception():
                         raise error
