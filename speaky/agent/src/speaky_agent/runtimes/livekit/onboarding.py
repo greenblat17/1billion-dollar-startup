@@ -244,7 +244,9 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
         if level == "from_scratch":
             difficulty = "Предложи начать с нуля. "
         elif level:
-            difficulty = f"Отдельно в нескольких словах скажи, что подстроишься под {level}. "
+            difficulty = (
+                f"Отдельно в нескольких словах скажи, что подстроишься под {level}. "
+            )
         else:
             difficulty = ""
         return (

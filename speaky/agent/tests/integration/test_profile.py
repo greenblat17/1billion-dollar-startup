@@ -477,8 +477,9 @@ def test_rejected_quote_cannot_authorize_another_call_in_the_same_reply() -> Non
     valid = dict(invalid, description="трудно самой начать встречу")
 
     class ExtraCall(Dialogue):
-        def stream(self, delta: dict[str, Any], reason: str) -> httpx2.Response:
-            if len(self.requests) == 3:
+        @staticmethod
+        def stream(delta: dict[str, Any], reason: str) -> httpx2.Response:
+            if len(dialogue.requests) == 3:
                 delta["tool_calls"].append(
                     {
                         "index": 1,
@@ -490,7 +491,7 @@ def test_rejected_quote_cannot_authorize_another_call_in_the_same_reply() -> Non
                         },
                     }
                 )
-            return super().stream(delta, reason)
+            return Dialogue.stream(delta, reason)
 
     core = ProfileAPI()
     dialogue = ExtraCall({"для работы": "work"}, reports={text: {"skills": [invalid]}})
