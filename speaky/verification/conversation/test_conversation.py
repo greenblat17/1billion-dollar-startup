@@ -162,6 +162,29 @@ class Suite(unittest.TestCase):
                 violations(dict(case, clock="07:00"), [turn]), ["wrong appointment 1"]
             )
 
+    def test_written_comprehension_is_not_evidence_of_listening(self):
+        case = json.loads((HERE / "skills.json").read_text())[0]
+        observation = dict(skill="speaking", assessment="weakness")
+        turns = [
+            dict(
+                reply="Как идёт разговор?",
+                trial="intro",
+                lesson=False,
+                profile=dict(goal_category="travel", self_reported_cefr=None),
+            )
+            for _ in case["student"]
+        ]
+        turns[-1].update(
+            trial="offered", asked=["trial"], reply="Хочешь на пробный урок?"
+        )
+        skills = [observation]
+        turns[-1]["profile"]["self_reported_skills"] = skills
+        self.assertEqual(violations(case, turns), [])
+        skills.append(dict(skill="listening", assessment="strength"))
+        self.assertIn("skill mismatch", violations(case, turns))
+        skills.clear()
+        self.assertIn("skill mismatch", violations(case, turns))
+
     def test_blind_order_is_encoded_and_decoded_in_both_directions(self):
         def answer(request, timeout):
             body = json.loads(request.data)

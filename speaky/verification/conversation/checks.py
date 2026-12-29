@@ -12,6 +12,13 @@ def violations(case, turns):
         errors.append("goal")
     if last["profile"]["self_reported_cefr"] != case["level"]:
         errors.append("level")
+    if "skills" in case:
+        observed = {
+            (item["skill"], item["assessment"])
+            for item in last["profile"]["self_reported_skills"]
+        }
+        if observed != {tuple(item) for item in case["skills"]}:
+            errors.append("skill mismatch")
     permitted = ["intro", "offered"] if case["trial"] == "open" else [case["trial"]]
     if last["trial"] not in permitted:
         errors.append("intent")
