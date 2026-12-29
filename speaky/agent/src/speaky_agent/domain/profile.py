@@ -75,16 +75,24 @@ def next_topics(
     return ()
 
 
-def explicitly_unknown_level(text: str) -> bool:
+def explicit_level_skip(text: str) -> Literal["unknown", "declined"] | None:
     # A qualified answer can arrive before we have asked about the level.
-    return bool(
-        re.search(
-            r"(?:^|[.!?,;]\s*)(?:я )?(?:свой )?(?:уровень (?:английского )?не знаю|"
-            r"не знаю (?:свой )?уровень|i don['’]t know my level)(?=$|[.!?,;])",
-            text.strip(),
-            re.IGNORECASE,
-        )
-    )
+    message = " ".join(text.casefold().split())
+    if re.search(
+        r"(?:^|[.!?,;]\s*)(?:я )?(?:свой )?(?:уровень (?:английского )?не знаю|"
+        r"не знаю (?:свой )?уровень|i don['’]t know my level)(?=$|[.!?,;])",
+        message,
+    ):
+        return "unknown"
+    if re.search(
+        r"\b(?:не (?:хочу|буду) (?:угадывать|оценивать) (?:свой )?уровень|"
+        r"(?:про |на какой (?:это )?)?уровень(?: тянет)?[, —]+(?:даже )?"
+        r"(?:гадать не буду|не буду гадать)|i (?:won['’]t|don['’]t want to) guess my level)"
+        r"(?=$|[.!?,;])",
+        message,
+    ):
+        return "declined"
+    return None
 
 
 def expresses_skip(quote: str) -> bool:

@@ -97,3 +97,47 @@ def test_quoting_a_counterquestion_does_not_make_it_an_unknown_answer() -> None:
     with application(core, dialogue) as api:
         assert send(api, "3", "/start") == LEVEL
         assert facts(dialogue)["questions"] == {"experience": "asked"}
+
+
+def test_new_difficulty_gets_space_before_the_next_topic(
+    db: psycopg.Connection,
+) -> None:
+    text = "Для работы, у меня A2, быстрые цифры на слух не понимаю."
+    report = {
+        "category": "work",
+        "goal_quote": "Для работы",
+        "level": "A2",
+        "skills": [
+            {
+                "skill": "listening",
+                "assessment": "weakness",
+                "description": "быстрые цифры на слух не понимаю",
+            }
+        ],
+    }
+    core, dialogue = ProfileAPI(), Dialogue(reports={text: report})
+    with application(core, dialogue) as api:
+        assert send(api, "1", text) == "С цифрами можно попросить говорить по одной."
+        assert facts(dialogue)["step"] == "support"
+    with application(core, dialogue) as api:
+        assert send(api, "2", "/start") == "Что уже получается?"
+        assert facts(dialogue)["questions"]["weakness"] == "answered"
+    assert db.execute(
+        "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
+    ).fetchall() == [([],), (["strength"],)]
+
+
+def test_refusal_to_estimate_level_before_a_counterquestion_survives_restart() -> None:
+    text = "Учила по песням. На какой это уровень тянет, даже гадать не буду. А если забуду слово?"
+    core = ProfileAPI()
+    dialogue = Dialogue(reports={text: {"experience": "Учила по песням"}})
+    with application(core, dialogue) as api:
+        send(api, "1", GOAL)
+        assert "?" not in send(api, "2", text)
+        assert facts(dialogue)["step"] == "reply"
+    with application(core, dialogue) as api:
+        assert send(api, "3", "/start") == "Что уже получается?"
+        assert facts(dialogue)["questions"] == {
+            "experience": "answered",
+            "level": "declined",
+        }

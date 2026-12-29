@@ -26,7 +26,7 @@ from speaky_agent.domain.profile import (
     Topic,
     TrialIntent,
     TrialState,
-    explicitly_unknown_level,
+    explicit_level_skip,
     expresses_skip,
     next_step,
     profile_changes,
@@ -88,6 +88,13 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             "затем 15 минут беседы по-английски, потом я кратко дам обратную связь по-русски. "
             "Не высчитывай и не называй время других частей. "
             "Я даю договорить, подсказываю при затруднении, не перебиваю из-за каждой ошибки. "
+            "Если забыто слово, можно временно вставить русское. Помоги вернуться к английскому. "
+        )
+    elif action == "support":
+        guidance = (
+            "Цель уже подтверждена. Ученик только что рассказал о трудности. "
+            "Выбери одну деталь и покажи, чем конкретно можешь помочь в этой ситуации. "
+            "Оставь место для его продолжения. Без нового вопроса, приглашения или упражнения. "
         )
     elif step in ("declined", "stopped"):
         guidance = (
@@ -207,6 +214,7 @@ class GoalTool:
         self.workflow = workflow
         self.text = text
         self.profile = context.profile
+        self.initial_skills = context.profile.self_reported_skills
         self.trial: TrialState = context.trial
         self.events = dict(context.question_events)
         self.require_goal = self.profile.goal is not None
@@ -230,7 +238,14 @@ class GoalTool:
         if isinstance(step, tuple) or step in ("offer_trial", "offered"):
             if "?" in self.text or "？" in self.text:
                 return "reply"
-        return step[0] if isinstance(step, tuple) else step
+        if isinstance(step, tuple):
+            if any(
+                item.assessment == "weakness" and item not in self.initial_skills
+                for item in self.profile.self_reported_skills
+            ):
+                return "support"
+            return step[0]
+        return step
 
     @function_tool
     async def save_goal(self, context: RunContext[None], category: Category) -> str:
@@ -301,12 +316,11 @@ class GoalTool:
             and goal_quote.casefold() in self.text.casefold()
         ):
             category = None
-        if level == "retract" or (
-            not level
-            and not self.profile.self_reported_cefr
-            and explicitly_unknown_level(self.text)
-        ):
+        if level == "retract":
             outcomes["level"] = "unknown"
+        elif not level and not self.profile.self_reported_cefr:
+            if status := explicit_level_skip(self.text):
+                outcomes["level"] = status
         changes = profile_changes(
             self.profile,
             self.text,

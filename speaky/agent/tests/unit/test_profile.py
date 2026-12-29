@@ -6,6 +6,7 @@ from speaky_agent.domain.profile import (
     Observation,
     Profile,
     SelfAssessment,
+    explicit_level_skip,
     profile_changes,
 )
 
@@ -55,3 +56,19 @@ def test_skill_correction_keeps_other_observations_and_rejects_invented_quotes()
     assert changes == {
         "self_reported_skills": [asdict(easy), asdict(other), asdict(new)]
     }
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Уровень не знаю. Можно без этого?", "unknown"),
+        ("Не хочу оценивать свой уровень.", "declined"),
+        ("I won't guess my level.", "declined"),
+        ("Уровень B1. Про сроки гадать не буду.", None),
+        ("Не буду гадать, сколько стоит урок.", None),
+        ("Уровень не знаю у коллеги.", None),
+        ("Не хочу оценивать уровень коллег.", None),
+    ],
+)
+def test_level_skip_requires_a_scoped_answer(text: str, expected: str | None) -> None:
+    assert explicit_level_skip(text) == expected
