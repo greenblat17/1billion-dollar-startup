@@ -44,15 +44,22 @@ class TrialTool:
             r"(?<![a-zа-яё])(?:(?P<am>утр(?:о|а|ом)|ночи|ночью|morning|a\.?m\.?)"
             r"|(?P<pm>вечер(?:а|ом)?|дн[её]м|дня|afternoon|evening|p\.?m\.?))(?!\w)"
         )
-        markers = list(marker.finditer(fragment))
-        if len(markers) != 1 or markers[0].lastgroup != period:
-            return False
         quoted = re.compile(rf"(?<![a-zа-яё]){re.escape(fragment)}(?!\w)")
-        for text, _ in self.student:
-            for match in quoted.finditer(text):
-                before = text[: match.start() + markers[0].start()]
-                if not re.search(r"\b(?:не|not|i)\s+$", before):
-                    return True
+        # Check the whole latest answer so a partial quote cannot select
+        # one of two alternatives or revive a superseded choice.
+        for text, _ in reversed(self.student):
+            markers = list(marker.finditer(text))
+            if not markers:
+                continue
+            if len(markers) != 1 or markers[0].lastgroup != period:
+                return False
+            token = markers[0]
+            if re.search(r"\b(?:не|not|i)\s+$", text[: token.start()]):
+                return False
+            return any(
+                match.start() <= token.start() and token.end() <= match.end()
+                for match in quoted.finditer(text)
+            )
         return False
 
     def _day_sources(self, quote: str) -> tuple[datetime | None, ...]:
