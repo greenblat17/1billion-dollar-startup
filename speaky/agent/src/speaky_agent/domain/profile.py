@@ -359,7 +359,8 @@ def profile_changes(
     additions = [
         replace(item, description=quote)
         for item in skills
-        if item.assessment not in outcomes and (quote := _quote(text, item.description))
+        if item.assessment not in outcomes
+        and (quote := _skill_quote(text, item.description))
     ]
     corrected = {item.skill for item in additions}
     retained = [
@@ -378,4 +379,14 @@ def _quote(text: str, fragment: str) -> str | None:
         match := re.search(re.escape(fragment.strip()), text, re.IGNORECASE)
     ):
         return match.group()
+    return None
+
+
+def _skill_quote(text: str, fragment: str) -> str | None:
+    if exact := _quote(text, fragment):
+        return exact
+    # Some tools add quotation marks around an otherwise verbatim observation.
+    words = fragment.strip()
+    if len(words) >= 3 and words[0] + words[-1] in ("«»", "“”", '""'):
+        return _quote(text, words[1:-1])
     return None

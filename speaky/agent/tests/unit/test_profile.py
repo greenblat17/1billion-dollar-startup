@@ -72,3 +72,39 @@ def test_skill_correction_keeps_other_observations_and_rejects_invented_quotes()
 )
 def test_level_skip_requires_a_scoped_answer(text: str, expected: str | None) -> None:
     assert explicit_level_skip(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [
+        ("«поменять заказ вслух не могу»", "поменять заказ вслух не могу"),
+        ('"Поменять заказ вслух не могу"', "поменять заказ вслух не могу"),
+        ("“поменять заказ вслух не могу”", "поменять заказ вслух не могу"),
+        ("«поменять заказ вслух не могу", None),
+        ('«поменять заказ вслух не могу"', None),
+        ("«очень трудно говорить»", None),
+        ("«»", None),
+    ],
+)
+def test_skill_may_quote_verbatim_words_but_may_not_invent_them(
+    reported: str,
+    expected: str | None,
+) -> None:
+    text = "В меню всё понятно. А поменять заказ вслух не могу."
+    changes = profile_changes(
+        Profile(None, "для поездок"),
+        text,
+        level=None,
+        experience=None,
+        skills=[Observation("speaking", "weakness", reported)],
+        corrections=[],
+        outcomes={},
+    )
+    if expected is None:
+        assert not changes
+    else:
+        assert changes == {
+            "self_reported_skills": [
+                asdict(Observation("speaking", "weakness", expected))
+            ]
+        }
