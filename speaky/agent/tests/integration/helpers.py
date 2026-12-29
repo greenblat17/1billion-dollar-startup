@@ -13,6 +13,7 @@ from speaky_agent.domain.history import ConversationItem
 from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.persistence.database import Database
+from speaky_agent.infrastructure.persistence.delivery import PostgresDeliveries
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
 from speaky_agent.runtimes.text import Model, TextRuntime
@@ -74,10 +75,14 @@ class Controlled:
             self.closed += 1
 
 
-def controlled_app(runtime: TextRuntime) -> FastAPI:
+def controlled_app(runtime: TextRuntime, database: str) -> FastAPI:
     app = create_app()
     dependencies = TextDependencies(
-        runtime, token=b"test-core", io_timeout=5, max_bytes=4096
+        runtime,
+        record_delivery=PostgresDeliveries(Database(database, 5)).record,
+        token=b"test-core",
+        io_timeout=5,
+        max_bytes=4096,
     )
     app.dependency_overrides[get_text_dependencies] = lambda: dependencies
     return app
@@ -108,7 +113,7 @@ def client(
 ) -> TestClient:
     runtime = controlled_runtime(database, adapter, model=model, timeout=timeout)
     return TestClient(
-        controlled_app(runtime), base_url="https://agent", headers=HEADERS
+        controlled_app(runtime, database), base_url="https://agent", headers=HEADERS
     )
 
 
@@ -121,3 +126,22 @@ def outputs(db: psycopg.Connection, key: str) -> list[dict[str, str]]:
             (key,),
         )
     ]
+
+
+ACK = "/internal/agent/v1/delivery-acks"
+
+
+def accepted(turn: dict[str, Any], index: int = 0) -> dict[str, str | None]:
+    message_id = turn["messages"][index]["message_id"]
+    final = message_id == turn["final_message_id"]
+    return {
+        "student_id": turn["student_id"],
+        "request_id": turn["request_id"],
+        "turn_id": turn["turn_id"],
+        "message_id": message_id,
+        "workflow_instance_id": turn["workflow_instance_id"] if final else None,
+        "final_message_id": message_id if final else None,
+        "delivery_id": "d-" + message_id,
+        "outcome": "accepted",
+        "external_message_id": "tg-" + message_id,
+    }

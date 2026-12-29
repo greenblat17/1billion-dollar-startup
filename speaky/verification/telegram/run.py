@@ -85,17 +85,13 @@ def verify(compose, report):
         )
         require(turn["assistant"] == send["text"], "Telegram and Agent messages differ")
         require(prompts[index] == inputs[: index + 1], "Missing or unexpected user context")
-    rejected = sum(
-        t["receipt_status"] == "failed" and t["delivery_job_state"] == "discarded" for t in history
-    )
-    confirmed = sum(
-        t["receipt_status"] == "confirmed" and t["delivery_job_state"] == "completed"
-        for t in history
-    )
-    require(
-        rejected == report["delivery_ack_404"] and rejected + confirmed == len(history),
-        "Unexpected receipt failure",
-    )
+        require(
+            turn["receipt_status"] == "confirmed" and turn["delivery_job_state"] == "completed",
+            "Core did not confirm the receipt",
+        )
+        for field in ("delivery_id", "outcome", "external_id"):
+            require(turn["agent_" + field] == turn[field], "Agent receipt mismatch: " + field)
+    require(report["delivery_ack_404"] == 0, "Agent rejected a delivery receipt")
     expected = "wrong" if report["case"] == "wrong-expectation" else fact
     require(sends[-1]["text"] == "Your pet is named " + expected, f"Expected pet name {expected}")
 

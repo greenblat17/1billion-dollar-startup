@@ -32,11 +32,9 @@ uv run --no-project --python 3.12.10 python speaky/verification/telegram/run.py 
 3. Сверьте `telegram` с ответами Agent и внешними ID в Core.
    Тестовый HTTPS-сервер выдаёт следующий update после `sendMessage`.
    Сетевые имена Telegram и OpenRouter указывают на этот сервер только внутри проекта.
-4. Проверьте `delivery_ack_404`. В базе TG-10 Agent отвечает 404 на `delivery-acks`.
-   Core сохраняет `outcome=accepted`, `receipt_status=failed` и River завершает
-   задание доставки как `discarded`. Драйвер показывает число 404 и проверяет его
-   соответствие числу таких отказов. PASS подтверждает путь до внешнего Telegram
-   и историю. Подтверждение доставки со стороны Agent остаётся отдельной задачей.
+4. Убедитесь, что `delivery_ack_404=0`. Для каждого ответа ожидайте `receipt_status=confirmed`
+   и `delivery_job_state=completed`. Сверьте `agent_delivery_id`, `agent_outcome` и `agent_external_id`
+   с `delivery_id`, `outcome` и `external_id` в Core. Telegram принял сообщение. Прочтение неизвестно.
 
 ## Проверьте диагностику
 

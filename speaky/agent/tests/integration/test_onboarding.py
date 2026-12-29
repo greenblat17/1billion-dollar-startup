@@ -16,7 +16,7 @@ from speaky_agent.main import create_app
 from speaky_agent.runtimes.livekit.onboarding import GoalTool
 from speaky_agent.runtimes.livekit.session import LiveKit
 
-from .helpers import HEADERS, URL
+from .helpers import ACK, HEADERS, URL, accepted
 
 GOAL = "Хочу уверенно общаться на рабочих созвонах."
 GREETING = "Привет! Я Саша, AI-репетитор английского. Зачем тебе английский?"
@@ -184,6 +184,7 @@ def send(api: TestClient, key: str, text: str, status: int = 200) -> str:
     assert response.status_code == status, response.text
     if status != 200:
         return ""
+    assert api.post(ACK, json=accepted(response.json())).status_code == 200
     return response.json()["messages"][0]["text"]
 
 

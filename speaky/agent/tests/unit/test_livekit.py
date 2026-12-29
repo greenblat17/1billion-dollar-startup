@@ -31,7 +31,8 @@ def test_real_livekit_session_with_synthetic_provider() -> None:
         asyncio.wait_for(
             adapter.generate(
                 StudentContext(
-                    Profile("B1", "travel"), (HistoryItem("assistant", "old draft"),)
+                    Profile("B1", "travel"),
+                    (HistoryItem("assistant", "accepted reply"),),
                 ),
                 incoming,
                 AsyncMock(restore=AsyncMock(return_value=Stage.GOAL_KNOWN)),
@@ -47,9 +48,10 @@ def test_real_livekit_session_with_synthetic_provider() -> None:
         for value in (
             "B1",
             "travel",
-            "old draft",
+            "accepted reply",
             "latest input",
-            "Delivery is unconfirmed",
+            "Telegram принял",
+            "Неизвестно, прочитал ли их ученик",
         )
     )
 

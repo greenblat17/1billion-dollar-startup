@@ -8,6 +8,7 @@ from speaky_agent.config import Settings, TextSettings
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
 from speaky_agent.infrastructure.persistence.database import Database
+from speaky_agent.infrastructure.persistence.delivery import PostgresDeliveries
 from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
 from speaky_agent.infrastructure.persistence.onboarding import PostgresOnboarding
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
@@ -66,6 +67,7 @@ async def text_dependencies(
         )
         yield TextDependencies(
             runtime=runtime,
+            record_delivery=PostgresDeliveries(database).record,
             token=config.core_to_agent_token.get_secret_value().encode(),
             io_timeout=config.agent_io_timeout,
             max_bytes=config.agent_max_body_bytes,

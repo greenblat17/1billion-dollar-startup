@@ -47,7 +47,7 @@ class PostgresTurnRepository:
         if decision is not None:
             return decision
         cursor = await db.execute(
-            """SELECT message_id, body FROM agent.messages
+            """SELECT message_id, body, workflow_instance_id FROM agent.messages
                WHERE turn_id=%s AND role='assistant' ORDER BY sequence_no""",
             (turn_id,),
         )
@@ -110,9 +110,14 @@ class PostgresTurnRepository:
         async with self.database.transaction() as db:
             for output in result.messages:
                 await db.execute(
-                    """INSERT INTO agent.messages (turn_id,role,message_id,body)
-                       VALUES (%s,'assistant',%s,%s)""",
-                    (claim.turn_id, output.message_id, output.text),
+                    """INSERT INTO agent.messages (turn_id,role,message_id,body,workflow_instance_id)
+                       VALUES (%s,'assistant',%s,%s,%s)""",
+                    (
+                        claim.turn_id,
+                        output.message_id,
+                        output.text,
+                        output.workflow_instance_id,
+                    ),
                 )
             updated = await db.execute(
                 """UPDATE agent.text_turns SET status='completed',owner=NULL

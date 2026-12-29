@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
 
@@ -18,6 +19,7 @@ from speaky_agent.infrastructure.persistence.onboarding import PostgresOnboardin
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.runtimes.livekit.session import LiveKit
 
+from .test_migrations import cli
 from .test_onboarding import (
     GOAL,
     GREETING,
@@ -184,15 +186,25 @@ def test_existing_core_goal_has_no_local_event(
     assert not core.calls and not dialogue.requests[-1].get("tools")
 
 
-@pytest.mark.usefixtures("text_env")
+@pytest.fixture
+def legacy_goal_db(
+    text_env: None, migration_database: str, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[psycopg.Connection]:
+    monkeypatch.setenv("DATABASE_URL", migration_database)
+    cli(migration_database, "upgrade", "0002")
+    with psycopg.connect(migration_database, autocommit=True) as db:
+        # This layout predates both Alembic and persisted goal tool outcomes.
+        db.execute("DROP TABLE agent.alembic_version")
+        db.execute(
+            "ALTER TABLE agent.text_turns DROP COLUMN goal_call_id, DROP COLUMN goal_outcome"
+        )
+        yield db
+
+
 def test_upgrade_recovers_legacy_command_without_inventing_call_id(
-    db: psycopg.Connection,
+    legacy_goal_db: psycopg.Connection,
 ) -> None:
-    # This layout predates both Alembic and persisted goal tool outcomes.
-    db.execute("DROP TABLE agent.alembic_version")
-    db.execute(
-        "ALTER TABLE agent.text_turns DROP COLUMN goal_call_id, DROP COLUMN goal_outcome"
-    )
+    db = legacy_goal_db
     original = uuid4()
     core, dialogue = StudentAPI(), Dialogue()
     core.writes.append({"operation_id": str(original)})

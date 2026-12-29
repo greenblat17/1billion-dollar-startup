@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from uuid import UUID, uuid4
 
-from .ids import MessageID, RequestID, StudentID, UpdateID
+from .ids import MessageID, RequestID, StudentID, UpdateID, WorkflowID
 
 
 @dataclass(frozen=True)
@@ -50,6 +50,7 @@ class Turn:
 class Output:
     message_id: MessageID
     text: str
+    workflow_instance_id: WorkflowID | None = None
 
     def __post_init__(self) -> None:
         if not self.message_id or not self.text:

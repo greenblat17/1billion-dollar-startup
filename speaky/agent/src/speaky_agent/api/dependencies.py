@@ -1,15 +1,19 @@
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends, Request
 
+from speaky_agent.domain.delivery import Receipt
 from speaky_agent.domain.ids import RequestID, StudentID
+from speaky_agent.domain.turn import TurnError
 from speaky_agent.runtimes.text import TextRuntime
 
 
 @dataclass(frozen=True)
 class TextDependencies:
     runtime: TextRuntime
+    record_delivery: Callable[[Receipt], Awaitable[Receipt | TurnError]]
     token: bytes = field(repr=False)
     io_timeout: float
     max_bytes: int

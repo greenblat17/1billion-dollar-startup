@@ -16,7 +16,8 @@ class PostgresHistoryRepository:
                 """SELECT m.role, m.body, t.id, t.goal_call_id, t.goal_category, t.goal_outcome,
                           row_number() OVER (PARTITION BY t.id, m.role ORDER BY m.sequence_no DESC)
                    FROM agent.messages m JOIN agent.text_turns t ON t.id=m.turn_id
-                   WHERE t.student_id=%s AND (t.status='completed'
+                   WHERE t.student_id=%s AND (m.role='user' OR m.delivery_status='accepted')
+                     AND (t.status='completed'
                        OR (t.status='failed' AND t.goal_outcome='confirmed' AND m.role='user'))
                    ORDER BY m.sequence_no""",
                 (student_id,),
