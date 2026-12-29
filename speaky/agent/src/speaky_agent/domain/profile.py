@@ -3,13 +3,13 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import Literal, TypedDict
 
-from .history import ConversationItem, HistoryItem, is_trial_invitation
+from .history import ConversationItem, HistoryItem, InvitationTopic
 
 Skill = Literal["speaking", "listening", "grammar", "vocabulary"]
 Assessment = Literal["strength", "weakness"]
 SelfAssessment = Literal["from_scratch", "A1", "A2", "B1", "B2", "C1", "C2"]
 Topic = Literal["experience", "level", "strength", "weakness"]
-AskedTopic = Topic | Literal["trial"]
+AskedTopic = Topic | InvitationTopic
 QuestionStatus = Literal["asked", "unknown", "declined", "skipped", "answered"]
 QUESTION_GROUPS: tuple[tuple[Topic, ...], ...] = (
     ("level", "experience"),
@@ -289,7 +289,7 @@ class StudentContext:
             if isinstance(item, HistoryItem) and (
                 "?" in item.text or "？" in item.text
             ):
-                return item.role == "assistant" and is_trial_invitation(item.text)
+                return item.role == "assistant" and item.invited_to_trial
         return False
 
     def defers_invitation(self, text: str) -> bool:
@@ -299,7 +299,7 @@ class StudentContext:
         if (
             not isinstance(previous, HistoryItem)
             or previous.role != "assistant"
-            or not is_trial_invitation(previous.text)
+            or not previous.invited_to_trial
         ):
             return False
         reply = " ".join(text.casefold().split()).rstrip(".!")

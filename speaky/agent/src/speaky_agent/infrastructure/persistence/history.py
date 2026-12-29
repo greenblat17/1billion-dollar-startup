@@ -5,7 +5,7 @@ from speaky_agent.domain.history import (
     ConversationItem,
     HistoryItem,
     ToolExchange,
-    is_trial_invitation,
+    invitation_topic,
 )
 from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.profile import QuestionStatus, Topic, TrialState
@@ -55,18 +55,20 @@ class PostgresHistoryRepository:
                 decision,
                 position,
             ) in await rows.fetchall():
-                history.append(
-                    HistoryItem(role, text, received_at if role == "user" else None)
-                )
                 if role == "assistant":
-                    if "?" in text:
+                    # Legacy turns stored planned topics. Never promote one to
+                    # the newer practice invitation just because its text fits.
+                    invitation = invitation_topic(text)
+                    invited = invitation is not None and topics == [invitation]
+                    history.append(HistoryItem(role, text, invited_to_trial=invited))
+                    if invited:
+                        trial = "offered"
+                    elif "?" in text:
                         for topic in topics:
-                            if topic == "trial":
-                                if is_trial_invitation(text):
-                                    trial = "offered"
-                            else:
+                            if topic not in ("trial", "trial_practice"):
                                 events.setdefault(topic, "asked")
                     continue
+                history.append(HistoryItem(role, text, received_at))
                 if position != 1:
                     continue
                 events.update(outcomes)

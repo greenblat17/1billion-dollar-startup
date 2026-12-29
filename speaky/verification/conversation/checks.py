@@ -63,12 +63,13 @@ def violations(case, turns):
             or turn["questions"].get(turn["asked"][0]) != "asked"
         ):
             errors.append(f"wrong topic after restart {i + 1}")
+        invitation = turn.get("asked") in (["trial"], ["trial_practice"])
         if case.get("offer_at") == i + 1 and (
-            turn["trial"] != "offered" or turn["asked"] != ["trial"]
+            turn["trial"] != "offered" or not invitation
         ):
             errors.append(f"missing delivered offer {i + 1}")
         level = turn["profile"]["self_reported_cefr"]
-        if turn.get("asked") == ["trial"] and level and level != "from_scratch":
+        if invitation and level and level != "from_scratch":
             summary = turn["reply"].upper().translate(str.maketrans("АВС", "ABC"))
             if not re.search(rf"\b{re.escape(level)}\b", summary):
                 errors.append(f"missing current self-assessment {i + 1}")

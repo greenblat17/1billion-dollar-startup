@@ -170,6 +170,18 @@ class Suite(unittest.TestCase):
                 "missing current self-assessment 1",
                 violations(case, [dict(turn, reply=text)]),
             )
+        practice = dict(
+            turn,
+            asked=["trial_practice"],
+            reply="Хочешь на бесплатном пробном уроке потренировать ответ?",
+        )
+        self.assertIn("missing current self-assessment 1", violations(case, [practice]))
+        self.assertEqual(
+            violations(
+                case, [dict(practice, reply="Учту твой B1. " + practice["reply"])]
+            ),
+            [],
+        )
         turn["profile"]["self_reported_cefr"] = None
         self.assertEqual(
             violations(

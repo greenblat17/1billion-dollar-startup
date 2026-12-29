@@ -15,7 +15,7 @@ from livekit.agents import (
 )
 from livekit.plugins.openai import LLM
 
-from speaky_agent.domain.history import HistoryItem, is_trial_invitation
+from speaky_agent.domain.history import HistoryItem, invitation_topic
 from speaky_agent.domain.profile import AskedTopic, NextStep, StudentContext
 from speaky_agent.domain.turn import Batch, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
@@ -241,6 +241,6 @@ def prepare_reply(
     text = before + question
     if isinstance(step, tuple):
         return text, step[0]
-    if step == "offer_trial" and is_trial_invitation(text):
-        return text, "trial"
+    if step == "offer_trial":
+        return text, invitation_topic(text)
     return text, None

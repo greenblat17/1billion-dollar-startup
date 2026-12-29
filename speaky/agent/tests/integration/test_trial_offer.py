@@ -423,3 +423,157 @@ def test_acknowledging_an_explanation_is_not_accepting_an_earlier_offer(
         ).fetchone() == (decision,)
         send(api, "4", "/start")
         assert facts(dialogue)["step"] == expected
+
+
+PRACTICE_INVITATIONS = [
+    "Давай на бесплатном пробном уроке попробуем потренироваться возражать поставщикам по срокам на английском?",
+    "Хочешь на бесплатном пробном уроке вместе попробовать немного поговорить по-английски?",
+    "Хочешь на бесплатном пробном уроке потренировать, как вслух поменять заказ в кафе?",
+    "Хочешь на бесплатном пробном уроке вместе потренироваться начинать планёрку по-английски?",
+    "Хочешь на бесплатном пробном уроке вместе потренировать разговорный английский для работы?",
+    "Хочешь на бесплатном пробном уроке потренировать понимание ответов кассира?",
+    "На бесплатном пробном уроке попробуем отвечать на звонке без текста — хочешь?",
+]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        (
+            "Хочешь на бесплатном пробном уроке попробовать вслух поменять заказ в ресторане?",
+            True,
+        ),
+        (
+            "Давай на бесплатном пробном уроке вместе потренируемся возражать поставщикам по срокам и подберём нужные фразы?",
+            True,
+        ),
+        (
+            "Давай на бесплатном пробном уроке попробуем вместе потренировать разговорный английский для работы?",
+            True,
+        ),
+        (
+            "Давай на бесплатном пробном уроке потренируем понимание ответов кассира?",
+            True,
+        ),
+        (
+            "На бесплатном пробном уроке попробуем вместе отвечать на звонке без текста?",
+            True,
+        ),
+        ("На бесплатном пробном уроке попробуем узнать цену?", False),
+        ("На бесплатном пробном уроке попробуем завтра?", False),
+        ("Хочешь на бесплатном пробном уроке попробовать узнать дату?", False),
+        ("Давай на бесплатном пробном уроке потренируемся в субботу?", False),
+        ("Давай на бесплатном пробном уроке потренируемся, а потом решишь?", False),
+        (
+            "Учту твой уровень A2. Хочешь потренировать разговорную речь на бесплатном пробном уроке?",
+            True,
+        ),
+        ("Хочешь узнать, как говорить на бесплатном пробном уроке?", False),
+        (
+            "Хочешь потренировать рассказ до встречи или на бесплатном пробном уроке?",
+            False,
+        ),
+        ("Хочешь поговорить о цене на бесплатном пробном уроке?", False),
+        (
+            "Хочешь на бесплатном пробном уроке потренировать короткие ответы для A2?",
+            True,
+        ),
+        (
+            "Хочешь на бесплатном пробном уроке потренировать короткие ответы в 12?",
+            False,
+        ),
+        *((question, True) for question in PRACTICE_INVITATIONS),
+        ("Хочешь узнать, как проходит пробный урок?", False),
+        ("На пробном уроке тебе было бы проще читать или говорить?", False),
+        ("Сколько стоит пробный урок?", False),
+        ("Когда удобно встретиться на пробном уроке?", False),
+        ("На бесплатном пробном уроке удобнее вечером?", False),
+        ("Хочешь на бесплатном пробном уроке узнать цену подписки?", False),
+        ("Хочешь на бесплатном пробном уроке поговорить о цене?", False),
+        ("Хочешь на бесплатном пробном уроке потренироваться в понедельник?", False),
+        (
+            "Хочешь на бесплатном пробном уроке потренироваться, если будет время?",
+            False,
+        ),
+        ("Хочешь на бесплатном пробном уроке потренироваться — тебе удобно?", False),
+        ("Хочешь на бесплатном пробном уроке потренироваться или пока нет?", False),
+        ("Хочешь на бесплатном пробном уроке потренироваться завтра в 19:00?", False),
+        (
+            "Клиент спросил: «Хочешь на бесплатном пробном уроке потренировать ответ?»",
+            False,
+        ),
+        (
+            "Как ответить, если спросят: хочешь на бесплатном пробном уроке потренировать ответ?",
+            False,
+        ),
+    ],
+)
+def test_short_acceptance_depends_on_delivered_practice_invitation(
+    db: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    question: str,
+    expected: bool,
+) -> None:
+    core = profile_ready_for_trial()
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={"Да": {"trial_intent": "accept", "trial_quote": "Да"}},
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(test_onboarding, "OFFER", question)
+        with application(core, dialogue) as api:
+            assert send(api, "1", "для работы") == question
+            assert db.execute(
+                "SELECT asked_topics FROM agent.text_turns WHERE request_id='1'"
+            ).fetchone() == (["trial_practice"] if expected else [],)
+    with application(core, dialogue) as api:
+        send(api, "2", "Да")
+        assert facts(dialogue)["step"] == (
+            "schedule_trial" if expected else "offer_trial"
+        )
+        assert db.execute(
+            "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
+        ).fetchone() == ("consented" if expected else None,)
+
+
+@pytest.mark.parametrize(
+    "event", ["no_ack", "legacy", "changed", "wrong_action", "declined"]
+)
+def test_practice_invitation_requires_matching_receipt_and_action(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    core = profile_ready_for_trial()
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            "Да": {"trial_intent": "accept", "trial_quote": "Да"},
+            "Нет, спасибо": {"trial_intent": "decline", "trial_quote": "Нет"},
+        },
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(test_onboarding, "OFFER", PRACTICE_INVITATIONS[0])
+        with application(core, dialogue) as api:
+            send(api, "1", "для работы", acknowledge=event != "no_ack")
+        if event in ("legacy", "wrong_action"):
+            db.execute(
+                "UPDATE agent.text_turns SET asked_topics=%s WHERE request_id='1'",
+                (["trial" if event == "legacy" else "strength"],),
+            )
+        elif event == "changed":
+            db.execute(
+                "UPDATE agent.messages SET body='Сколько стоит пробный урок?' WHERE role='assistant'"
+            )
+        elif event == "declined":
+            with application(core, dialogue) as api:
+                send(api, "2", "Нет, спасибо")
+                assert db.execute(
+                    "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
+                ).fetchone() == ("declined",)
+    with application(core, dialogue) as api:
+        send(api, "3", "Да")
+        assert facts(dialogue)["step"] == (
+            "declined" if event == "declined" else "offer_trial"
+        )
+        assert db.execute(
+            "SELECT trial_decision FROM agent.text_turns WHERE request_id='3'"
+        ).fetchone() == (None,)
