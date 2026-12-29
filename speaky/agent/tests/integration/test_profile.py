@@ -656,3 +656,29 @@ def test_corrected_obstacle_after_a_question_does_not_trigger_a_trial() -> None:
     assert facts(dialogue)["step"] == "weakness"
     assert facts(dialogue)["trial"] == "intro"
     assert facts(dialogue)["self_reported_skills"] == []
+
+
+def test_quoted_feedback_followed_by_inability_is_a_current_obstacle() -> None:
+    text = "У меня B2. Мне пишут, что мысли скачут, а я не понимаю, где именно."
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            text: {
+                "level": "B2",
+                "skills": [
+                    {
+                        "skill": "other",
+                        "assessment": "weakness",
+                        "description": "мысли скачут",
+                    }
+                ],
+            }
+        },
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", text)
+    assert facts(dialogue)["step"] == "offer_trial"
+    assert facts(dialogue)["trial"] == "intro"
+    assert facts(dialogue)["self_reported_skills"] == []

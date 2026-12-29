@@ -488,6 +488,14 @@ def situational_obstacle(text: str, fragment: str) -> bool:
         re.IGNORECASE,
     ):
         return False
+    # Feedback can be quoted separately from the learner's difficulty
+    # locating the problem. Keep the two in the same statement.
+    if re.match(
+        r"\s*,\s*(?:а|но) я (?:сам[а]? )?не (?:вижу|понимаю|знаю),? (?:где|как|почему)\b",
+        text[start + len(quote) :],
+        re.IGNORECASE,
+    ):
+        return True
     return bool(
         re.search(
             r"\b(?:трудно|сложно|не (?:могу|получается|удаётся)|теряю|путаюсь|"
