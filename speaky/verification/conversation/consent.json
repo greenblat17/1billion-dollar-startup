@@ -1,0 +1,5 @@
+[
+  {"id":"duration","student":["Переезжаю в Лондон, английский нужен для переезда.","Пока A2. А сколько длится пробный?"],"category":"relocation","level":"A2","trial":"open","duration_at":2},
+  {"id":"request","student":["Для поездок.","Сразу на пробный"],"category":"travel","level":null,"trial":"consented","consent_from":2},
+  {"id":"accept","student":["Для работы, у меня A2, понимаю хорошо, говорить трудно.","Да"],"category":"work","level":"A2","trial":"consented","offer_at":1,"consent_from":2}
+]

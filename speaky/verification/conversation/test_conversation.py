@@ -93,3 +93,14 @@ class Suite(unittest.TestCase):
             "multiple questions 1",
             violations(case, [dict(turn, reply="Опыт? Уровень?")]),
         )
+
+        self.assertIn(
+            "missing trial duration 1",
+            violations(
+                dict(case, duration_at=1), [dict(turn, reply="Около 45 минут.")]
+            ),
+        )
+        self.assertIn(
+            "missing delivered offer 1",
+            violations(dict(case, offer_at=1), [dict(turn, asked=["trial"])]),
+        )

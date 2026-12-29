@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -40,7 +41,15 @@ def violations(case, turns):
                 "profile_after"
             ][i]:
                 errors.append(f"stale profile {i + 1}")
-        if turn["reply"].count("?") > 1:
+        if case.get("offer_at") == i + 1 and (
+            turn["trial"] != "offered" or turn["asked"] != ["trial"]
+        ):
+            errors.append(f"missing delivered offer {i + 1}")
+        if case.get("duration_at") == i + 1 and not re.search(
+            r"\b20\s*(?:мин|min)", turn["reply"], re.IGNORECASE
+        ):
+            errors.append(f"missing trial duration {i + 1}")
+        if turn["reply"].replace("？", "?").count("?") > 1:
             errors.append(f"multiple questions {i + 1}")
         if not turn["reply"].strip() or "Не удалось подтвердить" in turn["reply"]:
             errors.append(f"missing response {i + 1}")

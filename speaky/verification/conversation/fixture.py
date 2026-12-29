@@ -71,7 +71,10 @@ class Lab:
         if not isinstance(result, Completed):
             raise RuntimeError(f"Agent turn {turn.request_id} failed: {result}")
 
-        deliveries = PostgresDeliveries(self.agent)
+        # f6662f3a predates the public ACK method. Use its own delivery store.
+        acknowledge = getattr(runtime, "acknowledge", None)
+        if acknowledge is None:
+            acknowledge = PostgresDeliveries(self.agent).record
         for reply in result.messages:
             receipt = Receipt(
                 request_id=turn.request_id,
@@ -83,7 +86,7 @@ class Lab:
                 external_message_id=str(uuid4()),
                 workflow_instance_id=reply.workflow_instance_id,
             )
-            if await deliveries.record(receipt) != receipt:
+            if await acknowledge(receipt) != receipt:
                 raise RuntimeError(f"Agent rejected delivery for {reply.message_id}")
 
         context = await runtime.context.load(turn.student_id, turn.request_id)
