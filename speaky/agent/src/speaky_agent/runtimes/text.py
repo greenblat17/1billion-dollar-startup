@@ -2,6 +2,7 @@ import asyncio
 import logging
 from typing import Protocol
 
+from speaky_agent.domain.delivery import Receipt
 from speaky_agent.domain.ids import RequestID, StudentID
 from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.turn import (
@@ -25,6 +26,10 @@ class Model(Protocol):
     ) -> list[str]: ...
 
 
+class DeliveryStore(Protocol):
+    async def record(self, receipt: Receipt) -> Receipt | TurnError: ...
+
+
 class TextRuntime:
     def __init__(
         self,
@@ -33,12 +38,17 @@ class TextRuntime:
         model: Model,
         timeout: float,
         onboarding: OnboardingStore,
+        deliveries: DeliveryStore,
     ) -> None:
         self.turns = turns
         self.context = context
         self.model = model
         self.timeout = timeout
         self.onboarding = onboarding
+        self._deliveries = deliveries
+
+    async def acknowledge(self, receipt: Receipt) -> Receipt | TurnError:
+        return await self._deliveries.record(receipt)
 
     async def lookup(self, student_id: StudentID, request_id: RequestID) -> Result:
         return await self.turns.lookup(student_id, request_id)

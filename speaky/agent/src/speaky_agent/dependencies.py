@@ -27,6 +27,7 @@ def build_runtime(
         model=model,
         timeout=timeout,
         onboarding=PostgresOnboarding(turns.database, turns.lease),
+        deliveries=PostgresDeliveries(turns.database),
     )
 
 
@@ -71,7 +72,6 @@ async def text_dependencies(
         )
         yield TextDependencies(
             runtime=runtime,
-            record_delivery=PostgresDeliveries(database).record,
             token=config.core_to_agent_token.get_secret_value().encode(),
             io_timeout=config.agent_io_timeout,
             max_bytes=config.agent_max_body_bytes,
