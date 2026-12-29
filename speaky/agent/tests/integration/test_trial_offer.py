@@ -186,15 +186,17 @@ def test_request_after_level_question(
         "trial_quote": quote,
     }
     with app(core, dialogue) as api:
-        monkeypatch.setattr(test_onboarding, "NEXT", "Какой у тебя уровень?")
+        monkeypatch.setattr(test_onboarding, "LEVEL", "Какой у тебя уровень?")
         send(api, "1", test_onboarding.GOAL)
-        assert facts(dialogue)["step"] == ["experience", "level"]
+        assert facts(dialogue)["step"] == "experience"
+        assert send(api, "1b", "/start") == "Какой у тебя уровень?"
+        assert facts(dialogue)["step"] == "level"
         send(api, "2", reply.splitlines() if "\n" in reply else reply)
         assert db.execute(
             "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
         ).fetchone() == ("consented" if consented else None,)
         assert facts(dialogue)["step"] == (
-            "schedule_trial" if consented else ["strength", "weakness"]
+            "schedule_trial" if consented else "strength"
         )
         assert [
             t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
@@ -247,7 +249,7 @@ def test_time_with_offer_reply(
         invite = "Хочешь попробовать бесплатный пробный урок?"
         monkeypatch.setattr(
             test_onboarding,
-            "NEXT",
+            "OFFER",
             "Какие трудности в английском чувствуешь сейчас? " + invite,
         )
         offer = send(api, "1", test_onboarding.GOAL, acknowledge=delivered)
@@ -257,9 +259,13 @@ def test_time_with_offer_reply(
         assert db.execute(
             "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
         ).fetchone() == ("consented" if consented else None,)
-        assert facts(dialogue)["step"] == (
-            "schedule_trial" if consented else "offered" if delivered else "offer_trial"
+        assert facts(dialogue)["trial"] == (
+            "consented" if consented else "offered" if delivered else "intro"
         )
+        expected = "offered" if delivered else "offer_trial"
+        if reply.endswith("?"):
+            expected = "reply"
+        assert facts(dialogue)["step"] == ("schedule_trial" if consented else expected)
         assert [
             t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
         ] == (["schedule_trial_lesson"] if consented else [])
