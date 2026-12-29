@@ -69,7 +69,7 @@ async def run(args):
     credentials = SecretStr(key())
     with args.out.open("x") as out:
         async with sandbox() as lab:
-            slots = asyncio.Semaphore(3)
+            slots = asyncio.Semaphore(args.parallelism)
             failed = False
             errors = 0
 
@@ -111,9 +111,14 @@ async def run(args):
                                     seconds=round(time.monotonic() - start, 3),
                                 )
                             )
+                        row["errors"] = violations(case, turns)
                     except Exception as error:
                         row["error"] = type(error).__name__
-                    row["errors"] = violations(case, turns)
+                        row["errors"] = [
+                            "incomplete"
+                            if len(turns) != len(case["student"])
+                            else "validation error"
+                        ]
                     errors += bool(row["errors"])
                     row["calls"] = calls
                     print(
@@ -136,7 +141,7 @@ async def run(args):
                         failed = True
 
             async with asyncio.TaskGroup() as group:
-                for n in range(args.repeat):
+                for n in range(args.first_repeat, args.repeat):
                     for case in cases:
                         for name in args.models if n % 2 == 0 else args.models[::-1]:
                             group.create_task(dialogue(n, case, name))
@@ -159,4 +164,9 @@ if __name__ == "__main__":
     parser.add_argument("--count", type=int, default=100)
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--usd", type=float, required=True)
-    asyncio.run(run(parser.parse_args()))
+    parser.add_argument("--parallelism", type=int, choices=(1, 2, 3), default=1)
+    parser.add_argument("--first-repeat", type=int, default=0)
+    args = parser.parse_args()
+    if not 0 <= args.first_repeat < args.repeat:
+        parser.error("Expected 0 <= first-repeat < repeat")
+    asyncio.run(run(args))

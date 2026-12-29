@@ -26,7 +26,10 @@ def violations(case, turns):
             tomorrow = datetime.fromisoformat(turn["started"]).astimezone(
                 zone
             ).date() + timedelta(days=1)
-            local = datetime.fromisoformat(schedule["starts_at"]).astimezone(zone)
+            start = schedule["starts_at"]
+            if isinstance(start, str):
+                start = datetime.fromisoformat(start)
+            local = start.astimezone(zone)
             if (
                 local.date() != tomorrow
                 or local.strftime("%H:%M") != case["clock"]

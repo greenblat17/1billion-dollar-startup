@@ -1,5 +1,6 @@
 import json
 import unittest
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 from . import judge
@@ -104,3 +105,30 @@ class Suite(unittest.TestCase):
             "missing delivered offer 1",
             violations(dict(case, offer_at=1), [dict(turn, asked=["trial"])]),
         )
+
+    def test_booking_live_and_saved_use_the_same_clock(self):
+        case = dict(
+            student=["завтра в 7 вечера по Москве"],
+            category="travel",
+            level=None,
+            trial="consented",
+            consent_from=1,
+            lesson_from=1,
+            clock="19:00",
+            zone="Europe/Moscow",
+        )
+        start = datetime(2030, 1, 3, 16, tzinfo=UTC)
+        for when in (start, start.isoformat()):
+            schedule = dict(starts_at=when, timezone=case["zone"], duration_minutes=20)
+            turn = dict(
+                profile=dict(goal_category="travel", self_reported_cefr=None),
+                lesson=True,
+                booking=dict(schedule=schedule),
+                started="2030-01-01T22:30:00+00:00",
+                trial="consented",
+                reply="Записала на 19:00",
+            )
+            self.assertEqual(violations(case, [turn]), [])
+            self.assertEqual(
+                violations(dict(case, clock="07:00"), [turn]), ["wrong appointment 1"]
+            )
