@@ -1,11 +1,18 @@
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import IntEnum
 from typing import Literal
 from uuid import UUID
 
 from .ids import StudentID
-from .profile import ProfileChanges, QuestionStatus, Topic, TrialDecision
+from .profile import (
+    ProfileChanges,
+    QuestionStatus,
+    SelfAssessment,
+    Topic,
+    TrialDecision,
+)
 
 
 class Stage(IntEnum):
@@ -47,10 +54,36 @@ class ProfileWrite:
 
 @dataclass(frozen=True)
 class ProfileAnswer:
-    arguments: str
+    arguments: str | None
     changes: ProfileChanges
     outcomes: dict[Topic, QuestionStatus]
     trial_decision: TrialDecision | None
+
+
+def include_goal_level(
+    answer: ProfileAnswer | None, text: str, current: SelfAssessment | None
+) -> ProfileAnswer | None:
+    # A model can choose save_goal even when the student gives two facts.
+    # Only recover a standalone first-person declaration, never the target level.
+    if answer and (
+        "self_reported_cefr" in answer.changes or "level" in answer.outcomes
+    ):
+        return answer
+    levels = re.findall(r"\b[ABC][12]\b", text, re.IGNORECASE)
+    if len(levels) != 1 or not re.search(
+        r"(?:^|[.,;!\n])\s*(?:я|у меня|мой уровень|my level is|i am|i['’]m)"
+        r"\s+[ABC][12]\s*(?:$|[.,;!\n])",
+        text,
+        re.IGNORECASE,
+    ):
+        return answer
+    level = levels[0].upper()
+    if level == current:
+        return answer
+    base = answer or ProfileAnswer(None, {}, {}, None)
+    changes = base.changes.copy()
+    changes["self_reported_cefr"] = level
+    return replace(base, changes=changes)
 
 
 type Write = GoalWrite | ProfileWrite

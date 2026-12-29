@@ -7,7 +7,13 @@ from typing import Literal
 
 from livekit.agents import Agent, RunContext, function_tool
 
-from speaky_agent.domain.onboarding import Category, ProfileAnswer, Stage, WriteFailed
+from speaky_agent.domain.onboarding import (
+    Category,
+    ProfileAnswer,
+    Stage,
+    WriteFailed,
+    include_goal_level,
+)
 from speaky_agent.domain.profile import (
     Assessment,
     NextStep,
@@ -302,6 +308,10 @@ class GoalTool:
     ) -> str:
         if self._outcome != Outcome.UNUSED:
             raise RuntimeError("Only one onboarding tool per turn")
+        if category:
+            answer = include_goal_level(
+                answer, self.text, self.profile.self_reported_cefr
+            )
         self._outcome = Outcome.STARTED
         try:
             await self.workflow.save(

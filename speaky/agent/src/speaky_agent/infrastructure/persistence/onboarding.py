@@ -84,7 +84,9 @@ class PostgresOnboarding:
                     goal.text if goal else None,
                     call_id if goal else None,
                     "prepared" if goal else None,
-                    call_id if answer else None,
+                    # Persist only the actual model call. A level can also be
+                    # recovered from the text of a save_goal command.
+                    call_id if answer and answer.arguments is not None else None,
                     answer.arguments if answer else None,
                     Jsonb(answer.outcomes if answer else {}),
                     answer.trial_decision if answer else None,
