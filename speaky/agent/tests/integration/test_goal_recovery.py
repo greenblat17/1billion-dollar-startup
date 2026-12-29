@@ -21,10 +21,10 @@ from speaky_agent.runtimes.livekit.session import LiveKit
 
 from .test_migrations import cli
 from .test_onboarding import (
+    EXPERIENCE,
     GOAL,
     GREETING,
     LEVEL,
-    NEXT,
     Dialogue,
     StudentAPI,
     application,
@@ -133,7 +133,7 @@ def test_restore_goal_call(
         ]
     core.unavailable = False
     with application(core, dialogue) as restarted:
-        expected = LEVEL if interruption == "none" else NEXT
+        expected = EXPERIENCE if interruption == "none" else LEVEL
         assert send(restarted, "3", "/start") == expected
     assert len(core.writes) == 1
     assert core.calls.count("lookup") == int(interruption != "none")
@@ -156,7 +156,7 @@ def test_restore_goal_call(
     assert "confirmed by Core" in messages[index]["content"]
     assert messages[-1]["content"] == "/start"
     if interruption == "none":
-        assert messages[index + 1]["content"] == NEXT
+        assert messages[index + 1]["content"] == LEVEL
     assert not dialogue.requests[-1].get("tools")
 
 
@@ -181,7 +181,7 @@ def test_existing_core_goal_has_no_local_event(
         "goal": {"goal_id": "existing", "category_id": "work", "original_text": GOAL}
     }
     with application(core, dialogue) as api:
-        assert send(api, "1", "/start") == NEXT
+        assert send(api, "1", "/start") == LEVEL
     assert db.execute(
         "SELECT onboarding_version,goal_event FROM agent.conversations"
     ).fetchall() == [(1, None)]
@@ -223,7 +223,7 @@ def test_upgrade_recovers_legacy_command_without_inventing_call_id(
         (original, GOAL),
     )
     with application(core, dialogue) as api:
-        assert send(api, "1", "/start") == NEXT
+        assert send(api, "1", "/start") == LEVEL
     assert core.calls == ["lookup"]
     assert db.execute("SELECT goal_event FROM agent.conversations").fetchall() == [
         (original,)

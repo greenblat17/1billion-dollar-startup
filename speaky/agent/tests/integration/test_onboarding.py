@@ -21,7 +21,7 @@ from .helpers import ACK, HEADERS, URL, accepted
 GOAL = "Хочу уверенно общаться на рабочих созвонах."
 GREETING = "Привет! Я Саша, AI-репетитор английского. Зачем тебе английский?"
 CLARIFY = "В каких ситуациях тебе хотелось бы говорить по-английски?"
-NEXT = "Какой у тебя уже есть опыт с английским?"
+EXPERIENCE = "Какой у тебя уже есть опыт с английским?"
 LEVEL = "Как ты сейчас оцениваешь свой английский?"
 OFFER = "Хочешь на бесплатный пробный урок?"
 
@@ -77,7 +77,7 @@ class Dialogue(httpx2.AsyncBaseTransport):
             step = json.loads(prompt[prompt.index("{") :])["step"]
             if step in ("experience", "level", "strength", "weakness"):
                 delta["content"] = {
-                    "experience": NEXT,
+                    "experience": EXPERIENCE,
                     "level": LEVEL,
                     "strength": "Что уже получается?",
                     "weakness": "Что пока сложно?",
@@ -89,7 +89,7 @@ class Dialogue(httpx2.AsyncBaseTransport):
             elif step == "offered":
                 delta["content"] = "Можно не спешить."
             else:
-                delta["content"] = NEXT
+                delta["content"] = EXPERIENCE
         elif last["content"] == "/start":
             delta["content"] = GREETING
         else:
@@ -266,9 +266,9 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
         if fault == "after":
             assert send(api, "2", "Надо подтянуть английский") == CLARIFY
         assert not core.calls
-        assert send(api, "3", GOAL) == NEXT
-        assert send(api, "3", GOAL) == NEXT
-        assert send(api, "4", "/start") == LEVEL
+        assert send(api, "3", GOAL) == LEVEL
+        assert send(api, "3", GOAL) == LEVEL
+        assert send(api, "4", "/start") == EXPERIENCE
     expected = ["register", "write", "lookup"]
     if fault == "before":
         expected.extend(["renew", "write"])
@@ -325,7 +325,7 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
     assert following[-4]["tool_calls"][0]["id"] == invocation["id"]
     assert following[-3]["tool_call_id"] == invocation["id"]
     assert following[-3]["content"] == result["content"]
-    assert following[-2]["content"] == NEXT
+    assert following[-2]["content"] == LEVEL
     assert following[-1]["content"] == "/start"
     assert [m for m in following if m["role"] == "system"] == [following[0]]
     assert guidance["content"] not in json.dumps(following, ensure_ascii=False)
@@ -375,7 +375,7 @@ def test_stale_step_stops_until_recovery(
         assert stale_action_denied
         assert len(dialogue.requests) == 1
         assert core.calls == ["register", "write", "release"]
-        assert send(api, "2", "/start") == NEXT
+        assert send(api, "2", "/start") == LEVEL
     assert len(dialogue.requests) == 2 and not dialogue.requests[-1].get("tools")
     assert GOAL in dialogue.requests[-1]["messages"][0]["content"]
     assert len(core.writes) == 1
@@ -440,14 +440,14 @@ def test_correct_goal_and_resume(db: psycopg.Connection, category: str) -> None:
     ).fetchall() == [(second["operation_id"],)]
     _, _, change, resumed, restart = dialogue.requests
     assert change["tools"][0]["function"]["name"] == "save_goal"
-    assert NEXT not in [m.get("content") for m in change["messages"]]
+    assert LEVEL not in [m.get("content") for m in change["messages"]]
     assert "даже если категория не меняется" in change["messages"][0]["content"]
     for request in resumed, restart:
         assert not request.get("tools")
         facts = request["messages"][0]["content"]
         assert correction in facts and category in facts
     history = restart["messages"][1:]
-    assert [m.get("content") for m in history].count(NEXT) == 1
+    assert [m.get("content") for m in history].count(LEVEL) == 1
     assert [m["content"] for m in history if m["role"] == "user"] == [
         original,
         correction,

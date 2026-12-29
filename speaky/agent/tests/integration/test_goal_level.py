@@ -59,8 +59,10 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
 
 
 @pytest.mark.parametrize("level", [None, "B1"])
-def test_standalone_level_after_an_experience_question_requires_profile_tool(
+@pytest.mark.parametrize("after_experience", [True, False])
+def test_standalone_level_after_either_question_requires_profile_tool(
     level: str | None,
+    after_experience: bool,
 ) -> None:
     core = ProfileAPI()
     dialogue = Dialogue(
@@ -69,6 +71,10 @@ def test_standalone_level_after_an_experience_question_requires_profile_tool(
     )
     with application(core, dialogue) as api:
         send(api, "1", "Для работы.")
+        assert facts(dialogue)["step"] == "level"
+        if after_experience:
+            send(api, "1b", "/start")
+            assert facts(dialogue)["step"] == "experience"
         assert send(api, "2", "B1.") == "Что пока сложно?"
         request, response = dialogue.requests[-2:]
         assert request.get("tool_choice") == {
@@ -101,5 +107,5 @@ def test_provider_ignoring_the_required_level_call_cannot_advance() -> None:
         send(api, "1", "Для работы.")
         assert "Не удалось подтвердить" in send(api, "2", "B1.")
         send(api, "3", "/start")
-        assert facts(dialogue)["questions"] == {"experience": "asked"}
+        assert facts(dialogue)["questions"] == {"level": "asked"}
     assert core.patches == []

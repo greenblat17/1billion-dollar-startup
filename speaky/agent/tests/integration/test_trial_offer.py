@@ -157,7 +157,7 @@ def test_return_to_scheduling_keeps_one_question(
     summary = (
         "Ты учишь английский для поездок. Пробный урок хочешь прямо сейчас или позже?"
     )
-    monkeypatch.setattr(test_onboarding, "NEXT", summary + " Когда тебе удобно?")
+    monkeypatch.setattr(test_onboarding, "EXPERIENCE", summary + " Когда тебе удобно?")
     with application(core, dialogue) as api:
         assert send(api, "3", "/start") == summary
 
@@ -187,16 +187,14 @@ def test_request_after_level_question(
     }
     with app(core, dialogue) as api:
         monkeypatch.setattr(test_onboarding, "LEVEL", "Какой у тебя уровень?")
-        send(api, "1", test_onboarding.GOAL)
-        assert facts(dialogue)["step"] == "experience"
-        assert send(api, "1b", "/start") == "Какой у тебя уровень?"
+        assert send(api, "1", test_onboarding.GOAL) == "Какой у тебя уровень?"
         assert facts(dialogue)["step"] == "level"
         send(api, "2", reply.splitlines() if "\n" in reply else reply)
         assert db.execute(
             "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
         ).fetchone() == ("consented" if consented else None,)
         assert facts(dialogue)["step"] == (
-            "schedule_trial" if consented else "strength"
+            "schedule_trial" if consented else "experience"
         )
         assert [
             t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
@@ -378,7 +376,7 @@ def test_direct_request_cannot_be_ignored_or_fabricate_consent() -> None:
         assert "Не удалось подтвердить" in send(api, "2", "Сразу на пробный")
         send(api, "3", "/start")
         assert facts(dialogue)["trial"] == "intro"
-        assert facts(dialogue)["questions"] == {"experience": "asked"}
+        assert facts(dialogue)["questions"] == {"level": "asked"}
 
 
 @pytest.mark.parametrize(

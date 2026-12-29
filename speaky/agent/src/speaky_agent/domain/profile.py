@@ -12,7 +12,7 @@ Topic = Literal["experience", "level", "strength", "weakness"]
 AskedTopic = Topic | Literal["trial"]
 QuestionStatus = Literal["asked", "unknown", "declined", "skipped", "answered"]
 QUESTION_GROUPS: tuple[tuple[Topic, ...], ...] = (
-    ("experience", "level"),
+    ("level", "experience"),
     ("strength", "weakness"),
 )
 
@@ -286,7 +286,9 @@ class StudentContext:
         if self.trial != "offered":
             return False
         for item in reversed(self.history):
-            if isinstance(item, HistoryItem) and ("?" in item.text or "？" in item.text):
+            if isinstance(item, HistoryItem) and (
+                "?" in item.text or "？" in item.text
+            ):
                 return item.role == "assistant" and is_trial_invitation(item.text)
         return False
 

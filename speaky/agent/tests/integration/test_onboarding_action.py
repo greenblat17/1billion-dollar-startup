@@ -2,7 +2,7 @@ import psycopg
 import pytest
 
 from . import test_onboarding
-from .test_onboarding import GOAL, LEVEL, NEXT, OFFER, Dialogue, application, send
+from .test_onboarding import EXPERIENCE, GOAL, LEVEL, OFFER, Dialogue, application, send
 from .test_profile import ProfileAPI, facts
 
 pytestmark = pytest.mark.usefixtures("text_env", "db")
@@ -13,18 +13,18 @@ def test_only_delivered_topic_is_closed_on_return(
 ) -> None:
     core, dialogue = ProfileAPI(), Dialogue()
     with application(core, dialogue) as api:
-        assert send(api, "1", GOAL, acknowledge=False) == NEXT
-        assert send(api, "2", "/start") == NEXT
+        assert send(api, "1", GOAL, acknowledge=False) == LEVEL
+        assert send(api, "2", "/start") == LEVEL
         assert facts(dialogue)["questions"] == {}
     with application(core, dialogue) as api:
-        assert send(api, "3", "/start") == LEVEL
-        assert facts(dialogue)["questions"] == {"experience": "asked"}
+        assert send(api, "3", "/start") == EXPERIENCE
+        assert facts(dialogue)["questions"] == {"level": "asked"}
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
-    ).fetchall() == [(["experience"],), (["experience"],), (["level"],)]
+    ).fetchall() == [(["level"],), (["level"],), (["experience"],)]
     assert db.execute(
         "SELECT body FROM agent.messages WHERE role='assistant' ORDER BY sequence_no"
-    ).fetchall() == [(NEXT,), (NEXT,), (LEVEL,)]
+    ).fetchall() == [(LEVEL,), (LEVEL,), (EXPERIENCE,)]
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -84,19 +84,19 @@ def test_unknown_level_and_counterquestion_do_not_consume_skills(
         }
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
-    ).fetchall() == [(["experience"],), ([],), (["strength"],)]
+    ).fetchall() == [(["level"],), ([],), (["strength"],)]
 
 
 def test_quoting_a_counterquestion_does_not_make_it_an_unknown_answer() -> None:
     text = "А ты настоящий преподаватель или ИИ?"
-    dialogue = Dialogue(reports={text: {"unknown": ["experience"], "skip_quote": text}})
+    dialogue = Dialogue(reports={text: {"unknown": ["level"], "skip_quote": text}})
     core = ProfileAPI()
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
         send(api, "2", text)
     with application(core, dialogue) as api:
-        assert send(api, "3", "/start") == LEVEL
-        assert facts(dialogue)["questions"] == {"experience": "asked"}
+        assert send(api, "3", "/start") == EXPERIENCE
+        assert facts(dialogue)["questions"] == {"level": "asked"}
 
 
 def test_known_difficulty_allows_offer_without_inventing_a_strength(
@@ -170,8 +170,9 @@ def test_reported_difficulty_is_enough_after_either_skill_question(
     )
     with application(core, dialogue) as api:
         if level is None:
-            assert send(api, "1", GOAL) == NEXT
-        assert send(api, "2", GOAL if level else "Уровень не знаю") == question
+            assert send(api, "1", GOAL) == LEVEL
+            assert send(api, "1b", "Уровень не знаю") == EXPERIENCE
+        assert send(api, "2", GOAL if level else "/start") == question
         assert send(api, "3", text) == OFFER
         assert facts(dialogue)["step"] == "offer_trial"
         assert facts(dialogue)["questions"].get("strength") == (
@@ -180,7 +181,7 @@ def test_reported_difficulty_is_enough_after_either_skill_question(
     with application(core, dialogue) as api:
         assert "?" not in send(api, "4", "/start")
         assert facts(dialogue)["step"] == "offered"
-    earlier = [] if level else [(["experience"],)]
+    earlier = [] if level else [(["level"],), (["experience"],)]
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
     ).fetchall() == [*earlier, ([topic],), (["trial"],), ([],)]
