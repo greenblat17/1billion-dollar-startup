@@ -35,6 +35,7 @@ AGREED = dict(
 
 class Scheduling(Dialogue):
     def __init__(self) -> None:
+        self.now = datetime(2030, 1, 1, 22, 30, tzinfo=UTC)
         super().__init__(
             reports={
                 REQUEST: {"trial_intent": "request", "trial_quote": REQUEST},
@@ -52,7 +53,7 @@ class Scheduling(Dialogue):
             body = json.loads(await request.aread())
             tools = [t["function"]["name"] for t in body.get("tools", [])]
             if "schedule_trial_lesson" in tools:
-                assert "2030-01-01T22:30" in body["messages"][0]["content"]
+                assert self.now.isoformat() in body["messages"][0]["content"]
                 text = next(
                     m["content"]
                     for m in reversed(body["messages"])
@@ -145,7 +146,7 @@ def app(core: TrialAPI, dialogue: Scheduling) -> TestClient:
         base_url="https://core", transport=httpx2.MockTransport(core)
     )
     provider = OpenRouter(SecretStr("synthetic"), "synthetic", 5, 0, dialogue)
-    live = LiveKit(provider, now=lambda: datetime(2030, 1, 1, 22, 30, tzinfo=UTC))
+    live = LiveKit(provider, now=lambda: dialogue.now)
     return TestClient(
         create_app(core=CoreClient(http), model=live),
         base_url="https://agent",
@@ -245,3 +246,22 @@ def test_full_request_with_goal_reuses_its_execution() -> None:
         assert api.get(URL + "/1").json()["final_message_id"]
     assert core.calls == ["register", "write", "release"]
     assert len(core.commands) == 1
+
+
+def test_tomorrow_survives_midnight_and_restart() -> None:
+    core, dialogue = TrialAPI(), Scheduling()
+    dialogue.now = datetime(2030, 1, 1, 20, 59, tzinfo=UTC)
+    with app(core, dialogue) as api:
+        send(api, "1", GOAL)
+        send(api, "2", REQUEST)
+        assert "утро или вечер" in send(api, "3", CHOICE)
+        assert not core.commands
+
+    dialogue = Scheduling()
+    dialogue.now = datetime(2030, 1, 1, 21, 1, tzinfo=UTC)
+    with app(core, dialogue) as api:
+        reply = send(api, "4", EVENING)
+    (command,) = core.commands
+    assert command["starts_at"] == "2030-01-02T16:00:00Z"
+    assert command["timezone"] == "Europe/Moscow"
+    assert "02.01.2030 в 19:00 (Europe/Moscow)" in reply

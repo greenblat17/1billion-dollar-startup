@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -7,6 +8,7 @@ from uuid import UUID
 class HistoryItem:
     role: Literal["user", "assistant"]
     text: str
+    received_at: datetime | None = None
 
 
 @dataclass(frozen=True)

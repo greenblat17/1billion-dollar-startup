@@ -17,7 +17,7 @@ class PostgresHistoryRepository:
     ) -> tuple[list[ConversationItem], dict[Topic, QuestionStatus], TrialState]:
         async with self.database.transaction() as db:
             rows = await db.execute(
-                """SELECT m.role, m.body, t.id, t.goal_call_id, t.goal_category, t.goal_outcome,
+                """SELECT m.role, m.body, t.received_at, t.id, t.goal_call_id, t.goal_category, t.goal_outcome,
                           t.profile_call_id, t.profile_arguments, t.profile_outcome,
                           t.profile_operation_id, t.question_outcomes, t.asked_topics, t.trial_decision,
                           row_number() OVER (PARTITION BY t.id, m.role ORDER BY m.sequence_no DESC)
@@ -36,6 +36,7 @@ class PostgresHistoryRepository:
             for (
                 role,
                 text,
+                received_at,
                 key,
                 call_id,
                 category,
@@ -49,7 +50,9 @@ class PostgresHistoryRepository:
                 decision,
                 position,
             ) in await rows.fetchall():
-                history.append(HistoryItem(role, text))
+                history.append(
+                    HistoryItem(role, text, received_at if role == "user" else None)
+                )
                 if role == "assistant":
                     if "?" in text:
                         for topic in topics:

@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from enum import Enum, auto
@@ -122,7 +123,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             if step == "schedule_trial":
                 guidance += (
                     "Ученик уже согласен на пробный. Пропусти остальные вопросы, не предлагай пробный повторно. "
-                    f"Доверенное текущее время UTC {tool.booking.now.isoformat()}. Часовой пояс ученика уточни у него, не угадывай. "
+                    f"Доверенное текущее время UTC {tool.booking.now().isoformat()}. Часовой пояс ученика уточни у него, не угадывай. "
                     "Если ученик выбирает время, не записывай его как availability и не повторяй резюме. "
                     "При наличии даты, точного времени и пояса ОБЯЗАТЕЛЬНО вызови schedule_trial_lesson без текста. "
                     "Учитывай уточнения из нескольких реплик ученика. После конфликта нужен новый выбор. "
@@ -155,9 +156,15 @@ class Outcome(Enum):
 
 class GoalTool:
     def __init__(
-        self, workflow: Onboarding, text: str, context: StudentContext, now: datetime
+        self,
+        workflow: Onboarding,
+        text: str,
+        context: StudentContext,
+        now: Callable[[], datetime],
     ) -> None:
-        self.booking = TrialTool(now, context, text)
+        self.booking = TrialTool(
+            now, context, text, received_at=workflow.claim.received_at
+        )
         self.workflow = workflow
         self.text = text
         self.profile = context.profile

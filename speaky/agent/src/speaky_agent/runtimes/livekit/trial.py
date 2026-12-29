@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from datetime import datetime
 from typing import Literal
 
@@ -8,24 +9,37 @@ from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.trial import Schedule, resolve_schedule
 
-CLARIFY_TIME = "Подскажи, пожалуйста, дату, время в 24-часовом формате и часовой пояс для пробного урока?"
+CLARIFY_TIME = "Подскажи, пожалуйста, календарную дату, время в 24-часовом формате и часовой пояс для пробного урока?"
 
 
 class TrialTool:
-    def __init__(self, now: datetime, context: StudentContext, text: str) -> None:
+    def __init__(
+        self,
+        now: Callable[[], datetime],
+        context: StudentContext,
+        text: str,
+        *,
+        received_at: datetime,
+    ) -> None:
         self.now = now
         self.text = text.casefold()
         self.student = [
-            item.text.casefold()
+            (item.text.casefold(), item.received_at)
             for item in context.history
             if isinstance(item, HistoryItem) and item.role == "user"
-        ] + [self.text]
+        ] + [(self.text, received_at)]
         self.choice: Schedule | str | None = None
 
     def _quoted(self, quote: str) -> bool:
         return bool(quote.strip()) and any(
-            quote.casefold() in text for text in self.student
+            quote.casefold() in text for text, _ in self.student
         )
+
+    def _day_sources(self, quote: str) -> tuple[datetime | None, ...]:
+        if not quote.strip():
+            return ()
+        pattern = re.compile(rf"(?<!\w){re.escape(quote.casefold())}(?!\w)")
+        return tuple(stamp for text, stamp in self.student if pattern.search(text))
 
     @function_tool
     async def schedule_trial_lesson(
@@ -55,11 +69,15 @@ class TrialTool:
             and re.search(rf"(?<![\d:]){clock}:00(?![\d:])", self.text)
         ):
             clock += ":00"
-        if self.choice is not None:
+        sources = self._day_sources(day_quote)
+        relative = re.findall(
+            r"\b(завтра|tomorrow|сегодня|today)\b", day_quote.casefold()
+        )
+        if self.choice is not None or len(relative) > 1:
             self.choice = CLARIFY_TIME
-        elif not self._quoted(day_quote) or not any(
+        elif not sources or not any(
             re.search(rf"(?<![\d:]){re.escape(clock)}(?![\d:])", text)
-            for text in self.student
+            for text, _ in self.student
         ):
             self.choice = CLARIFY_TIME
         elif period and not self._quoted(period_quote or ""):
@@ -72,11 +90,12 @@ class TrialTool:
         ):
             self.choice = CLARIFY_TIME
         else:
-            if day_quote.casefold() in ("завтра", "tomorrow"):
-                day = "tomorrow"
-            elif day_quote.casefold() in ("сегодня", "today"):
-                day = "today"
+            if relative:
+                day = "tomorrow" if relative[0] in ("завтра", "tomorrow") else "today"
             self.choice = (
-                resolve_schedule(self.now, day, clock, timezone, period) or CLARIFY_TIME
+                resolve_schedule(
+                    self.now(), day, clock, timezone, period, quoted_at=sources
+                )
+                or CLARIFY_TIME
             )
         return "Выбор времени передан на проверку."

@@ -38,7 +38,11 @@ async def text_dependencies(
         settings.database_url.get_secret_value(), config.agent_io_timeout
     )
     await database.migrate()
-    turns = PostgresTurnRepository(database, config.agent_lease_seconds)
+    turns = PostgresTurnRepository(
+        database,
+        config.agent_lease_seconds,
+        now=model.now if isinstance(model, LiveKit) else None,
+    )
     await turns.close_interrupted_turns()
     async with AsyncExitStack() as stack:
         if core is None:

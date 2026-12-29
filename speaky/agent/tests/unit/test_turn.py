@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -47,7 +48,7 @@ def test_cleanup_failure_preserves_cancellation(
             entered.set()
             await asyncio.Event().wait()
 
-        claim = Claim(uuid4(), uuid4())
+        claim = Claim(uuid4(), uuid4(), datetime.now(UTC))
         repo = AsyncMock()
         repo.admit.return_value = claim
         repo.fail.side_effect = ConnectionError("private db failure")

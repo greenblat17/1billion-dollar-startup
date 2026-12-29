@@ -73,9 +73,13 @@ def test_receipt_identity_and_restart(database: str, db: psycopg.Connection) -> 
     assert api.get(URL + "/original").json() == turn
     assert len(model.calls) == 1
     assert api.post(URL, json=batch("next")).status_code == 200
+    row = db.execute(
+        "SELECT received_at FROM agent.text_turns WHERE request_id='original'"
+    ).fetchone()
+    assert row and row[0] is not None
     assert model.calls[-1][1] == [
-        HistoryItem("user", "I want"),
-        HistoryItem("user", "to learn"),
+        HistoryItem("user", "I want", row[0]),
+        HistoryItem("user", "to learn", row[0]),
         HistoryItem("assistant", "first"),
     ]
 

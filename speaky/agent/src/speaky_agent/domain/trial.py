@@ -46,14 +46,22 @@ def resolve_schedule(
     clock: str,
     timezone: str,
     period: str | None,
+    *,
+    quoted_at: tuple[datetime | None, ...],
 ) -> Schedule | None:
     try:
         zone = ZoneInfo(timezone)
-        today = now.astimezone(zone).date()
-        if day == "today":
-            local_day = today
-        elif day == "tomorrow":
-            local_day = today + timedelta(days=1)
+        if day in ("today", "tomorrow"):
+            dates: set[date] = set()
+            for source in quoted_at:
+                if source is None or source.utcoffset() is None or source > now:
+                    return None
+                dates.add(source.astimezone(zone).date())
+            if len(dates) != 1:
+                return None
+            local_day = dates.pop()
+            if day == "tomorrow":
+                local_day += timedelta(days=1)
         else:
             local_day = date.fromisoformat(day)
         if not re.fullmatch(r"[0-9]{1,2}(:[0-9]{2})?", clock):

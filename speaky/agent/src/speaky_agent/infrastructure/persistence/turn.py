@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -22,6 +24,7 @@ from .turn_mapper import completed_turn, stored_input
 class PostgresTurnRepository:
     database: Database
     lease: float
+    now: Callable[[], datetime] | None = None
 
     async def _read(
         self,
@@ -58,6 +61,7 @@ class PostgresTurnRepository:
             return await self._read(db, student_id, request_id)
 
     async def admit(self, turn: Turn) -> Claim | Result:
+        received_at = self.now() if self.now else datetime.now(UTC)
         async with self.database.transaction() as db:
             await db.execute(
                 "SELECT pg_advisory_xact_lock(1, hashtext(%s))", (turn.request_id,)
@@ -78,18 +82,21 @@ class PostgresTurnRepository:
                 "SELECT 1 FROM agent.text_turns WHERE student_id=%s AND status='running'",
                 student,
             )
-            claim = claim_turn(busy=await busy.fetchone() is not None)
+            claim = claim_turn(
+                busy=await busy.fetchone() is not None, received_at=received_at
+            )
             if isinstance(claim, TurnError):
                 return claim
             await db.execute(
-                """INSERT INTO agent.text_turns (id,request_id,student_id,input,status,owner,expires_at)
-                   VALUES (%s,%s,%s,%s,'running',%s,clock_timestamp()+%s*interval '1 second')""",
+                """INSERT INTO agent.text_turns (id,request_id,student_id,input,status,owner,received_at,expires_at)
+                   VALUES (%s,%s,%s,%s,'running',%s,%s,clock_timestamp()+%s*interval '1 second')""",
                 (
                     claim.turn_id,
                     turn.request_id,
                     turn.student_id,
                     Jsonb(stored_input(turn.input)),
                     claim.owner,
+                    claim.received_at,
                     self.lease,
                 ),
             )

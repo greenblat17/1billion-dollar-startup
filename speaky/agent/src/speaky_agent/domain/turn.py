@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum, auto
 from uuid import UUID, uuid4
 
@@ -71,6 +72,7 @@ class Completed:
 class Claim:
     turn_id: UUID
     owner: UUID
+    received_at: datetime
 
 
 class TurnState(Enum):
@@ -109,7 +111,7 @@ def replay_decision(
             raise ValueError("Unknown turn status")
 
 
-def claim_turn(*, busy: bool) -> Claim | TurnError:
+def claim_turn(*, busy: bool, received_at: datetime) -> Claim | TurnError:
     if busy:
         return TurnError.BUSY
-    return Claim(uuid4(), uuid4())
+    return Claim(uuid4(), uuid4(), received_at)

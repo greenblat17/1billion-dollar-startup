@@ -85,10 +85,10 @@ def test_crash_and_restart(
                 "second",
             ]
         row = db.execute(
-            "SELECT id,owner,status FROM agent.text_turns WHERE request_id='lost'"
+            "SELECT id,owner,status,received_at FROM agent.text_turns WHERE request_id='lost'"
         ).fetchone()
         assert row and row[2] == ("running" if stage == "expired" else stage)
-        claim = Claim(row[0], row[1])
+        claim = Claim(row[0], row[1], row[3])
         if stage != "completed":
             if stage == "expired":
                 db.execute(

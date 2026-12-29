@@ -102,7 +102,7 @@ class LiveKit:
             else "\n".join(m.text for m in incoming.messages)
         )
         applied = await onboarding.restore(context.profile.goal)
-        tool = GoalTool(onboarding, user, context, self.now())
+        tool = GoalTool(onboarding, user, context, self.now)
         can_save = isinstance(incoming, Batch)
         if not can_save and tool.trial in PAUSE_REPLIES:
             await onboarding.guard(applied)
