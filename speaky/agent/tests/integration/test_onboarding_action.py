@@ -99,7 +99,7 @@ def test_quoting_a_counterquestion_does_not_make_it_an_unknown_answer() -> None:
         assert facts(dialogue)["questions"] == {"experience": "asked"}
 
 
-def test_new_difficulty_gets_space_before_the_next_topic(
+def test_known_difficulty_allows_offer_without_inventing_a_strength(
     db: psycopg.Connection,
 ) -> None:
     text = "Для работы, у меня A2, быстрые цифры на слух не понимаю."
@@ -117,14 +117,15 @@ def test_new_difficulty_gets_space_before_the_next_topic(
     }
     core, dialogue = ProfileAPI(), Dialogue(reports={text: report})
     with application(core, dialogue) as api:
-        assert send(api, "1", text) == "С цифрами можно попросить говорить по одной."
-        assert facts(dialogue)["step"] == "support"
+        assert send(api, "1", text) == OFFER
+        assert facts(dialogue)["step"] == "offer_trial"
     with application(core, dialogue) as api:
-        assert send(api, "2", "/start") == "Что уже получается?"
+        assert "?" not in send(api, "2", "/start")
+        assert "strength" not in facts(dialogue)["questions"]
         assert facts(dialogue)["questions"]["weakness"] == "answered"
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
-    ).fetchall() == [([],), (["strength"],)]
+    ).fetchall() == [(["trial"],), ([],)]
 
 
 def test_refusal_to_estimate_level_before_a_counterquestion_survives_restart() -> None:
@@ -143,7 +144,7 @@ def test_refusal_to_estimate_level_before_a_counterquestion_survives_restart() -
         }
 
 
-def test_unexpected_difficulty_defers_offer_until_the_student_continues(
+def test_difficulty_instead_of_a_strength_is_enough_to_offer(
     db: psycopg.Connection,
 ) -> None:
     core = ProfileAPI()
@@ -164,10 +165,11 @@ def test_unexpected_difficulty_defers_offer_until_the_student_continues(
     )
     with application(core, dialogue) as api:
         assert send(api, "1", GOAL) == "Что уже получается?"
-        assert "?" not in send(api, "2", text)
-        assert facts(dialogue)["step"] == "support"
+        assert send(api, "2", text) == OFFER
+        assert facts(dialogue)["step"] == "offer_trial"
     with application(core, dialogue) as api:
-        assert send(api, "3", "/start") == OFFER
+        assert "?" not in send(api, "3", "/start")
+        assert facts(dialogue)["step"] == "offered"
     assert db.execute(
         "SELECT asked_topics FROM agent.text_turns ORDER BY request_id"
-    ).fetchall() == [(["strength"],), ([],), (["trial"],)]
+    ).fetchall() == [(["strength"],), (["trial"],), ([],)]

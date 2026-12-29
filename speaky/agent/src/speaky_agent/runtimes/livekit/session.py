@@ -187,7 +187,7 @@ class LiveKit:
                     and not item.interrupted
                 ]
                 text, topic = prepare_reply(
-                    replies, step, answer_only=tool.action in ("reply", "support")
+                    replies, step, answer_only=tool.action == "reply"
                 )
                 if topic is not None:
                     await onboarding.asked((topic,))

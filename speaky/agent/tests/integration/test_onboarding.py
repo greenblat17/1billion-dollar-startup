@@ -82,10 +82,6 @@ class Dialogue(httpx2.AsyncBaseTransport):
                     "strength": "Что уже получается?",
                     "weakness": "Что пока сложно?",
                 }[step]
-            elif step == "support":
-                delta["content"] = (
-                    "С цифрами можно попросить говорить по одной. А что легко?"
-                )
             elif step == "reply":
                 delta["content"] = "Можно не спешить."
             elif step == "offer_trial":

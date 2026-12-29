@@ -67,6 +67,10 @@ def next_topics(
     if profile.goal is None:
         return ()
     for group in QUESTION_GROUPS:
+        # A concrete obstacle is already enough to explain how a trial helps.
+        # Do not mark an unasked strength as answered or declined.
+        if "weakness" in group and questions.get("weakness") == "answered":
+            return ()
         remaining: tuple[Topic, ...] = tuple(
             topic for topic in group if topic not in questions
         )
