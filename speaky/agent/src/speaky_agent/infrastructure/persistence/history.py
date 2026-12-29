@@ -26,7 +26,7 @@ class PostgresHistoryRepository:
                      AND (t.status='completed'
                        OR (t.status='failed' AND m.role='user' AND
                            (t.goal_outcome='confirmed' OR t.profile_outcome='confirmed'
-                             OR t.trial_decision IS NOT NULL OR t.question_outcomes <> '{}')))
+                             OR t.trial_outcome IS NOT NULL OR t.trial_decision IS NOT NULL OR t.question_outcomes <> '{}')))
                    ORDER BY m.sequence_no""",
                 (student_id,),
             )

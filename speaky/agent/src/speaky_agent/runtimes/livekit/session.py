@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Literal, Protocol
 
 from livekit.agents import (
@@ -27,6 +28,7 @@ from .onboarding import (
     Outcome,
     instructions,
 )
+from .trial import CLARIFY_TIME
 
 
 class TextSession(Protocol):
@@ -82,7 +84,13 @@ PAUSE_REPLIES = {
 
 
 class LiveKit:
-    def __init__(self, provider: OpenRouter) -> None:
+    def __init__(
+        self,
+        provider: OpenRouter,
+        *,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self.now = now
         self.provider = provider
 
     async def generate(
@@ -94,14 +102,19 @@ class LiveKit:
             else "\n".join(m.text for m in incoming.messages)
         )
         applied = await onboarding.restore(context.profile.goal)
-        tool = GoalTool(onboarding, user, context)
+        tool = GoalTool(onboarding, user, context, self.now())
         can_save = isinstance(incoming, Batch)
         if not can_save and tool.trial in PAUSE_REPLIES:
             await onboarding.guard(applied)
             return [PAUSE_REPLIES[tool.trial]]
+        tools: list[llm.Tool | llm.Toolset] = (
+            [tool.save_goal, tool.record_profile] if can_save else []
+        )
+        if can_save and tool.step == "schedule_trial":
+            tools.append(tool.booking.schedule_trial_lesson)
         agent = Agent(
             instructions=instructions(tool, can_save=can_save),
-            tools=[tool.save_goal, tool.record_profile] if can_save else [],
+            tools=tools,
         )
         # The Agent constructor discards calls to tools no longer enabled.
         await agent.update_chat_ctx(
@@ -150,6 +163,17 @@ class LiveKit:
                     await handle
                     if error := handle.exception():
                         raise error
+                choice = tool.booking.choice
+                if choice is not None:
+                    if (
+                        client.finish_reason != "tool_calls"
+                        or tool.step != "schedule_trial"
+                        or not can_save
+                    ):
+                        raise RuntimeError("Invalid trial request")
+                    if isinstance(choice, str):
+                        return [choice]
+                    return [await onboarding.schedule_trial(choice)]
                 if client.finish_reason != "stop":
                     raise RuntimeError("Model did not confirm a complete response")
                 step = tool.step
@@ -166,7 +190,6 @@ class LiveKit:
                     and not item.interrupted
                 ]
                 if step == "schedule_trial":
-                    first, _, rest = " ".join(replies).partition("?")
-                    if "?" in rest:
-                        return [first + "?"]
+                    first, question, _ = " ".join(replies).partition("?")
+                    return [first + question if question else CLARIFY_TIME]
                 return replies

@@ -12,6 +12,7 @@ from speaky_agent.domain.profile import (
     Topic,
     TrialState,
 )
+from speaky_agent.domain.trial import Lesson, Rejection, TrialWrite
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,11 @@ class Core(Protocol):
     async def execution(
         self, scope: Scope, action: Action, grant: Execution
     ) -> None: ...
+    async def current_trial(self, scope: Scope) -> Lesson | None: ...
+    async def trial_result(self, scope: Scope, write: TrialWrite) -> Lesson | None: ...
+    async def schedule_trial(
+        self, scope: Scope, write: TrialWrite, grant: Execution
+    ) -> Lesson | Rejection | None: ...
     async def lookup(self, scope: Scope, write: Write) -> bool: ...
     async def save(self, scope: Scope, write: Write, grant: Execution) -> bool:
         """Return False only for confirmed absence after a lost response."""

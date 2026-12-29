@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
-from speaky_agent.domain.ids import StudentID
+from speaky_agent.domain.ids import StudentID, WorkflowID
 from speaky_agent.domain.onboarding import (
     Execution,
     GoalWrite,
@@ -14,6 +14,7 @@ from speaky_agent.domain.onboarding import (
     Write,
 )
 from speaky_agent.domain.profile import AskedTopic
+from speaky_agent.domain.trial import Booking, Schedule, TrialWrite
 from speaky_agent.domain.turn import Claim
 
 from .database import Database
@@ -220,3 +221,80 @@ class PostgresOnboarding:
                    WHERE student_id=%s""",
                 (event, student),
             )
+
+    async def booking(self, claim: Claim) -> Booking | None:
+        async with self.database.transaction() as db:
+            student, _, _ = await self._current(db, claim)
+            rows = await db.execute(
+                """SELECT c.onboarding_id::text, t.trial_operation_id, t.trial_starts_at,
+                          t.trial_timezone, t.trial_duration_minutes, t.trial_lesson_id,
+                          m.message_id, m.workflow_completed_at
+                   FROM agent.conversations c JOIN agent.text_turns t USING (student_id)
+                   LEFT JOIN agent.messages m ON m.workflow_instance_id=c.onboarding_id::text
+                   WHERE c.student_id=%s AND t.trial_outcome IN ('pending','confirmed')""",
+                (student,),
+            )
+            row = await rows.fetchone()
+            if row is None:
+                return None
+            workflow, operation, instant, zone, duration, lesson, final, completed = row
+            return Booking(
+                WorkflowID(workflow),
+                TrialWrite(operation, Schedule(instant, zone, duration)),
+                lesson,
+                final,
+                completed,
+            )
+
+    async def trial_execution(
+        self, claim: Claim, write: TrialWrite, *, register: bool
+    ) -> Execution:
+        async with self.database.transaction() as db:
+            student, stage, execution = await self._current(db, claim)
+            if stage != Stage.GOAL_KNOWN:
+                raise RuntimeError("Missing confirmed goal")
+            if register:
+                await db.execute(
+                    "UPDATE agent.conversations SET execution_epoch=execution_epoch+1 WHERE student_id=%s",
+                    (student,),
+                )
+                execution = Execution(
+                    claim.turn_id, execution.epoch + 1, execution.expires_at
+                )
+            pending = await db.execute(
+                """SELECT 1 FROM agent.text_turns
+                   WHERE student_id=%s AND trial_operation_id=%s AND trial_outcome='pending'""",
+                (student, write.operation_id),
+            )
+            if await pending.fetchone() is None:
+                await db.execute(
+                    """UPDATE agent.text_turns SET trial_operation_id=%s, trial_starts_at=%s,
+                           trial_timezone=%s, trial_duration_minutes=%s, trial_outcome='pending'
+                       WHERE id=%s""",
+                    (
+                        write.operation_id,
+                        write.schedule.starts_at,
+                        write.schedule.timezone,
+                        write.schedule.duration_minutes,
+                        claim.turn_id,
+                    ),
+                )
+            return execution
+
+    async def resolve_trial(
+        self, claim: Claim, write: TrialWrite, lesson_id: str | None
+    ) -> None:
+        async with self.database.transaction() as db:
+            student, _, _ = await self._current(db, claim)
+            changed = await db.execute(
+                """UPDATE agent.text_turns SET trial_lesson_id=%s, trial_outcome=%s
+                   WHERE student_id=%s AND trial_operation_id=%s AND trial_outcome='pending'""",
+                (
+                    lesson_id,
+                    "confirmed" if lesson_id else "rejected",
+                    student,
+                    write.operation_id,
+                ),
+            )
+            if changed.rowcount != 1:
+                raise RuntimeError("Missing pending trial")

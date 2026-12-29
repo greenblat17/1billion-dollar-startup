@@ -15,9 +15,20 @@ from speaky_agent.domain.onboarding import (
     WriteFailed,
 )
 from speaky_agent.domain.profile import Profile
+from speaky_agent.domain.trial import Lesson, Rejection, TrialWrite
 from speaky_agent.services.context import Scope
 
-from .dto import GoalSaved, NotFound, Operation, ProfileSaved, Running, Snapshot
+from .dto import (
+    CurrentTrial,
+    GoalSaved,
+    NotFound,
+    Operation,
+    ProfileSaved,
+    Running,
+    Snapshot,
+    TrialRejected,
+    TrialSaved,
+)
 
 
 def _execution(grant: Execution) -> dict[str, str | int]:
@@ -190,3 +201,90 @@ class CoreClient:
             )
             if response.status_code != 202:
                 return response
+
+    async def current_trial(self, scope: Scope) -> Lesson | None:
+        path = f"/internal/core/v1/students/{quote(scope.student, safe='')}/trial"
+        try:
+            response = await self.client.get(path, headers=_headers(scope))
+            if _missing(scope, response):
+                return None
+            response.raise_for_status()
+            current = CurrentTrial.model_validate_json(response.content, strict=True)
+            if current.student_id != scope.student or response.status_code != 200:
+                raise WriteFailed
+            return current.lesson.domain()
+        except (httpx2.HTTPError, ValidationError):
+            raise WriteFailed from None
+
+    async def trial_result(self, scope: Scope, write: TrialWrite) -> Lesson | None:
+        try:
+            response = await self.client.get(
+                f"/internal/core/v1/trial-operations/{write.operation_id}",
+                headers=_headers(scope),
+            )
+            if _missing(scope, response):
+                return None
+            return _scheduled(scope, write, response)
+        except (httpx2.HTTPError, ValidationError):
+            raise WriteFailed from None
+
+    async def schedule_trial(
+        self, scope: Scope, write: TrialWrite, grant: Execution
+    ) -> Lesson | Rejection | None:
+        path = f"/internal/core/v1/students/{quote(scope.student, safe='')}/trial"
+        scope.check_active()
+        try:
+            response = await self.client.put(
+                path,
+                headers=_headers(scope),
+                json={
+                    "operation_id": str(write.operation_id),
+                    "execution": _execution(grant),
+                    "starts_at": write.schedule.starts_at.astimezone(UTC)
+                    .isoformat()
+                    .replace("+00:00", "Z"),
+                    "timezone": write.schedule.timezone,
+                    "duration_minutes": write.schedule.duration_minutes,
+                },
+            )
+        except httpx2.HTTPError:
+            return await self.trial_result(scope, write)
+        if response.status_code >= 500:
+            return await self.trial_result(scope, write)
+        try:
+            if response.status_code in (409, 422):
+                result = TrialRejected.model_validate_json(
+                    response.content, strict=True
+                )
+                if result.correlation_id != scope.correlation_id:
+                    raise WriteFailed
+                return result.error.code
+            return _scheduled(scope, write, response)
+        except ValidationError:
+            raise WriteFailed from None
+
+
+def _missing(scope: Scope, response: httpx2.Response) -> bool:
+    if response.status_code != 404:
+        return False
+    if (
+        NotFound.model_validate_json(response.content).correlation_id
+        != scope.correlation_id
+    ):
+        raise WriteFailed
+    return True
+
+
+def _scheduled(scope: Scope, write: TrialWrite, response: httpx2.Response) -> Lesson:
+    if response.status_code != 200:
+        raise WriteFailed
+    result = TrialSaved.model_validate_json(response.content, strict=True)
+    lesson = result.lesson.domain()
+    if (
+        result.operation_id != str(write.operation_id)
+        or result.student_id != scope.student
+        or lesson.status != "scheduled"
+        or lesson.schedule != write.schedule
+    ):
+        raise WriteFailed
+    return lesson

@@ -76,6 +76,10 @@ class Dialogue(httpx2.AsyncBaseTransport):
             delta["content"] = GREETING
         else:
             delta["content"] = CLARIFY
+        return self.stream(delta, reason)
+
+    @staticmethod
+    def stream(delta: dict[str, Any], reason: str) -> httpx2.Response:
         data = ""
         for part, end, usage in [
             (delta, None, None),

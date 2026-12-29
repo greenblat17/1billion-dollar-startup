@@ -41,6 +41,9 @@ def batch(key: str, student: str = "A") -> dict[str, Any]:
 
 class Controlled:
     def __init__(self) -> None:
+        self.current_trial = AsyncMock(side_effect=AssertionError)
+        self.trial_result = AsyncMock(side_effect=AssertionError)
+        self.schedule_trial = AsyncMock(side_effect=AssertionError)
         self.lookup = AsyncMock(side_effect=AssertionError)
         self.execution = AsyncMock(side_effect=AssertionError)
         self.save = AsyncMock(side_effect=AssertionError)

@@ -38,3 +38,25 @@ uv run --locked pytest -v tests/unit/test_profile.py tests/integration/test_prof
 
 Проверь `agent.text_turns.trial_decision` и принятые сообщения. В рамках TG-27 до согласования времени
 в Core нет ни урока, ни операции записи. Сохрани обезличенные реплики и состояние до и после поправки.
+
+## Запись и подтверждение пробного урока
+
+Для [TG-30](https://app.notion.com/p/445045c3d57681089c2dc14cadf405aa) запусти из `speaky/agent`
+`uv run --locked pytest -v tests/unit/test_trial.py tests/integration/test_trial.py tests/integration/test_delivery.py`.
+[Интеграционные тесты](../../../../speaky/agent/tests/integration/test_trial.py) используют PostgreSQL,
+LiveKit, фиксированные часы и управляемые ответы Core и модели.
+
+Для проверки с реальными Core и моделью используй отдельных синтетических учеников.
+Передай в `LiveKit(..., now=...)` фиксированное время UTC. Выбери будущую дату относительно часов Core.
+
+1. В 22:30 UTC сообщи «для поездок», «сразу на пробный», «завтра в 7», «вечером», «по Москве».
+   До уточнения вечера и зоны ожидай вопросы без PUT урока. В Москве уже наступил следующий день.
+   Сверь 19:00 завтрашнего московского дня с ответом, `GET /students/{student_id}/trial` и `core.lessons`.
+2. Оставь финальный ACK в состоянии `unknown`. Повтори `/start` и подтверди обычный ответ.
+   Для `agent.messages.workflow_instance_id = agent.conversations.onboarding_id::text` ожидай
+   пустой `workflow_completed_at`. Передай `accepted` исходной финальной реплики и проверь появление времени завершения.
+3. Для второго ученика подготовь пересекающийся регулярный урок. После конфликта выбери другое время.
+   Отбрось ответ успешного PUT и первый ответ поиска операции. Проверь отсутствие подтверждения.
+   Перезапусти Agent и повтори `/start`. Сверь исходный ID в `GET /trial-operations/{operation_id}`,
+   `agent.text_turns.trial_operation_id` и `core.trial_operations`. Ожидай один Trial, актуальное
+   время Core и неизменный профиль. Сохрани обезличенные реплики, ID, HTTP-статусы и состояния до и после ACK.

@@ -1,5 +1,6 @@
 import json
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from enum import Enum, auto
 from typing import Literal
 
@@ -23,6 +24,8 @@ from speaky_agent.domain.profile import (
     trial_decision,
 )
 from speaky_agent.services.onboarding import Onboarding
+
+from .trial import TrialTool
 
 
 @dataclass(frozen=True)
@@ -119,7 +122,13 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             if step == "schedule_trial":
                 guidance += (
                     "Ученик уже согласен на пробный. Пропусти остальные вопросы, не предлагай пробный повторно. "
-                    "После резюме задай ровно один вопрос «Когда тебе удобно провести пробный разговор?» на языке ученика. Если время уже названо, вместо этого уточни только недостающее. Не подтверждай запись. "
+                    f"Доверенное текущее время UTC {tool.booking.now.isoformat()}. Часовой пояс ученика уточни у него, не угадывай. "
+                    "Если ученик выбирает время, не записывай его как availability и не повторяй резюме. "
+                    "При наличии даты, точного времени и пояса ОБЯЗАТЕЛЬНО вызови schedule_trial_lesson без текста. "
+                    "Учитывай уточнения из нескольких реплик ученика. После конфликта нужен новый выбор. "
+                    "Без слов ученика о городе или зоне сначала спроси о часовом поясе. Завтра передавай как tomorrow. При «в 7» уточни утро или вечер. «Вечером» для 7 значит clock='7', period='pm'. "
+                    "Если данных не хватает, задай один короткий вопрос только о недостающем. Не подтверждай время или запись. "
+                    "Если время ещё не обсуждали, напомни цель из профиля и задай вопрос «Когда удобно провести пробный урок и в каком часовом поясе?» на языке ученика. "
                 )
             elif step == "offer_trial":
                 guidance += (
@@ -146,8 +155,9 @@ class Outcome(Enum):
 
 class GoalTool:
     def __init__(
-        self, workflow: Onboarding, text: str, context: StudentContext
+        self, workflow: Onboarding, text: str, context: StudentContext, now: datetime
     ) -> None:
+        self.booking = TrialTool(now, context, text)
         self.workflow = workflow
         self.text = text
         self.profile = context.profile
@@ -289,8 +299,11 @@ class GoalTool:
         )
         updated = instructions(self, can_save=False)
         await agent.update_instructions(updated)
-        await agent.update_tools([])
+        scheduling = self.step == "schedule_trial"
+        await agent.update_tools(
+            [self.booking.schedule_trial_lesson] if scheduling else []
+        )
         await agent.update_chat_ctx(history, exclude_invalid_function_calls=False)
-        if agent.instructions != updated or agent.tools:
+        if agent.instructions != updated or bool(agent.tools) != scheduling:
             raise RuntimeError("Incomplete onboarding configuration")
         return Stage.GOAL_KNOWN if profile.goal else Stage.ASK_GOAL

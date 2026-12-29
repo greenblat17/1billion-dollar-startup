@@ -63,10 +63,17 @@ class TextRuntime:
                 await workflow.reconcile()
                 context = await self.context.load(turn.student_id, correlation_id)
                 try:
-                    texts = await self.model.generate(context, turn.input, workflow)
+                    booking = await workflow.restore_trial(context)
+                    texts = (
+                        [booking]
+                        if booking
+                        else await self.model.generate(context, turn.input, workflow)
+                    )
                 finally:
                     await workflow.release()
-                return await self.turns.complete(admission, texts)
+                return await self.turns.complete(
+                    admission, texts, final_workflow_id=workflow.final_workflow_id
+                )
         except (asyncio.CancelledError, Exception) as exc:
             try:
                 await self.turns.fail(admission)

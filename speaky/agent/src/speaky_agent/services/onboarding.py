@@ -1,8 +1,10 @@
 import asyncio
 import logging
 from typing import Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
+from speaky_agent.domain.ids import WorkflowID
 from speaky_agent.domain.onboarding import (
     Category,
     Execution,
@@ -13,7 +15,8 @@ from speaky_agent.domain.onboarding import (
     Write,
     WriteFailed,
 )
-from speaky_agent.domain.profile import AskedTopic, Profile
+from speaky_agent.domain.profile import AskedTopic, Profile, StudentContext, next_step
+from speaky_agent.domain.trial import Booking, Lesson, Schedule, TrialWrite
 from speaky_agent.domain.turn import Claim
 
 from .context import Core, Scope
@@ -22,6 +25,13 @@ logger = logging.getLogger(__name__)
 
 
 class OnboardingStore(Protocol):
+    async def booking(self, claim: Claim) -> Booking | None: ...
+    async def trial_execution(
+        self, claim: Claim, write: TrialWrite, *, register: bool
+    ) -> Execution: ...
+    async def resolve_trial(
+        self, claim: Claim, write: TrialWrite, lesson_id: str | None
+    ) -> None: ...
     async def stage(self, claim: Claim) -> Stage: ...
     async def prepare(
         self,
@@ -49,6 +59,7 @@ class Onboarding:
         self.store = store
         self.scope = scope
         self.claim = claim
+        self.final_workflow_id: WorkflowID | None = None
         self._stage: Stage | None = None
         self._grant: Execution | None = None
         self._tool: asyncio.Task[object] | None = None
@@ -155,3 +166,84 @@ class Onboarding:
             except WriteFailed:
                 # The outstanding grant expires at its existing deadline.
                 logger.warning("Core did not acknowledge execution release")
+
+    async def restore_trial(self, context: StudentContext) -> str | None:
+        booking = await self.store.booking(self.claim)
+        if booking is None:
+            return None
+        try:
+            if booking.lesson_id is not None:
+                return await self._confirmation(booking)
+            lesson = await self.core.trial_result(self.scope, booking.command)
+            if lesson is None:
+                if (
+                    next_step(
+                        context.profile,
+                        context.profile.questions(context.question_events),
+                        context.trial,
+                    )
+                    != "schedule_trial"
+                ):
+                    raise WriteFailed
+                return await self._book(booking.command)
+            return await self._confirmed(booking.command, lesson)
+        except WriteFailed:
+            return UNRESOLVED
+
+    async def schedule_trial(self, schedule: Schedule) -> str:
+        try:
+            return await self._book(TrialWrite(uuid4(), schedule))
+        except WriteFailed:
+            return UNRESOLVED
+
+    async def _book(self, write: TrialWrite) -> str:
+        self.scope.check_active()
+        execution = await self.store.trial_execution(
+            self.claim, write, register=self._grant is None
+        )
+        if self._grant is None:
+            self._grant = execution
+            await self.core.execution(self.scope, "register", execution)
+        result = await self.core.schedule_trial(self.scope, write, execution)
+        if result is None:
+            self.scope.check_active()
+            self._grant = await self.store.renew(self.claim, Stage.GOAL_KNOWN)
+            await self.core.execution(self.scope, "renew", self._grant)
+            result = await self.core.schedule_trial(self.scope, write, self._grant)
+            if result is None:
+                raise WriteFailed
+        if isinstance(result, Lesson):
+            return await self._confirmed(write, result)
+        await self.store.resolve_trial(self.claim, write, None)
+        if result == "TRIAL_USED":
+            return "Пробный урок уже использован. Новую запись создать не могу."
+        if result == "LESSON_CONFLICT":
+            return "Это время занято. Когда ещё тебе удобно провести пробный урок?"
+        return "На это время записаться не получилось. Какие дата, время и часовой пояс тебе подойдут?"
+
+    async def _confirmed(self, write: TrialWrite, lesson: Lesson) -> str:
+        await self.store.resolve_trial(self.claim, write, lesson.lesson_id)
+        booking = await self.store.booking(self.claim)
+        if booking is None:
+            raise RuntimeError("Missing confirmed booking")
+        return await self._confirmation(booking)
+
+    async def _confirmation(self, booking: Booking) -> str:
+        current = await self.core.current_trial(self.scope)
+        if current is None or current.lesson_id != booking.lesson_id:
+            return "Не могу подтвердить актуальное время пробного урока."
+        if current.status == "in_progress":
+            return "Пробный урок уже идёт."
+        local = current.schedule.starts_at.astimezone(
+            ZoneInfo(current.schedule.timezone)
+        )
+        when = f"{local:%d.%m.%Y в %H:%M} ({current.schedule.timezone})"
+        if booking.completed_at is not None:
+            return f"Твой пробный урок запланирован на {when}."
+        if booking.final_message_id is not None:
+            return f"В расписании уже есть пробный урок на {when}."
+        self.final_workflow_id = booking.workflow_id
+        return f"Запись на пробный урок подтверждена! Жду тебя {when}."
+
+
+UNRESOLVED = "Пока не удалось проверить запись на пробный урок. Напиши /start, чтобы проверить ещё раз."
