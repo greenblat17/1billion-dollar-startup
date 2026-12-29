@@ -427,6 +427,22 @@ def profile_changes(
         and (quote := skill_quote(text, item.description))
         and (item.skill != "listening" or _supports_listening(text, quote))
     ]
+    # One report about speaking does not by itself establish a separate
+    # vocabulary weakness. Keep independent evidence, regardless of order.
+    speech = {
+        item.description
+        for item in additions
+        if item.skill == "speaking" and item.assessment == "weakness"
+    }
+    additions = [
+        item
+        for item in additions
+        if not (
+            item.skill == "vocabulary"
+            and item.assessment == "weakness"
+            and item.description in speech
+        )
+    ]
     corrected = {item.skill for item in additions}
     retained = [
         item
@@ -455,6 +471,31 @@ def skill_quote(text: str, fragment: str) -> str | None:
     if len(words) >= 3 and words[0] + words[-1] in ("«»", "“”", '""'):
         return _quote(text, words[1:-1])
     return None
+
+
+def situational_obstacle(text: str, fragment: str) -> bool:
+    # Generic "other" may be just a goal, a refusal, or an anecdote. Only
+    # shortcut this turn for explicit difficulty, never infer a Core skill.
+    quote = skill_quote(text, fragment)
+    if not quote:
+        return False
+    start = text.index(quote)
+    clause = re.split(r"[.!?;\n]", text[:start])[-1] + quote
+    if re.search(
+        r"\b(?:не (?:хочу|буду|теряю|путаюсь|запутал\w*|трудно|сложно)|"
+        r"больше не|уже не|без проблем|no longer|not (?:hard|difficult))\b",
+        clause,
+        re.IGNORECASE,
+    ):
+        return False
+    return bool(
+        re.search(
+            r"\b(?:трудно|сложно|не (?:могу|получается|удаётся)|теряю|путаюсь|"
+            r"запутал\w*|растерял\w*|struggle|can['’]t|cannot|difficult)\b",
+            quote,
+            re.IGNORECASE,
+        )
+    )
 
 
 _WRITTEN = re.compile(

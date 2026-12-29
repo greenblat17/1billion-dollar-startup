@@ -30,6 +30,7 @@ from speaky_agent.domain.profile import (
     expresses_skip,
     next_step,
     profile_changes,
+    situational_obstacle,
     skill_quote,
     standalone_skill_refusal,
     standalone_skip,
@@ -308,6 +309,7 @@ class GoalTool:
         self.events = dict(context.question_events)
         self.require_goal = self.profile.goal is not None
         self._outcome = Outcome.UNUSED
+        self._obstacle = False
         self._retry_skills: list[tuple[str, str]] | None = None
         self.refused_skills = (
             standalone_skill_refusal(text, self.questions)
@@ -361,6 +363,8 @@ class GoalTool:
     @property
     def step(self) -> NextStep:
         step = next_step(self.profile, self.questions, self.trial)
+        if self._obstacle and isinstance(step, tuple) and "weakness" in step:
+            return "offer_trial"
         if (
             self.resuming
             and step == ("strength",)
@@ -511,10 +515,18 @@ class GoalTool:
             outcomes=outcomes,
             skip_quote=skip_quote,
         )
-        # Some obstacles are outside Core's skill list. A quoted
+        # A situational obstacle may be corrected next turn. Do not mark
+        # the learner's skills or a question answered permanently.
+        self._obstacle = not outcomes.keys() & {"strength", "weakness"} and any(
+            item.skill == "other"
+            and item.assessment == "weakness"
+            and situational_obstacle(self.text, item.description)
+            for item in skills or []
+        )
+        # Reading and writing are outside Core's skill list. A quoted
         # difficulty still answers the conversation question across turns.
         if any(
-            item.skill in ("reading", "writing", "other")
+            item.skill in ("reading", "writing")
             and item.assessment == "weakness"
             and skill_quote(self.text, item.description)
             for item in skills or []

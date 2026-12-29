@@ -605,3 +605,54 @@ def test_situational_obstacle_needs_no_guessed_language_skill() -> None:
     ]
     assert facts(dialogue)["step"] == "offer_trial"
     assert facts(dialogue)["trial"] == "intro"
+
+
+@pytest.mark.parametrize(
+    ("text", "quote"),
+    [
+        ("У меня B1. Веду экскурсии по городу.", "Веду экскурсии по городу"),
+        ("У меня B1. Хочу выступать на конференциях.", "Хочу выступать"),
+        ("У меня B1. Про трудности не хочу говорить.", "не хочу говорить"),
+        ("У меня B1. Неверно, я не теряю нить.", "теряю нить"),
+    ],
+)
+def test_a_verbatim_context_fragment_is_not_a_difficulty(text: str, quote: str) -> None:
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            text: {
+                "level": "B1",
+                "skills": [
+                    {"skill": "other", "assessment": "weakness", "description": quote}
+                ],
+            }
+        },
+    )
+    with application(ProfileAPI(), dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", text)
+    assert facts(dialogue)["questions"].get("weakness") != "answered"
+    assert facts(dialogue)["step"] != "offer_trial"
+
+
+def test_corrected_obstacle_after_a_question_does_not_trigger_a_trial() -> None:
+    initial = "Английский B1, я теряю нить на встречах. Можно говорить медленно?"
+    correction = "Точнее, я не теряю нить. Просто такие встречи редкие."
+    obstacle = {"skill": "other", "assessment": "weakness", "description": "теряю нить"}
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            initial: {"level": "B1", "skills": [obstacle]},
+            correction: {"skills": [obstacle]},
+        },
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", initial)
+        assert facts(dialogue)["step"] == "reply"
+    with application(core, dialogue) as api:
+        send(api, "3", correction)
+    assert facts(dialogue)["step"] == "weakness"
+    assert facts(dialogue)["trial"] == "intro"
+    assert facts(dialogue)["self_reported_skills"] == []
