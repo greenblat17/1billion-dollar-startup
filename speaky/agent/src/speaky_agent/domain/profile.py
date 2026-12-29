@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import Literal, TypedDict
 
-from .history import ConversationItem
+from .history import ConversationItem, HistoryItem, is_trial_invitation
 
 Skill = Literal["speaking", "listening", "grammar", "vocabulary"]
 Assessment = Literal["strength", "weakness"]
@@ -266,6 +266,26 @@ class StudentContext:
         default_factory=dict[Topic, QuestionStatus]
     )
     trial: TrialState = "intro"
+
+    def defers_invitation(self, text: str) -> bool:
+        if self.trial != "offered" or not self.history:
+            return False
+        previous = self.history[-1]
+        if (
+            not isinstance(previous, HistoryItem)
+            or previous.role != "assistant"
+            or not is_trial_invitation(previous.text)
+        ):
+            return False
+        reply = " ".join(text.casefold().split()).rstrip(".!")
+        return bool(
+            re.fullmatch(
+                r"(?:нет(?:,? спасибо)?|(?:нет,? )?(?:не сейчас|позже|потом)|"
+                r"(?:с пробным(?: уроком)? )?(?:пока )?подожду|"
+                r"no(?:,? thanks)?|not now|maybe later)",
+                reply,
+            )
+        )
 
 
 def profile_changes(

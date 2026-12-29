@@ -280,3 +280,71 @@ def test_time_with_offer_reply(
             assert not core.commands
             if consented:
                 assert "часовом поясе" in answer
+
+
+def profile_ready_for_trial() -> ProfileAPI:
+    core = ProfileAPI()
+    core.profile["self_reported_cefr"] = "A2"
+    core.profile["self_reported_skills"] = [
+        {
+            "skill": "speaking",
+            "assessment": "weakness",
+            "description": "говорить трудно",
+        }
+    ]
+    return core
+
+
+@pytest.mark.parametrize(
+    "text, reported",
+    [
+        ("С пробным пока подожду.", {"trial_intent": None}),
+        ("Не сейчас", {"trial_intent": "accept", "trial_quote": "сейчас"}),
+        ("Нет, спасибо!", {"trial_intent": "decline", "trial_quote": "Нет"}),
+        ("Maybe later.", {"trial_intent": "decline", "trial_quote": None}),
+    ],
+)
+def test_explicit_defer_after_offer_requires_a_durable_pause(
+    text: str,
+    reported: dict[str, str | None],
+) -> None:
+    core = profile_ready_for_trial()
+    dialogue = Dialogue({"для работы": "work"}, reports={text: reported})
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        assert facts(dialogue)["step"] == "offer_trial"
+        pause = send(api, "2", text)
+        assert (
+            dialogue.requests[-1]["tool_choice"]["function"]["name"] == "record_profile"
+        )
+        assert "?" not in pause
+    with application(core, dialogue) as api:
+        assert send(api, "3", "/start") == pause
+    assert core.calls == ["register", "write", "release"]
+
+
+@pytest.mark.parametrize(
+    "text", ["Нет, я про работу", "Нет, хочу пробный сейчас", "Позже?", "Что дальше?"]
+)
+def test_a_correction_or_question_after_offer_is_not_a_standalone_pause(
+    text: str,
+) -> None:
+    core = profile_ready_for_trial()
+    dialogue = Dialogue({"для работы": "work"})
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", text)
+        assert dialogue.requests[-1].get("tool_choice") in (None, "auto")
+        send(api, "3", "/start")
+        assert facts(dialogue)["step"] == "offered"
+
+
+def test_no_standalone_pause_if_invitation_was_not_the_previous_reply() -> None:
+    core = profile_ready_for_trial()
+    dialogue = Dialogue({"для работы": "work"})
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", "А как это устроено?")
+        send(api, "3", "Нет")
+        assert dialogue.requests[-1].get("tool_choice") in (None, "auto")
+        assert facts(dialogue)["trial"] == "offered"

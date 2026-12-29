@@ -113,8 +113,10 @@ class LiveKit:
         tools: list[llm.Tool | llm.Toolset] = (
             [tool.save_goal, tool.record_profile] if can_save else []
         )
-        require_level = can_save and tool.standalone_level is not None
-        if require_level:
+        require_profile = can_save and (
+            tool.standalone_level is not None or tool.deferred
+        )
+        if require_profile:
             tools = [tool.record_profile]
         if can_save and tool.step == "schedule_trial":
             tools.append(tool.booking.schedule_trial_lesson)
@@ -148,7 +150,7 @@ class LiveKit:
                         "type": "function",
                         "function": {"name": "record_profile"},
                     }
-                    if require_level
+                    if require_profile
                     else NOT_GIVEN,
                 )
                 try:
@@ -159,7 +161,7 @@ class LiveKit:
                 if error := handle.exception():
                     raise error
                 if tool.outcome == Outcome.FAILED or (
-                    require_level and tool.outcome == Outcome.UNUSED
+                    require_profile and tool.outcome == Outcome.UNUSED
                 ):
                     return [
                         "Не удалось подтвердить сохранение данных. Давай попробуем ещё раз."

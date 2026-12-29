@@ -250,6 +250,7 @@ class GoalTool:
         self.events = dict(context.question_events)
         self.require_goal = self.profile.goal is not None
         self._outcome = Outcome.UNUSED
+        self.deferred = context.defers_invitation(text)
 
     @property
     def outcome(self) -> Outcome:
@@ -336,6 +337,15 @@ class GoalTool:
             unknown: Topics the student explicitly cannot answer, e.g. level for «не знаю» about level.
             declined: Topics the student refuses. For a general refusal include all remaining topics.
         """
+        # A standalone answer cannot also supply a new goal or other profile facts.
+        if self.deferred or self.standalone_level is not None:
+            answer = ProfileAnswer(
+                context.function_call.arguments,
+                {} if self.deferred else {"self_reported_cefr": self.standalone_level},
+                {},
+                "declined" if self.deferred else None,
+            )
+            return await self._save(context, None, answer)
         outcomes: dict[Topic, QuestionStatus] = {}
         if skip_quote is None and self.trial == "intro":
             outcomes = standalone_skip(
@@ -357,7 +367,6 @@ class GoalTool:
             and goal_quote.casefold() in self.text.casefold()
         ):
             category = None
-        level = self.standalone_level or level
         if level == "retract":
             outcomes["level"] = "unknown"
         elif not level and not self.profile.self_reported_cefr:
