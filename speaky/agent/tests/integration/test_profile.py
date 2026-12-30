@@ -580,15 +580,19 @@ def test_quoted_difficulty_outside_core_skill_list_survives_restart(
 
 
 @pytest.mark.parametrize(
-    "quote",
+    ("statement", "quote"),
     [
-        "теряю нить при смене темы",
-        "не смогу описать симптомы врачу",
-        "боюсь перепутать адрес доставки",
+        ("теряю нить при смене темы", "теряю нить"),
+        ("не смогу описать симптомы врачу", "не смогу описать симптомы врачу"),
+        ("боюсь перепутать адрес доставки", "боюсь перепутать адрес доставки"),
+        ("не знаю, как возразить", "не знаю, как возразить"),
+        ("сложнее всего уточнить цену", "сложнее всего уточнить цену"),
     ],
 )
-def test_situational_obstacle_needs_no_guessed_language_skill(quote: str) -> None:
-    text = f"У меня B1, я {quote}"
+def test_situational_obstacle_needs_no_guessed_language_skill(
+    statement: str, quote: str
+) -> None:
+    text = f"У меня B1, я {statement}"
     dialogue = Dialogue(
         {"для работы": "work"},
         reports={
@@ -625,6 +629,8 @@ def test_situational_obstacle_needs_no_guessed_language_skill(quote: str) -> Non
         ("У меня B1. Боюсь летать.", "Боюсь летать"),
         ("У меня B1. Не смогу прийти в среду.", "Не смогу прийти в среду"),
         ("У меня B1. Уже не боюсь перепутать этажи.", "боюсь перепутать этажи"),
+        ("У меня B1. Стало не сложнее.", "сложнее"),
+        ("У меня B1. Не знаю, какой будет график.", "Не знаю, какой будет график"),
     ],
 )
 def test_a_verbatim_context_fragment_is_not_a_difficulty(text: str, quote: str) -> None:

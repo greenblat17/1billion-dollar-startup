@@ -674,7 +674,7 @@ def situational_obstacle(text: str, fragment: str) -> bool:
     start = text.index(quote)
     clause = re.split(r"[.!?;\n]", text[:start])[-1] + quote
     if re.search(
-        r"\b(?:не (?:хочу|буду|боюсь|теряю|путаюсь|запутал\w*|трудно|сложно)|"
+        r"\b(?:не (?:хочу|буду|боюсь|теряю|путаюсь|запутал\w*|(?:трудн|сложн)(?:о|ее))|"
         r"больше не|уже не|без проблем|no longer|not (?:hard|difficult))\b",
         clause,
         re.IGNORECASE,
@@ -690,7 +690,8 @@ def situational_obstacle(text: str, fragment: str) -> bool:
         return True
     return bool(
         re.search(
-            r"\b(?:трудно|сложно|не (?:могу|получается|удаётся)|теряю|путаюсь|"
+            r"\b(?:(?:трудн|сложн)(?:о|ее)|не (?:могу|получается|удаётся)|теряю|путаюсь|"
+            r"не знаю,? как \w+ть(?:ся)?|"
             r"не смогу (?:объяснить|описать|понять|сказать|спросить|ответить)|"
             r"боюсь (?:перепутать|не понять|не расслышать|не суметь объяснить)|"
             r"запутал\w*|растерял\w*|struggle|can['’]t|cannot|difficult)\b",
