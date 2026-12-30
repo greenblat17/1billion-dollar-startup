@@ -197,3 +197,49 @@ def test_zoned_acceptance_requires_offer(reply: str) -> None:
             trial_decision("offered", reply, "accept", quote, reply_to_offer=True)
             == "consented"
         )
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "stop"),
+    [
+        (
+            "Стоп, открыла сертификат. У меня A2. Больше не задавай вопросов.",
+            "Стоп, открыла сертификат. Больше не задавай вопросов.",
+            True,
+        ),
+        (
+            "Посмотрел письмо. Я A2. Не спрашивай больше!",
+            "Посмотрел письмо. Не спрашивай больше!",
+            True,
+        ),
+        (
+            "Стоп, я A2. Вопросов больше не надо.",
+            "Стоп. Вопросов больше не надо.",
+            True,
+        ),
+        ("Стоп, я A2.", "Стоп. Больше не задавай вопросов.", False),
+        (
+            "У меня A2. «Больше не задавай вопросов».",
+            "Стоп. Больше не задавай вопросов.",
+            False,
+        ),
+        (
+            "А как сказать: больше не задавай вопросов?",
+            "Стоп. Больше не задавай вопросов.",
+            False,
+        ),
+        (
+            "Я A2. Больше не задавай вопросов. Ладно, продолжим.",
+            "Стоп. Больше не задавай вопросов.",
+            False,
+        ),
+    ],
+)
+def test_stitched_quote_requires_an_exact_final_stop_sentence(
+    text: str, quote: str, stop: bool
+) -> None:
+    assert trial_decision("intro", text, "stop", quote) == ("stopped" if stop else None)
+    for intent in ("request", "accept", "resume"):
+        assert (
+            trial_decision("offered", text, intent, quote, reply_to_offer=True) is None
+        )

@@ -270,6 +270,13 @@ def _correcting_level(text: str, quote: str, level: SelfAssessment | None) -> bo
     )
 
 
+_FINAL_STOP = re.compile(
+    r"(?:^\s*|[.!]\s+|\n[ \t]*)((?:больше )?не (?:задавай(?:те)? вопросов|спрашивай(?:те)?)"
+    r"(?: больше)?|вопросов больше не надо|остановись|остановитесь)[.!]*\s*$",
+    re.IGNORECASE,
+)
+
+
 def trial_decision(
     state: TrialState,
     text: str,
@@ -279,7 +286,16 @@ def trial_decision(
     reply_to_offer: bool = False,
     corrected_level: SelfAssessment | None = None,
 ) -> TrialDecision | None:
-    if not quote or not _quote(text, quote):
+    if not quote:
+        return None
+    if not _quote(text, quote):
+        # The model can splice sentences around a correction. For a stop
+        # only, verify the final standalone command against both originals.
+        if intent == "stop":
+            command = _FINAL_STOP.search(text)
+            cited = _FINAL_STOP.search(quote)
+            if command and cited and command[1].casefold() == cited[1].casefold():
+                return "stopped"
         return None
     if intent == "stop":
         if state == "intro" and _correcting_level(text, quote, corrected_level):

@@ -626,6 +626,7 @@ def test_refusal_during_a_pause_keeps_the_pause_and_has_a_short_reply(
             "Стоп, открыла письмо с курсов. У меня A2, это следующая группа на B1.",
             False,
         ),
+        ("Стоп, открыла сертификат. У меня A2. Больше не задавай вопросов.", True),
         ("Стоп, я перепутал. Мой уровень A2.", False),
         ("Стоп, у меня A2.", False),
         ("Стоп, я перепроверила сертификат. Мой уровень A2, а цель B1.", False),
@@ -643,9 +644,14 @@ def test_level_correction_respects_an_explicit_stop(
 ) -> None:
     core = ProfileAPI()
     core.profile["self_reported_cefr"] = "B1"
+    quote = (
+        "Стоп, открыла сертификат. Больше не задавай вопросов."
+        if "открыла сертификат" in text
+        else "Стоп"
+    )
     dialogue = Dialogue(
         {"для работы": "work"},
-        reports={text: {"level": "A2", "trial_intent": "stop", "trial_quote": "Стоп"}},
+        reports={text: {"level": "A2", "trial_intent": "stop", "trial_quote": quote}},
     )
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
