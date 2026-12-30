@@ -267,7 +267,7 @@ def _comparison(text: str) -> str | None:
     # Preserve labelled examples only when every question is inside a
     # quotation. A follow-up addressed to the learner still needs trimming.
     labelled = 0
-    lines = []
+    lines: list[str] = []
     for line in text.splitlines():
         line = re.sub(r"\*([^*\n]+)\*", r"«\1»", line)
         if "?" in line:
