@@ -387,6 +387,8 @@ def prepare_reply(
         # Keep a concrete proposal, but never turn two unrelated questions
         # into a trial invitation or count an answer to a profile question.
         if topic := invitation_topic(after.strip()):
+            if plan := re.fullmatch(r"(.+[.!])\s+[^.!?]+", before, re.DOTALL):
+                return plan[1] + "\n" + after.strip(), topic
             if re.match(
                 r"(?:Можем (?:вместе )?разобрать(?:ся)?|Разбер[её]м(?:ся)?(?: вместе)?), как ",
                 before,

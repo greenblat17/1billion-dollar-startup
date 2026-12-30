@@ -235,6 +235,17 @@ def test_unrelated_question_is_not_part_of_the_trial_plan() -> None:
     ) == (invitation, "trial")
 
 
+def test_extra_question_does_not_erase_a_complete_trial_plan() -> None:
+    plan = "Я сыграю клиента. Вместе уточним адрес доставки."
+    invite = "Хотите на бесплатный пробный урок?"
+    draft = f"{plan} Попробуем вместе? {invite}"
+    assert prepare_reply([draft], "offer_trial", answer_only=False) == (
+        f"{plan}\n{invite}",
+        "trial",
+    )
+    assert prepare_reply([draft], "offer_trial", answer_only=True) == (plan, None)
+
+
 @pytest.mark.parametrize(
     ("examples", "first", "second"),
     [
