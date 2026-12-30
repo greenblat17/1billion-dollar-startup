@@ -326,6 +326,14 @@ def next_step(
     return next_topics(profile, questions) or "offer_trial"
 
 
+_LOSS = re.compile(
+    r"\b(?:умер(?:ла|ли)?|скончал(?:ся|ась|ись)|погиб(?:ла|ли)?|"
+    r"не стало (?:мамы|папы|отца|матери|брата|сестры|мужа|жены|друга|подруги)|"
+    r"похорон(?:ы|ах|ам)|соболезновани[ея]|passed away|died|bereavement|condolences)\b",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class StudentContext:
     profile: Profile
@@ -342,11 +350,49 @@ class StudentContext:
         if self.trial != "offered":
             return False
         for item in reversed(self.history):
-            if isinstance(item, HistoryItem) and (
-                "?" in item.text or "？" in item.text
-            ):
+            if not isinstance(item, HistoryItem):
+                continue
+            if item.role == "user" and _LOSS.search(item.text):
+                return False
+            if "?" in item.text or "？" in item.text:
                 return item.role == "assistant" and item.invited_to_trial
         return False
+
+    def support_after_loss(self, text: str) -> Literal["support", "wording"] | None:
+        if _TRIAL_REQUEST.search(text) or self.trial == "consented":
+            return None
+        if _LOSS.search(text):
+            return "support"
+        # A delivered offer to help with wording owns the next short yes,
+        # even if a trial invitation was delivered earlier.
+        if not re.fullmatch(
+            r"(?:да|ага|хорошо|конечно|давай(?:те)?|хочу|помоги(?:те)?|yes|sure|please)"
+            r"(?:,? (?:пожалуйста|спасибо|помоги(?:те)?|please))?",
+            _consent_text(text).rstrip(".!"),
+            re.IGNORECASE,
+        ):
+            return None
+        messages = [item for item in self.history if isinstance(item, HistoryItem)]
+        if len(messages) < 2:
+            return None
+        disclosure, response = messages[-2:]
+        if (
+            disclosure.role == "user"
+            and _LOSS.search(disclosure.text)
+            and response.role == "assistant"
+            and not response.invited_to_trial
+            and not response.profile_question
+            and (
+                response.text.rstrip().endswith(("?", "？"))
+                or re.search(
+                    r"\b(?:помо(?:гу|чь)|подобрать|help)\b",
+                    response.text,
+                    re.IGNORECASE,
+                )
+            )
+        ):
+            return "wording"
+        return None
 
     def acknowledges_answer(self, text: str) -> bool:
         if self.trial != "intro" or text.strip().casefold().rstrip(".!") not in {

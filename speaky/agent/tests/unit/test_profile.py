@@ -311,3 +311,17 @@ def test_wanting_to_improve_is_not_evidence_of_strength_either() -> None:
         corrections=[],
         outcomes={},
     )
+
+
+def test_a_loss_interrupts_an_old_invitation_even_without_a_new_question() -> None:
+    context = StudentContext(
+        Profile(None, "для общения"),
+        (
+            HistoryItem("assistant", "Хочешь на пробный урок?", invited_to_trial=True),
+            HistoryItem("user", "Мама моей подруги скончалась."),
+            HistoryItem("assistant", "Мне очень жаль."),
+        ),
+        trial="offered",
+    )
+    assert not context.can_accept_short_reply
+    assert context.support_after_loss("Запиши меня на пробный урок") is None

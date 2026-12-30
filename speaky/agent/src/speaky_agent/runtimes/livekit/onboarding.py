@@ -61,7 +61,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
     # Only a committed tool call is followed by separate writing instructions.
     if (
         tool.outcome == Outcome.SAVED
-        and action != "reply"
+        and action not in ("reply", "support", "wording")
         and (isinstance(step, tuple) or step == "offer_trial")
     ):
         return (
@@ -94,7 +94,18 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             "Запиши unknown и declined только при явном ответе, пропуск темы оставь пустым. Не заноси отказ или «не знаю» в опыт и навыки. "
             "Один вызов без сопроводительного текста. Не записывай данные из прошлых реплик повторно. "
         )
-    if action == "reply":
+    if action in ("support", "wording"):
+        guidance = (
+            "Сейчас важнее всего ответить человеку, не продолжай знакомство. "
+            "Не предлагай урок, не уточняй профиль, чувства или обстоятельства утраты. "
+            "Если попросили помочь с сообщением, дай одну короткую фразу поддержки на английском. "
+            "Если человек просто поделился утратой, коротко посочувствуй. "
+            "Если он пытается подобрать слова для другого человека, предложи "
+            "помощь с формулировкой одним коротким вопросом. Не сообщай близким об утрате заново. "
+        )
+        if action == "wording":
+            guidance += "Человек согласился на помощь с формулировкой. Сразу предложи короткое сообщение на английском без встречного вопроса. "
+    elif action == "reply":
         guidance = (
             "Цель уже подтверждена. У ученика есть свой вопрос. Это сейчас главное. "
             "Ответь только на последнюю просьбу. Если просит формулировку, просто предложи один вариант, как это сказать. Короткая разговорная подводка и пример в кавычках. Без указаний ученику, оформления, перевода и объяснений. Передай только смысл из просьбы. Не добавляй от себя причины, последствия или советы. Когда причина неизвестна, оставь её неизвестной. Если спрашивает, сможешь ли, расскажи, как это получится на уроке, не проси сейчас что-то прислать или сделать. Одного-двух предложений достаточно. Если спрашивает, человек ты или ИИ, скажи просто от первого лица, что ты ИИ. Одно короткое предложение, без вступления. "
@@ -102,6 +113,8 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             "Не предлагай урок, не подводи итог, не задавай встречного вопроса. "
             "Не трактуй вопрос как пропуск темы или согласие. "
             "Если спрашивает о формате, используй только относящиеся к вопросу факты. "
+            "Когда нужен текст перед глазами, предложи держать его открытым у себя и прочитать вслух нужное место. "
+            "Я слышу собеседника. Не обещай доступ к его экрану, документу, тексту в чате или совместному редактору. "
             "Бесплатный голосовой урок длится около 20 минут. Сначала знакомство по-русски, "
             "затем 15 минут беседы по-английски, потом я кратко дам обратную связь по-русски. "
             "Не высчитывай и не называй время других частей. "
@@ -190,7 +203,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
                     "Приглашение заверши отдельным вопросом «Хочешь на бесплатный пробный урок?» или "
                     "«Would you like a free trial lesson?». Не спрашивай время до согласия. "
                 )
-    if can_save and action != "reply":
+    if can_save and action not in ("reply", "support", "wording"):
         guidance += (
             "Прежде любого ответа проверь ВСЮ последнюю реплику, даже если ты спрашивала о другом. "
             "Когда ученик сообщает, что понимает, но не может сказать, обязательно вызови record_profile "
@@ -202,7 +215,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
         "Пиши как в короткой переписке. Сразу к следующему вопросу или ответу по существу. "
         "Начинай с самой мысли, без пересказа, похвалы, комментариев об уровне, советов или оценки человека. "
     )
-    if step == "ask_goal" and can_save:
+    if action == "ask_goal" and can_save:
         style += (
             "Если цель пока неясна, весь твой ответ — один вопрос до восьми слов. "
             "Пусть человек сам назовёт ситуацию. Оставь вопрос открытым."
@@ -213,6 +226,8 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
 
 
 def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
+    if tool.action in ("support", "wording"):
+        return "Ответь бережно только на последнее сообщение, без анкеты и приглашения."
     if tool.action == "reply":
         return "Ответь прямо на последний вопрос. Отвечай по существу конкретного вопроса. Если речь о звонке, учитывай, с кем он будет. Без пересказа профиля."
     step = tool.step
@@ -324,8 +339,15 @@ class GoalTool:
             if self.trial == "intro"
             else {}
         )
-        self.acknowledging = context.acknowledges_answer(text)
-        self.resuming = self.acknowledging and context.interrupted_first_difficulty
+        self.support = context.support_after_loss(text)
+        self.acknowledging = self.support == "wording" or context.acknowledges_answer(
+            text
+        )
+        self.resuming = (
+            not self.support
+            and self.acknowledging
+            and context.interrupted_first_difficulty
+        )
         self.can_accept_short_reply = context.can_accept_short_reply
         self.deferred = context.defers_invitation(text)
 
@@ -384,6 +406,8 @@ class GoalTool:
     @property
     def action(self) -> str:
         step = self.step
+        if self.support and step != "schedule_trial":
+            return self.support
         if isinstance(step, tuple) or step in ("offer_trial", "offered"):
             if "?" in self.text or "？" in self.text:
                 return "reply"

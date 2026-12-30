@@ -230,7 +230,9 @@ class LiveKit:
                     and not item.interrupted
                 ]
                 text, topic = prepare_reply(
-                    replies, step, answer_only=tool.action == "reply"
+                    replies,
+                    "support" if tool.action in ("support", "wording") else step,
+                    answer_only=tool.action == "reply",
                 )
                 if topic is not None:
                     await onboarding.asked((topic,))
@@ -249,7 +251,7 @@ def _plain_example(match: re.Match[str]) -> str:
 
 
 def prepare_reply(
-    replies: list[str], step: NextStep, *, answer_only: bool
+    replies: list[str], step: NextStep | Literal["support"], *, answer_only: bool
 ) -> tuple[str, AskedTopic | None]:
     # The receipt covers the actual question and its context in one message.
     text = "\n".join(replies).strip().replace("？", "?")
@@ -261,6 +263,18 @@ def prepare_reply(
     # Telegram displays plain text. Remove paired emphasis before trimming.
     text = re.sub(r"\*\*([^*]+)\*\*", _plain_example, text)
     before, question, after = text.partition("?")
+    if step == "support":
+        # A question here offers help with wording. It must not create
+        # a profile or trial receipt, even when an offer was due.
+        if re.search(r"\b(?:пробн\w*|урок\w*|trial|lesson)\b", text, re.I):
+            return "Очень жаль. Помочь подобрать слова?", None
+        if question and not re.search(
+            r"\b(?:помо(?:гу|чь)|подобрать|написать|сформулировать|сказать|help|write|words)\b",
+            before,
+            re.I,
+        ):
+            return "Очень жаль.", None
+        return text if not after else before + question, None
     if step == "schedule_trial":
         if not question:
             return "Когда удобно встретиться и в каком часовом поясе?", None

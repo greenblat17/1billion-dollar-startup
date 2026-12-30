@@ -24,6 +24,8 @@ CLARIFY = "В каких ситуациях тебе хотелось бы го�
 EXPERIENCE = "Какой у тебя уже есть опыт с английским?"
 LEVEL = "Как ты сейчас оцениваешь свой английский?"
 OFFER = "Хочешь на бесплатный пробный урок?"
+HELP = "Очень жаль. Помочь подобрать слова для неё?"
+WORDING = "Можно написать «I’m here if you need me.»"
 
 
 class Dialogue(httpx2.AsyncBaseTransport):
@@ -71,7 +73,10 @@ class Dialogue(httpx2.AsyncBaseTransport):
             ]
             reason = "tool_calls"
         elif (
-            last["role"] == "tool" or "Цель уже подтверждена" in messages[0]["content"]
+            last["role"] == "tool"
+            or "Цель уже подтверждена" in messages[0]["content"]
+            or '"step": "support"' in messages[0]["content"]
+            or '"step": "wording"' in messages[0]["content"]
         ):
             prompt = messages[0]["content"]
             step = json.loads(prompt[prompt.index("{") :])["step"]
@@ -82,6 +87,10 @@ class Dialogue(httpx2.AsyncBaseTransport):
                     "strength": "Что уже получается?",
                     "weakness": "Что пока сложно?",
                 }[step]
+            elif step == "support":
+                delta["content"] = HELP
+            elif step == "wording":
+                delta["content"] = WORDING
             elif step == "reply":
                 delta["content"] = "Можно не спешить."
             elif step == "offer_trial":

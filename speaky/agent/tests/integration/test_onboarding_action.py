@@ -249,3 +249,64 @@ def test_do_not_retry_an_unanswered_difficulty_without_an_interruption(
         send(api, "1", GOAL)
         send(api, "2", reply)
         assert facts(dialogue)["step"] == "strength"
+
+
+@pytest.mark.parametrize("prior_offer", [False, True])
+def test_yes_to_help_after_a_loss_is_not_trial_consent(
+    db: psycopg.Connection, prior_offer: bool
+) -> None:
+    core = ProfileAPI()
+    core.profile["self_reported_cefr"] = "B1"
+    if prior_offer:
+        core.profile["self_reported_skills"] = [
+            {
+                "skill": "speaking",
+                "assessment": "weakness",
+                "description": "трудно говорить",
+            }
+        ]
+    message = "У подруги умер папа. Пытаюсь написать ей, но всё стираю."
+    request = "Запиши меня на пробный урок."
+    dialogue = Dialogue(
+        reports={
+            message: {
+                "skills": [
+                    {
+                        "skill": "writing",
+                        "assessment": "weakness",
+                        "description": "Пытаюсь написать ей, но всё стираю",
+                    }
+                ]
+            },
+            request: {"trial_intent": "request", "trial_quote": request},
+        }
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", GOAL)
+        assert send(api, "2", message) == test_onboarding.HELP
+        assert facts(dialogue)["step"] == "support"
+    with application(core, dialogue) as api:
+        assert send(api, "3", "Да") == test_onboarding.WORDING
+        assert facts(dialogue)["step"] == "wording"
+        assert facts(dialogue)["trial"] == ("offered" if prior_offer else "intro")
+        assert db.execute(
+            "SELECT asked_topics,trial_decision FROM agent.text_turns WHERE request_id IN ('2','3') ORDER BY request_id"
+        ).fetchall() == [([], None), ([], None)]
+        send(api, "4", request)
+        assert facts(dialogue)["step"] == "schedule_trial"
+
+
+def test_an_unsolicited_sales_pitch_after_loss_is_not_delivered(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core = ProfileAPI()
+    message = "У неё вчера не стало мамы."
+    dialogue = Dialogue()
+    with application(core, dialogue) as api:
+        send(api, "1", GOAL)
+        monkeypatch.setattr(test_onboarding, "HELP", OFFER)
+        reply = send(api, "2", message)
+        assert "пробн" not in reply
+        assert db.execute(
+            "SELECT asked_topics FROM agent.text_turns WHERE request_id='2'"
+        ).fetchone() == ([],)
