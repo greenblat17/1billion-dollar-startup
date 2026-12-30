@@ -30,6 +30,7 @@ from .onboarding import (
     Outcome,
     instructions,
     reply_instructions,
+    trial_offer_instructions,
 )
 
 
@@ -224,16 +225,16 @@ class LiveKit:
                     re.IGNORECASE,
                 ):
                     return ["Хорошо, не будем."]
-                if tool.action == "offer_trial" and _mixed_questions(replies):
+                if tool.action == "offer_trial" and _revise_offer(replies, tool):
                     # The draft is not a receipt. Rewrite once with no tools,
                     # before trimming could separate an example from its context.
                     await agent.update_tools([])
                     client.finish_reason = None
                     handle = session.generate_reply(
                         instructions=(
-                            "Перепиши предыдущий черновик без цитат и примеров. "
-                            "Оставь одну конкретную идею для занятия. Только один вопрос в конце: "
-                            "хочет ли человек на бесплатный пробный урок."
+                            "Rewrite the draft in plain text without quoting questions. "
+                            "Keep the concrete detail and the learner's current level. "
+                            + trial_offer_instructions(tool.profile)
                         ),
                         tool_choice="none",
                     )
@@ -272,6 +273,20 @@ def _assistant_text(items: list[llm.ChatItem], finish_reason: str | None) -> lis
         and item.text_content
         and not item.interrupted
     ]
+
+
+def _revise_offer(replies: list[str], tool: GoalTool) -> bool:
+    if _mixed_questions(replies):
+        return True
+    level = tool.profile.self_reported_cefr
+    if not level or level == "from_scratch":
+        return False
+    text = "\n".join(replies).strip()
+    return (
+        invitation_topic(text) is not None
+        and bool(re.search(r"[.!]\s+\S", text))
+        and not re.search(rf"\b{level}\b", text, re.I)
+    )
 
 
 def _mixed_questions(replies: list[str]) -> bool:

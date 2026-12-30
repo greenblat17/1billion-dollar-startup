@@ -728,6 +728,13 @@ def test_decline_can_include_a_request_for_phrases(
 
 
 @pytest.mark.parametrize(
+    "draft",
+    [
+        "Сравним *May I call?* с просьбой перезвонить. Хотите на пробный урок?",
+        "Я сыграю клиента, вы уточните дату звонка. Хотите на бесплатный пробный урок?",
+    ],
+)
+@pytest.mark.parametrize(
     ("replacement", "acknowledged", "consent"),
     [
         ("Потренируем звонок на A2. Хотите на бесплатный пробный урок?", True, True),
@@ -738,19 +745,22 @@ def test_decline_can_include_a_request_for_phrases(
 )
 def test_example_and_offer_need_a_single_clear_question(
     db: psycopg.Connection,
+    draft: str,
     replacement: str | None,
     acknowledged: bool,
     consent: bool,
 ) -> None:
     core = profile_ready_for_trial()
-    draft = "Сравним *May I call?* с просьбой перезвонить. Хотите на пробный урок?"
 
     class DraftOffer(Dialogue):
         @staticmethod
         def stream(delta: dict[str, Any], reason: str) -> httpx2.Response:
             if delta.get("content") == test_onboarding.OFFER:
                 delta["content"] = (
-                    draft if len(dialogue.requests) == 2 else replacement or draft
+                    draft
+                    if len(dialogue.requests) == 2
+                    else replacement
+                    or "Фраза «May I call?» подойдёт. Хотите на пробный урок?"
                 )
             return Dialogue.stream(delta, reason)
 

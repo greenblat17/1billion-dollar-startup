@@ -8,6 +8,7 @@ from typing import Literal
 
 from livekit.agents import NOT_GIVEN, Agent, NotGivenOr, RunContext, function_tool
 
+from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.onboarding import (
     Category,
     ProfileAnswer,
@@ -69,7 +70,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
         return (
             "Ты Саша, AI-репетитор английского. Цель уже подтверждена. "
             "Пиши как в короткой переписке на языке ученика. Ответь на приветствие. "
-            "Сохраняй обращение из беседы. После «Здравствуйте», «Добрый день» или «Добрый вечер» говори на вы. В неформальном разговоре на ты. "
+            f"{tool.address} "
             "Не пересказывай профиль, не повторяй прошлую вводную фразу. "
             "Без похвалы, утешений, оценок личности, догадок о поле и скобок в окончаниях. "
             "О себе в женском роде. Урок ещё не создан. "
@@ -210,7 +211,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
                 else:
                     guidance += "Польза занятия уже понятна. Перейди сразу к вопросу о времени, без вступления. "
             elif step == "offer_trial":
-                guidance += _trial_offer(tool.profile)
+                guidance += trial_offer_instructions(tool.profile)
     if can_save and action not in ("reply", "support", "wording"):
         guidance += (
             "Прежде любого ответа проверь ВСЮ последнюю реплику, даже если ты спрашивала о другом. "
@@ -219,7 +220,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             "Если не знает своего уровня, передай unknown=['level'] и skip_quote с точными словами. "
         )
     style = (
-        "Ты Саша, преподавательница. Сохраняй принятое обращение, учитывай просьбы его изменить. "
+        f"Ты Саша, преподавательница. {tool.address} "
         "Пиши как в короткой переписке. Сразу к следующему вопросу или ответу по существу. "
         "Начинай с самой мысли, без пересказа, похвалы, комментариев об уровне, советов или оценки человека. "
     )
@@ -233,25 +234,26 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
     )
 
 
-def _trial_offer(profile: Profile) -> str:
+def trial_offer_instructions(profile: Profile) -> str:
     level = profile.self_reported_cefr
     difficulty = ""
     if level == "from_scratch":
         difficulty = "Offer to start from scratch. "
     elif level:
-        difficulty = f"Mention {level} naturally when choosing the difficulty. "
+        difficulty = f"Include the exact level {level} in your proposal. "
     return (
         "Text back in the learner's language as their English tutor. Use the same form of address. "
         "Respond to the specific moment in the last message. One practical idea, in everyday words. "
-        "For a misunderstanding or a rejected answer, say what the two meanings are. "
-        "Offer one concrete thing you could do together. Make your own part clear, like playing the other speaker, "
-        "trying two ways to say something or comparing two short passages aloud. Pick what fits, not a course description. "
+        "For a rejected answer, explain what it actually describes versus what the task asks about. "
+        "For a misunderstanding, distinguish the alternatives the learner gave. Leave unknown facts open. "
+        "Offer one concrete thing you could do together. Make your part clear, like playing the other speaker, "
+        "trying two ways to say something or comparing two short passages aloud. Only propose what fits their goal. "
         "Save the words free trial lesson for the final question. "
         "Do not practise the mistake. Follow the actual goal, not an aside or a joke. "
         "No sales pitch, praise, diagnoses, guarantees, sample questions or exercises in chat. "
         + difficulty
         + "End on a new line with one short, direct question asking whether they want a free trial lesson. "
-        "In Russian keep ты or вы from the conversation. Ask with хочешь or хотите and на бесплатный пробный урок. "
+        "In Russian ask with хочешь or хотите and на бесплатный пробный урок, keeping the same form of address. "
         "Keep all details out of the question. Under 30 words total."
     )
 
@@ -271,7 +273,7 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
         }
         if step[0] == "level":
             return (
-                "Если поздоровались, ответь так же. На «Здравствуйте» и «Добрый вечер» отвечай на вы. "
+                "Если поздоровались, ответь так же. "
                 "Между делом спроси, какой сейчас примерно уровень английского. "
                 "Можно попросить подсказать, если знает. Если не здоровались, сразу начни с вопроса с союзом. "
                 "Без резюме, похвалы, шкалы и вариантов. До 11 слов."
@@ -295,14 +297,14 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
             "weakness": "Спроси, где может понадобиться помощь. Если одна часть уже получается, узнай, как обстоят дела со следующей. Если ответ уже дан, не повторяй вопрос.",
         }
         return (
-            "Откликнись парой слов, если есть что добавить. Избегай повторов в начале реплик. "
+            "Коротко прими последнюю мысль и задай следующий вопрос. Не повторяй прошлую вводную фразу. "
             "Один простой вопрос, связанный с целью человека. "
             + focus[step[0]]
             + " Не переспрашивай то, что уже ясно. Не превращай шутку или сравнение в тему занятия. "
             "Оставь ответ открытым. Без списка вариантов, советов или предположений. До 14 слов."
         )
     if step == "offer_trial":
-        return _trial_offer(tool.profile)
+        return trial_offer_instructions(tool.profile)
     if step == "schedule_trial":
         if tool.direct_request:
             return (
@@ -343,6 +345,24 @@ class GoalTool:
         )
         self.workflow = workflow
         self.text = text
+        greeting = next(
+            (
+                item.text
+                for item in context.history
+                if isinstance(item, HistoryItem)
+                and item.role == "user"
+                and item.text != "/start"
+            ),
+            text,
+        )
+        formal = re.match(
+            r"\s*(?:здравствуйте|добрый (?:день|вечер)|доброе утро)\b", greeting, re.I
+        )
+        self.address = (
+            "Обращайся на вы, если человек не попросил иначе."
+            if formal
+            else "Обращайся на ты, если человек не попросил иначе."
+        )
         self.profile = context.profile
         self.trial: TrialState = context.trial
         self.direct_request = context.trial not in ("offered", "consented")

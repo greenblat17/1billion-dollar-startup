@@ -510,7 +510,7 @@ def profile_changes(
     if (
         experience
         and "experience" not in outcomes
-        and (quote := _quote(text, experience))
+        and (quote := skill_quote(text, experience))
     ):
         if not profile.experience:
             changes["experience"] = quote
@@ -611,11 +611,14 @@ def observation_quote(text: str, fragment: str, assessment: Assessment) -> str |
 def reported_setback(text: str, experience: str | None, result: str | None) -> bool:
     if not experience or not result:
         return False
-    scene = _quote(text, experience)
+    scene = skill_quote(text, experience)
     outcome = observation_quote(text, result, "weakness")
-    return bool(
-        scene and outcome and text.index(scene) + len(scene) <= text.index(outcome)
-    )
+    if not scene or not outcome:
+        return False
+    # Adjacent quotes may share a clause. Each must add its own evidence.
+    start = text.index(scene)
+    later = text.index(outcome)
+    return start < later and start + len(scene) < later + len(outcome)
 
 
 def situational_obstacle(text: str, fragment: str) -> bool:
