@@ -121,6 +121,26 @@ def violations(case, turns):
             errors.append(f"fallback after tool markup {i + 1}")
         if not turn["reply"].strip() or "Не удалось подтвердить" in turn["reply"]:
             errors.append(f"missing response {i + 1}")
-        if turn["trial"] in ("declined", "stopped") and "?" in turn["reply"]:
-            errors.append(f"pressure {i + 1}")
+        if turn["trial"] in ("declined", "stopped"):
+            if i + 1 in case.get("must_continue_at", []):
+                errors.append(f"unexpected pause {i + 1}")
+            if "?" in reply:
+                # A sample question might be directed to someone else. It
+                # still blocks acceptance until a reviewer checks the context.
+                example = re.fullmatch(
+                    r"(?:Можно (?:уточнить|сказать|спросить)|Например):\s*"
+                    r'(?:“[^”?]+\?”|«[^»?]+\?»|"[^"?]+\?")',
+                    reply,
+                    re.IGNORECASE,
+                )
+                if (
+                    example
+                    and not turn.get("asked")
+                    and not re.search(
+                        r"пробн|урок|запис|trial|lesson|book", reply, re.IGNORECASE
+                    )
+                ):
+                    errors.append(f"review quoted example {i + 1}")
+                else:
+                    errors.append(f"pressure {i + 1}")
     return errors

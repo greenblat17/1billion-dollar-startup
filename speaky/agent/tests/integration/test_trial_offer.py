@@ -617,3 +617,49 @@ def test_refusal_during_a_pause_keeps_the_pause_and_has_a_short_reply(
         assert "Поняла. посторонний" not in history
         send(api, "6", "Не хочу упражнений, хочу на пробный урок")
         assert facts(dialogue)["step"] == "schedule_trial"
+
+
+@pytest.mark.parametrize(
+    ("text", "stop"),
+    [
+        (
+            "Стоп, открыла письмо с курсов. У меня A2, это следующая группа на B1.",
+            False,
+        ),
+        ("Стоп, я перепутал. Мой уровень A2.", False),
+        ("Стоп, у меня A2.", False),
+        ("Стоп, я перепроверила сертификат. Мой уровень A2, а цель B1.", False),
+        ("Стоп, у меня A2, а хватит уже про B1.", True),
+        ("Стоп, я проверил сообщение. У меня A2, а про B1 не спрашивай.", True),
+        ("Стоп, вопросов больше не надо. У меня A2.", True),
+        ("Стоп, открыла письмо. У меня A2. Больше не спрашивай.", True),
+        ("Стоп, у меня A2, хватит вопросов.", True),
+        ("Стоп. У меня A2.", True),
+        ("Стоп! Исправь уровень на A2.", True),
+    ],
+)
+def test_level_correction_respects_an_explicit_stop(
+    text: str, stop: bool, db: psycopg.Connection
+) -> None:
+    core = ProfileAPI()
+    core.profile["self_reported_cefr"] = "B1"
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={text: {"level": "A2", "trial_intent": "stop", "trial_quote": "Стоп"}},
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        reply = send(api, "2", text)
+        assert core.profile["self_reported_cefr"] == "A2"
+        assert db.execute(
+            "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
+        ).fetchone() == ("stopped" if stop else None,)
+        if stop:
+            assert "?" not in reply
+    with application(core, dialogue) as api:
+        resumed = send(api, "3", "/start")
+        if stop:
+            assert resumed == reply
+        else:
+            assert facts(dialogue)["trial"] == "intro"
+            assert facts(dialogue)["self_reported_cefr"] == "A2"

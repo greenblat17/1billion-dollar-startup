@@ -246,6 +246,30 @@ def _supports_consent(text: str, quote: str, *, reply: bool) -> bool:
     return False
 
 
+def _correcting_level(text: str, quote: str, level: SelfAssessment | None) -> bool:
+    # A standalone "стоп" still stops. The exception is a single correction
+    # introduced by "стоп," with a verified replacement of the prior level.
+    if not level or quote.strip().casefold() != "стоп":
+        return False
+    lead, comma, rest = text.strip().casefold().partition(",")
+    if lead != "стоп" or not comma or _TRIAL_REFUSAL.search(rest):
+        return False
+    if re.search(
+        r"\b(?:хватит|достаточно|останов\w*|закончи\w*|перестан\w*|не|без)\b", rest
+    ):
+        return False
+    return bool(
+        re.fullmatch(
+            r" *(?:(?:я )?(?:ошибся|ошиблась|перепутал[а]?|(?:пере)?проверил[а]?|"
+            r"посмотрел[а]?|открыл[а]?)(?: +[а-яё-]+){0,6}[.,] *)?"
+            rf"(?:у меня|мой уровень) +{level}"
+            r"(?:, (?:это|а) (?:[а-яё-]+ +){0,6}[A-C][12])?[.!]?",
+            rest,
+            re.IGNORECASE,
+        )
+    )
+
+
 def trial_decision(
     state: TrialState,
     text: str,
@@ -253,10 +277,13 @@ def trial_decision(
     quote: str | None,
     *,
     reply_to_offer: bool = False,
+    corrected_level: SelfAssessment | None = None,
 ) -> TrialDecision | None:
     if not quote or not _quote(text, quote):
         return None
     if intent == "stop":
+        if state == "intro" and _correcting_level(text, quote, corrected_level):
+            return None
         return "stopped"
     if intent == "decline":
         return "declined"

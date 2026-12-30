@@ -151,6 +151,33 @@ class Suite(unittest.TestCase):
             ["missing required skill"],
         )
 
+    def test_a_quoted_example_in_a_pause_requires_review(self):
+        case = dict(
+            student=["Исправление", "Позже."],
+            category="work",
+            level="A2",
+            trial="declined",
+            must_continue_at=[1],
+        )
+        turn = dict(
+            profile=dict(goal_category="work", self_reported_cefr="A2"),
+            trial="stopped",
+            lesson=False,
+            asked=[],
+        )
+        end = dict(turn, trial="declined", reply="Хорошо, отложим.")
+        for reply, issue in [
+            ("Можно уточнить: “Has it been fixed yet?”", "review quoted example"),
+            ("Можно уточнить: «Would you like a trial lesson?»", "pressure"),
+            ("Можно уточнить: «Хочешь на пробный?»", "pressure"),
+            ("Можем продолжить? «Позже»", "pressure"),
+            ("Можно уточнить: «Where is it?» А когда удобно?", "pressure"),
+        ]:
+            with self.subTest(reply=reply):
+                errors = violations(case, [dict(turn, reply=reply), end])
+                self.assertIn("unexpected pause 1", errors)
+                self.assertIn(issue + " 1", errors)
+
     def test_scopes(self):
         anchors = json.loads((HERE / "anchors.json").read_text())
         dev = json.loads((HERE / "dev.json").read_text())
