@@ -132,6 +132,8 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             "Я слышу собеседника. Не обещай доступ к его экрану, документу, тексту в чате или совместному редактору. "
             "Бесплатный голосовой урок длится около 20 минут. Сначала знакомство по-русски, "
             "затем 15 минут беседы по-английски, потом я кратко дам обратную связь по-русски. "
+            "Если спрашивают только о длительности, начни с «Около 20 минут» и ответь одной короткой фразой. "
+            "Если уже обсуждали конкретную задачу, можно уточнить, что она входит в это время. Без программы урока и рекламы. "
             "Не высчитывай и не называй время других частей. "
             "Если смысл ясен, даю закончить мысль, к ошибке могу вернуться потом. "
             "Если спрашивает о русском слове на уроке со мной, его можно вставить, я подскажу. В реальной ситуации с другим собеседником это зависит от того, понимает ли он русский. Если неясно, о каком разговоре вопрос про русское слово, поясни оба случая. "
@@ -247,8 +249,9 @@ def trial_offer_instructions(profile: Profile) -> str:
         "Respond to the specific moment in the last message. One practical idea, in everyday words. "
         "For a rejected answer, explain what it actually describes versus what the task asks about. "
         "For a misunderstanding, distinguish the alternatives the learner gave. Leave unknown facts open. "
-        "Offer one concrete thing you could do together. Make your part clear, like playing the other speaker, "
-        "trying two ways to say something or comparing two short passages aloud. Only propose what fits their goal. "
+        "Suggest one small thing we could try together at the point where they got stuck. Save advice for the lesson. "
+        "Say what you would do to help. In a conversation you can play the other speaker. "
+        "For written work offer to talk through a single example aloud. Never assume they have materials ready. "
         "Save the words free trial lesson for the final question. "
         "Do not practise the mistake. Follow the actual goal, not an aside or a joke. "
         "No sales pitch, praise, diagnoses, guarantees, sample questions or exercises in chat. "
@@ -295,7 +298,7 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
         focus = {
             "experience": "Если человек уже к чему-то подготовился, спроси, довелось ли этим воспользоваться. Сошлись на его находке парой слов в самом вопросе. Если уже пробовал, что из этого получилось? Если опыта не называл, бывала ли такая ситуация?",
             "strength": "Узнай, что уже удаётся. Если уже сказано, что человек делает, спроси, что получается дальше. Не проси показать умение или назвать английскую фразу.",
-            "weakness": "Спроси, где может понадобиться помощь. Если одна часть уже получается, узнай, как обстоят дела со следующей. Если ответ уже дан, не повторяй вопрос.",
+            "weakness": "Узнай, в какой момент самой задачи нужна помощь. Если назван только результат, уточни, какая часть задания сложнее. Не ищи другие ситуации.",
         }
         return (
             "Коротко прими последнюю мысль и задай следующий вопрос. Не повторяй прошлую вводную фразу. "
@@ -500,7 +503,7 @@ class GoalTool:
             goal_quote: Exact words including the context that motivates a new goal in this message. Never repeat the existing goal.
             level: Explicit current self-assessment only. «с нуля» = from_scratch. Use retract only for explicit withdrawal, never for «не знаю».
             experience: Verbatim quote about prior learning or use only. Never a goal, unknown or refusal.
-            setback_quote: When the learner tells a story of trying to use English, put the scene or attempt in experience and copy the later words showing what went wrong here. Two separate, non-overlapping quotes. Never a plan, worry, joke, refusal, or lack of past practice. Do not infer a skill assessment from the story.
+            setback_quote: For an actual or recurring situation where communication breaks down, put the situation in experience and the later outcome here. This includes having someone else take over. Use two separate, non-overlapping quotes. Never a score alone, plan, worry, joke, refusal, or lack of past practice. Do not infer a skill assessment from the story.
             preferred_address: Exact name or form of address requested by the student.
             desired_result: Verbatim desired outcome without the deadline. Never infer it from a goal or a skill.
             deadline: Exact quote about a learning deadline, never a lesson date.
