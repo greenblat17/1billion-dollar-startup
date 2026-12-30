@@ -250,6 +250,25 @@ def _plain_example(match: re.Match[str]) -> str:
     return content
 
 
+_QUOTED = re.compile(r'«[^«»\n]+»|“[^“”\n]+”|"[^"\n]+"')
+
+
+def _comparison(text: str) -> str | None:
+    # Preserve labelled examples only when every question is inside a
+    # quotation. A follow-up addressed to the learner still needs trimming.
+    labelled = 0
+    lines = []
+    for line in text.splitlines():
+        line = re.sub(r"\*([^*\n]+)\*", r"«\1»", line)
+        if "?" in line:
+            if "?" in _QUOTED.sub("", line):
+                return None
+            if re.match(r"\s*[-•]\s+[^?\n]+:", line):
+                labelled += 1
+        lines.append(line)
+    return "\n".join(lines) if labelled >= 2 else None
+
+
 def prepare_reply(
     replies: list[str], step: NextStep | Literal["support"], *, answer_only: bool
 ) -> tuple[str, AskedTopic | None]:
@@ -281,6 +300,9 @@ def prepare_reply(
         return before + question, None
     if not question:
         return text, None
+    if answer_only and step not in PAUSE_REPLIES and "?" in after:
+        if comparison := _comparison(text):
+            return comparison, None
     # A quoted question can be followed by more sentences inside the
     # example. Stop at its closing delimiter, not the first question mark.
     for span in re.finditer(r'«[^«»]+»|“[^“”]+”|"[^"]+"', text):

@@ -233,3 +233,38 @@ def test_unrelated_question_is_not_part_of_the_trial_plan() -> None:
     assert prepare_reply(
         ["Какой у тебя уровень? " + invitation], "offer_trial", answer_only=False
     ) == (invitation, "trial")
+
+
+@pytest.mark.parametrize(
+    ("examples", "first", "second"),
+    [
+        (
+            "- **Про друга:** *How old is he?* — возраст.\n- **Про велосипед:** *What colour is it?* — цвет.",
+            "How old is he?",
+            "What colour is it?",
+        ),
+        (
+            "- Про **друга**: «Как часто он катается?»\n- Про **велосипед**: «Какого он цвета?», «Сколько он стоит?»",
+            "Как часто он катается?",
+            "Сколько он стоит?",
+        ),
+    ],
+)
+def test_answer_keeps_both_parts_of_a_comparison(
+    examples: str, first: str, second: str
+) -> None:
+    explanation = (
+        "Сравни вопросы:\n" + examples + "\nСмотри, что именно описывает ответ."
+    )
+    reply, topic = prepare_reply([explanation], "offered", answer_only=True)
+    assert first in reply and second in reply
+    assert reply.endswith("Смотри, что именно описывает ответ.")
+    assert "*" not in reply
+    assert topic is None
+
+
+def test_comparison_does_not_authorize_an_invitation() -> None:
+    text = "- О месте: «Где?»\n- О времени: «Когда?»\nХочешь на пробный урок?"
+    reply, topic = prepare_reply([text], "offered", answer_only=True)
+    assert "пробный" not in reply
+    assert topic is None
