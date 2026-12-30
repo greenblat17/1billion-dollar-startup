@@ -579,8 +579,16 @@ def test_quoted_difficulty_outside_core_skill_list_survives_restart(
     assert facts(dialogue)["self_reported_skills"] == []
 
 
-def test_situational_obstacle_needs_no_guessed_language_skill() -> None:
-    text = "У меня B1, я теряю нить при смене темы"
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "теряю нить при смене темы",
+        "не смогу описать симптомы врачу",
+        "боюсь перепутать адрес доставки",
+    ],
+)
+def test_situational_obstacle_needs_no_guessed_language_skill(quote: str) -> None:
+    text = f"У меня B1, я {quote}"
     dialogue = Dialogue(
         {"для работы": "work"},
         reports={
@@ -590,7 +598,7 @@ def test_situational_obstacle_needs_no_guessed_language_skill() -> None:
                     {
                         "skill": "other",
                         "assessment": "weakness",
-                        "description": "теряю нить при смене темы",
+                        "description": quote,
                     }
                 ],
             }
@@ -614,6 +622,9 @@ def test_situational_obstacle_needs_no_guessed_language_skill() -> None:
         ("У меня B1. Хочу выступать на конференциях.", "Хочу выступать"),
         ("У меня B1. Про трудности не хочу говорить.", "не хочу говорить"),
         ("У меня B1. Неверно, я не теряю нить.", "теряю нить"),
+        ("У меня B1. Боюсь летать.", "Боюсь летать"),
+        ("У меня B1. Не смогу прийти в среду.", "Не смогу прийти в среду"),
+        ("У меня B1. Уже не боюсь перепутать этажи.", "боюсь перепутать этажи"),
     ],
 )
 def test_a_verbatim_context_fragment_is_not_a_difficulty(text: str, quote: str) -> None:
@@ -762,6 +773,47 @@ def test_unsuccessful_attempt_is_not_a_skill_assessment(
         assert facts(dialogue)["step"] == expected
         assert facts(dialogue)["trial"] == "intro"
         assert facts(dialogue)["self_reported_skills"] == []
+
+
+def test_score_and_lack_of_attempt_leave_room_for_a_specific_difficulty() -> None:
+    intro = "Для учёбы. По чтению пока 60 баллов."
+    detail = "Занимался в группе, но настоящий тест пока не проходил. У меня B2."
+    obstacle = "Сложно понять, к какому абзацу относится заголовок."
+    dialogue = Dialogue(
+        reports={
+            intro: {
+                "category": "study",
+                "skills": [
+                    {
+                        "skill": "reading",
+                        "assessment": "weakness",
+                        "description": "пока 60 баллов",
+                    }
+                ],
+            },
+            detail: {
+                "experience": "Занимался в группе",
+                "setback_quote": "настоящий тест пока не проходил",
+                "level": "B2",
+            },
+            obstacle: {
+                "skills": [
+                    {
+                        "skill": "reading",
+                        "assessment": "weakness",
+                        "description": obstacle,
+                    }
+                ],
+            },
+        }
+    )
+    with application(ProfileAPI(), dialogue) as api:
+        send(api, "1", intro)
+        assert "weakness" not in facts(dialogue)["questions"]
+        send(api, "2", detail)
+        assert facts(dialogue)["step"] == "weakness"
+        send(api, "3", obstacle)
+        assert facts(dialogue)["step"] == "offer_trial"
 
 
 def test_story_answers_the_difficulty_question_without_asking_for_a_strength() -> None:

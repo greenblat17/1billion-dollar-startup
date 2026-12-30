@@ -616,6 +616,14 @@ def observation_quote(text: str, fragment: str, assessment: Assessment) -> str |
     quote = skill_quote(text, fragment)
     if not quote:
         return None
+    # A score says how the attempt went, not which part needs work.
+    if assessment == "weakness" and re.fullmatch(
+        r"(?:(?:пока|всего|только|застрял[аи]? на|получил[аи]?|набрал[аи]?)\s+)?"
+        r"\d+(?:[.,]\d+)?(?:\s*(?:балл(?:а|ов)?|%|из \d+|/\d+))?[.!]?",
+        quote,
+        re.I,
+    ):
+        return None
     start = text.index(quote)
     for wish in _ASPIRATION.finditer(text):
         if wish.end() <= start or wish.start() >= start + len(quote):
@@ -643,7 +651,13 @@ def reported_setback(text: str, experience: str | None, result: str | None) -> b
         return False
     scene = skill_quote(text, experience)
     outcome = observation_quote(text, result, "weakness")
-    if not scene or not outcome:
+    if (
+        not scene
+        or not outcome
+        or re.search(
+            r"\bне (?:пробовал|сдавал|проходил|участвовал)[аи]?\b", outcome, re.I
+        )
+    ):
         return False
     # Adjacent quotes may share a clause. Each must add its own evidence.
     start = text.index(scene)
@@ -660,7 +674,7 @@ def situational_obstacle(text: str, fragment: str) -> bool:
     start = text.index(quote)
     clause = re.split(r"[.!?;\n]", text[:start])[-1] + quote
     if re.search(
-        r"\b(?:не (?:хочу|буду|теряю|путаюсь|запутал\w*|трудно|сложно)|"
+        r"\b(?:не (?:хочу|буду|боюсь|теряю|путаюсь|запутал\w*|трудно|сложно)|"
         r"больше не|уже не|без проблем|no longer|not (?:hard|difficult))\b",
         clause,
         re.IGNORECASE,
@@ -677,6 +691,8 @@ def situational_obstacle(text: str, fragment: str) -> bool:
     return bool(
         re.search(
             r"\b(?:трудно|сложно|не (?:могу|получается|удаётся)|теряю|путаюсь|"
+            r"не смогу (?:объяснить|описать|понять|сказать|спросить|ответить)|"
+            r"боюсь (?:перепутать|не понять|не расслышать|не суметь объяснить)|"
             r"запутал\w*|растерял\w*|struggle|can['’]t|cannot|difficult)\b",
             quote,
             re.IGNORECASE,
