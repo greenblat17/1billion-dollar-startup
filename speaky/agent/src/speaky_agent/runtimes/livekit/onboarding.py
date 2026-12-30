@@ -150,7 +150,7 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             "Если цель неясна, например ученик хочет свободно говорить, но не сказал где, "
             "спроси, в каких ситуациях ему нужен английский, не угадывай категорию. "
             "Даже короткого указания сферы достаточно для сохранения цели. Пробный урок сам по себе не цель. "
-            "Выбирай категорию по основной задаче. Обустройство в новой стране — relocation, обычное повседневное общение — everyday. Если задача рабочая, даже за границей, это work. Не выбирай по фоновым деталям. «На созвонах» означает work, «для поездок» travel. "
+            "Выбирай категорию по основной задаче. Обустройство и общение на новом месте после переезда — relocation. Повседневное общение и общение по интересам — everyday. Если задача рабочая, даже за границей, это work. Не выбирай по фоновым деталям. «На созвонах» означает work, «для поездок» travel. "
         )
     else:
         guidance = (
@@ -168,7 +168,12 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
             )
         if step == "offered":
             guidance += (
-                "Приглашение уже доставлено. Не повторяй его. Уточнение ученика не означает согласие. Если он уточнил, что ему важно, одной короткой фразой скажи, что это можно учесть. Не обещай будущий урок. Ничего не объясняй и не переводи. Без вопросов. "
+                "Приглашение уже доставлено. Не повторяй его. Уточнение ученика не означает согласие. "
+                "Если уточнение меняет предложенную практику, покажи это через одно конкретное действие. "
+                "Сразу к делу, одной короткой разговорной фразой. Без вводных слов, названий навыков и плана занятия. "
+                "Опирайся на слова человека. Если добавить нечего, просто коротко откликнись. "
+                "Без отчёта о том, что запомнила, пересказа цели, выдуманных примеров, обещаний и вопросов. "
+                "Сохрани сами фразы и разбор для урока. Никаких образцов диалога или переводов в чате. "
                 "На /start ограничься одним предложением о цели ученика. "
             )
         elif isinstance(step, tuple):
@@ -250,14 +255,19 @@ def trial_offer_instructions(profile: Profile) -> str:
     if level == "from_scratch":
         difficulty = "Offer to start from scratch. "
     elif level:
-        difficulty = f"Include the exact level {level} in your proposal. "
+        difficulty = (
+            f"Include the exact level {level} in the proposed activity. "
+            "Don't open with the level or give it a sentence of its own. "
+        )
     return (
         "Text back in the learner's language as their English tutor. Use the same form of address. "
-        "Respond to the specific moment in the last message. One practical idea, in everyday words. "
+        "Start with what we could try together at the specific moment the learner described. "
+        "Use everyday words. Skip the preamble, recap and echoes of the learner's phrasing. "
         "For a rejected answer, explain what it actually describes versus what the task asks about. "
         "For a misunderstanding, distinguish the alternatives the learner gave. Leave unknown facts open. "
-        "Suggest one small thing we could try together at the point where they got stuck. Save advice for the lesson. "
-        "Say what you would do to help. In a conversation you can play the other speaker. "
+        "Describe one small way you could help during the lesson. Don't act it out or give sample lines in chat. "
+        "Keep to the situation as described. Don't invent props, circumstances or what the learner can already do. "
+        "Save advice for the lesson. "
         "For written work offer to talk through a single example aloud. Never assume they have materials ready. "
         "Save the words free trial lesson for the final question. "
         "Do not practise the mistake. Follow the actual goal, not an aside or a joke. "
@@ -286,7 +296,7 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
             return (
                 "Если поздоровались, ответь так же. "
                 "Между делом спроси, какой сейчас примерно уровень английского. "
-                "Можно попросить подсказать, если знает. Если не здоровались, сразу начни с вопроса с союзом. "
+                "Можно попросить подсказать, если знает. Если не здоровались, сразу задай вопрос. "
                 "Без резюме, похвалы, шкалы и вариантов. До 11 слов."
             )
         level = tool.profile.self_reported_cefr
@@ -299,7 +309,7 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
         ):
             return (
                 "Дружелюбно дай понять, что услышала, в пару слов от первого лица. Сохрани обращение. "
-                f"Начни вопрос с союза. Не называй уровень второй раз. Выясни, {topic[step[0]]}. "
+                f"Не называй уровень второй раз. Выясни, {topic[step[0]]}. "
                 "Привяжи вопрос к конкретной ситуации, ради которой человек пришёл, если она известна. Пару слов о ней внутри вопроса, без пересказа. До десяти слов. Без вариантов ответа."
             )
         focus = {
@@ -308,7 +318,7 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
             "weakness": "Узнай, в какой момент самой задачи нужна помощь. Если назван только результат, уточни, какая часть задания сложнее. Не ищи другие ситуации.",
         }
         return (
-            "Коротко прими последнюю мысль и задай следующий вопрос. Не повторяй прошлую вводную фразу. "
+            "Оттолкнись от последней мысли. Если вопрос уже показывает, что услышала, обойдись без вводной фразы. "
             "Один простой вопрос, связанный с целью человека. "
             + focus[step[0]]
             + " Не переспрашивай то, что уже ясно. Не превращай шутку или сравнение в тему занятия. "
@@ -478,7 +488,7 @@ class GoalTool:
         Save corrections and refinements even with identical arguments. A skill alone is insufficient.
         work: работа, study: учёба, travel: поездки, exams: экзамены,
         relocation: переезд и обустройство на новом месте, включая бытовые дела,
-        everyday: обычная жизнь без привязки к обустройству. Use other only for a clear different goal. Never guess.
+        everyday: повседневная жизнь и общение по интересам вне контекста переезда. Use other only for a clear different goal. Never guess.
         """
         return await self._save(context, category, None)
 
@@ -506,7 +516,7 @@ class GoalTool:
         """Record all explicit facts, unknown answers and refusals in the latest message.
 
         Args:
-            category: New or corrected goal only, including a goal in the same message as other facts. Use the full message to identify the purpose. Settling in after a move, including managing daily errands independently, is relocation. For a work goal abroad use work. General daily communication is everyday.
+            category: New or corrected goal only, including a goal in the same message as other facts. Use the full message to identify the purpose. Settling in after a move, including managing daily errands independently, is relocation. For a work goal abroad use work. Daily communication and socializing over shared interests are everyday.
             goal_quote: Exact words including the context that motivates a new goal in this message. Never repeat the existing goal.
             level: Explicit current self-assessment only. «с нуля» = from_scratch. Use retract only for explicit withdrawal, never for «не знаю».
             experience: Verbatim quote about prior learning or use only. Never a goal, unknown or refusal.

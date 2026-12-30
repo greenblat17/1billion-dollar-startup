@@ -222,8 +222,8 @@ class Onboarding:
         if result == "TRIAL_USED":
             return "Пробный урок уже использован. Новую запись создать не могу."
         if result == "LESSON_CONFLICT":
-            return "Это время занято. Когда ещё тебе удобно провести пробный урок?"
-        return "На это время записаться не получилось. Какие дата, время и часовой пояс тебе подойдут?"
+            return "Это время занято. Когда ещё удобно провести пробный урок?"
+        return "На это время записаться не получилось. Какие дата, время и часовой пояс подойдут?"
 
     async def _confirmed(self, write: TrialWrite, lesson: Lesson) -> str:
         await self.store.resolve_trial(self.claim, write, lesson.lesson_id)
@@ -243,11 +243,11 @@ class Onboarding:
         )
         when = f"{local:%d.%m.%Y в %H:%M} ({current.schedule.timezone})"
         if booking.completed_at is not None:
-            return f"Твой пробный урок запланирован на {when}."
+            return f"Пробный урок запланирован на {when}."
         if booking.final_message_id is not None:
             return f"В расписании уже есть пробный урок на {when}."
         self.final_workflow_id = booking.workflow_id
-        return f"Запись на пробный урок подтверждена! Жду тебя {when}."
+        return f"Запись на пробный урок подтверждена! Встречаемся {when}."
 
 
-UNRESOLVED = "Пока не удалось проверить запись на пробный урок. Напиши /start, чтобы проверить ещё раз."
+UNRESOLVED = "Пока не удалось проверить запись на пробный урок. Повторить проверку можно через /start."

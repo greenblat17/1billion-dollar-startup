@@ -9,7 +9,7 @@ from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.trial import Schedule, resolve_schedule
 
-CLARIFY_TIME = "Подскажи, пожалуйста, календарную дату, время в 24-часовом формате и часовой пояс для пробного урока?"
+CLARIFY_TIME = "Можно уточнить дату, время в 24-часовом формате и часовой пояс?"
 
 
 class TrialTool:
@@ -116,9 +116,9 @@ class TrialTool:
         ):
             self.choice = CLARIFY_TIME
         elif period and not self._period_matches(period, period_quote or ""):
-            self.choice = "Ты имеешь в виду утро или вечер?"
+            self.choice = "Это утро или вечер?"
         elif not self._quoted(zone_quote):
-            self.choice = "В каком часовом поясе или городе ты будешь?"
+            self.choice = "В каком часовом поясе указано время? Можно назвать город."
         elif not any(
             q and q.casefold() in self.text
             for q in (day_quote, clock, zone_quote, period_quote)

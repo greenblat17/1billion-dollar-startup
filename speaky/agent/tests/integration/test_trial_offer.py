@@ -324,6 +324,50 @@ def test_explicit_defer_after_offer_requires_a_durable_pause(
     assert core.calls == ["register", "write", "release"]
 
 
+def test_formal_invitation_can_be_declined_without_switching_to_informal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    core = profile_ready_for_trial()
+    goal = "Здравствуйте, английский нужен для работы."
+    refusal = "Спасибо, пока не хочу."
+    dialogue = Dialogue(
+        {goal: "work"},
+        reports={refusal: {"trial_intent": "decline", "trial_quote": refusal}},
+    )
+    invitation = "Хотите на бесплатный пробный урок?"
+    monkeypatch.setattr(test_onboarding, "OFFER", invitation)
+    with application(core, dialogue) as api:
+        assert send(api, "1", goal) == invitation
+        assert send(api, "2", refusal) == "Хорошо, отложим."
+    with application(core, dialogue) as api:
+        assert send(api, "3", "/start") == "Хорошо, отложим."
+
+
+def test_detail_after_invitation_keeps_the_offer_open_until_consent(
+    db: psycopg.Connection,
+) -> None:
+    core = profile_ready_for_trial()
+    detail = "Мне важно объяснять решения без переводчика"
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            detail: {"desired_result": detail},
+            "Да": {"trial_intent": "accept", "trial_quote": "Да"},
+        },
+    )
+    with application(core, dialogue) as api:
+        assert send(api, "1", "для работы") == test_onboarding.OFFER
+        assert "?" not in send(api, "2", detail)
+        assert core.profile["desired_result"] == detail
+        assert facts(dialogue)["trial"] == "offered"
+        assert db.execute(
+            "SELECT asked_topics,trial_decision FROM agent.text_turns WHERE request_id='2'"
+        ).fetchone() == ([], None)
+    with application(core, dialogue) as api:
+        send(api, "3", "Да")
+        assert facts(dialogue)["step"] == "schedule_trial"
+
+
 @pytest.mark.parametrize(
     "text", ["Нет, я про работу", "Нет, хочу пробный сейчас", "Позже?", "Что дальше?"]
 )
@@ -724,7 +768,7 @@ def test_decline_can_include_a_request_for_phrases(
         assert pause == (
             "Хорошо, остановимся здесь."
             if decision == "stopped"
-            else "Хорошо, отложим. Можешь вернуться к этому, когда будет удобно."
+            else "Хорошо, отложим."
         )
 
 
@@ -772,8 +816,7 @@ def test_example_and_offer_need_a_single_clear_question(
     with application(core, dialogue) as api:
         answer = send(api, "1", "для работы", acknowledge=acknowledged)
         assert answer == (
-            replacement
-            or "Не получилось сформулировать ответ. Давай попробуем ещё раз."
+            replacement or "Не получилось сформулировать ответ. Попробуем ещё раз."
         )
         assert len(dialogue.requests) == 3
         assert len(core.writes) == 1

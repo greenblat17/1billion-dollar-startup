@@ -81,7 +81,7 @@ def restored_chat(context: StudentContext) -> llm.ChatContext:
 
 
 PAUSE_REPLIES = {
-    "declined": "Хорошо, отложим. Можешь вернуться к этому, когда будет удобно.",
+    "declined": "Хорошо, отложим.",
     "stopped": "Хорошо, остановимся здесь.",
 }
 
@@ -179,7 +179,7 @@ class LiveKit:
                     require_profile and tool.outcome == Outcome.UNUSED
                 ):
                     return [
-                        "Не удалось подтвердить сохранение данных. Давай попробуем ещё раз."
+                        "Не удалось подтвердить сохранение данных. Попробуем ещё раз."
                     ]
                 if tool.outcome != Outcome.UNUSED:
                     if client.finish_reason != "tool_calls":
@@ -244,7 +244,7 @@ class LiveKit:
                     replies = _assistant_text(handle.chat_items, client.finish_reason)
                     if _mixed_questions(replies):
                         return [
-                            "Не получилось сформулировать ответ. Давай попробуем ещё раз."
+                            "Не получилось сформулировать ответ. Попробуем ещё раз."
                         ]
                 text, topic = prepare_reply(
                     replies,
@@ -339,7 +339,7 @@ def prepare_reply(
         raise RuntimeError("Missing onboarding reply")
     # Providers can serialize a tool call as ordinary text with finish_reason=stop.
     if re.search(r"</?(?:[｜|]DSML[｜|]|tool_calls?\b)", text, re.IGNORECASE):
-        return "Не получилось сформулировать ответ. Давай попробуем ещё раз.", None
+        return "Не получилось сформулировать ответ. Попробуем ещё раз.", None
     # Telegram displays plain text. Remove paired emphasis before trimming.
     text = re.sub(r"\*\*([^*]+)\*\*", _plain_example, text)
     before, question, after = text.partition("?")
