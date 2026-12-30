@@ -273,8 +273,14 @@ def _comparison(text: str) -> str | None:
         if "?" in line:
             if "?" in _QUOTED.sub("", line):
                 return None
-            if re.match(r"\s*[-•]\s+[^?\n]+:", line):
-                labelled += 1
+            # A label can precede a quote inline or follow it after a dash.
+            for quote in _QUOTED.finditer(line):
+                if "?" not in quote.group():
+                    continue
+                prefix = line[: quote.start()].rstrip()
+                suffix = line[quote.end() :].lstrip()
+                if prefix.endswith(":") or re.match(r"[—–-]\s+\w", suffix):
+                    labelled += 1
         lines.append(line)
     return "\n".join(lines) if labelled >= 2 else None
 

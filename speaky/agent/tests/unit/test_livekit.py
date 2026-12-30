@@ -238,6 +238,8 @@ def test_unrelated_question_is_not_part_of_the_trial_plan() -> None:
 @pytest.mark.parametrize(
     ("examples", "first", "second"),
     [
+        ("О месте: «Где?» О времени: «Когда?»", "Где?", "Когда?"),
+        ("«Где?» — про место.\n«Когда?» — про время.", "Где?", "Когда?"),
         (
             "- **Про друга:** *How old is he?* — возраст.\n- **Про велосипед:** *What colour is it?* — цвет.",
             "How old is he?",
