@@ -669,3 +669,56 @@ def test_level_correction_respects_an_explicit_stop(
         else:
             assert facts(dialogue)["trial"] == "intro"
             assert facts(dialogue)["self_reported_cefr"] == "A2"
+
+
+@pytest.mark.parametrize(
+    ("suffix", "intent", "decision"),
+    [
+        ("", "decline", "declined"),
+        (". Остановись.", "stop", "stopped"),
+        (". Остановись.", "decline", "stopped"),
+        (". Стоп.", "decline", "stopped"),
+        (". Не пиши больше.", "decline", "stopped"),
+    ],
+)
+def test_decline_can_include_a_request_for_phrases(
+    db: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+    intent: str,
+    decision: str,
+) -> None:
+    core = profile_ready_for_trial()
+    refusal = "пробный урок не хочу, спасибо"
+    request = "мне бы пока пару фраз, чтоб тоже можно было отшутиться"
+    text = refusal + ". " + request + suffix
+    dialogue = Dialogue(
+        {"для общения": "everyday"},
+        reports={
+            text: {
+                "trial_intent": intent,
+                "trial_quote": "Остановись" if intent == "stop" else refusal,
+                "desired_result": request,
+            }
+        },
+    )
+    phrases = "Можно ответить «Good one!» или «You got me!»."
+    monkeypatch.setattr(test_onboarding, "REPLY", phrases + " Хочешь на пробный урок?")
+    with application(core, dialogue) as api:
+        send(api, "1", "для общения")
+        answer = send(api, "2", text)
+        assert answer == (
+            phrases if decision == "declined" else "Хорошо, остановимся здесь."
+        )
+        assert db.execute(
+            "SELECT asked_topics,trial_decision FROM agent.text_turns WHERE request_id='2'"
+        ).fetchone() == ([], decision)
+    with application(core, dialogue) as api:
+        previous_calls = len(dialogue.requests)
+        pause = send(api, "3", "/start")
+        assert len(dialogue.requests) == previous_calls
+        assert pause == (
+            "Хорошо, остановимся здесь."
+            if decision == "stopped"
+            else "Хорошо, отложим. Можешь вернуться к этому, когда будет удобно."
+        )

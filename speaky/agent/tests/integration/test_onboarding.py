@@ -24,6 +24,7 @@ CLARIFY = "В каких ситуациях тебе хотелось бы го�
 EXPERIENCE = "Какой у тебя уже есть опыт с английским?"
 LEVEL = "Как ты сейчас оцениваешь свой английский?"
 OFFER = "Хочешь на бесплатный пробный урок?"
+REPLY = "Можно не спешить."
 HELP = "Очень жаль. Помочь подобрать слова для неё?"
 WORDING = "Можно написать «I’m here if you need me.»"
 
@@ -76,6 +77,7 @@ class Dialogue(httpx2.AsyncBaseTransport):
             last["role"] == "tool"
             or "Цель уже подтверждена" in messages[0]["content"]
             or '"step": "support"' in messages[0]["content"]
+            or '"step": "reply"' in messages[0]["content"]
             or '"step": "wording"' in messages[0]["content"]
         ):
             prompt = messages[0]["content"]
@@ -92,7 +94,7 @@ class Dialogue(httpx2.AsyncBaseTransport):
             elif step == "wording":
                 delta["content"] = WORDING
             elif step == "reply":
-                delta["content"] = "Можно не спешить."
+                delta["content"] = REPLY
             elif step == "offer_trial":
                 delta["content"] = OFFER
             elif step == "offered":

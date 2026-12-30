@@ -271,8 +271,8 @@ def _correcting_level(text: str, quote: str, level: SelfAssessment | None) -> bo
 
 
 _FINAL_STOP = re.compile(
-    r"(?:^\s*|[.!]\s+|\n[ \t]*)((?:больше )?не (?:задавай(?:те)? вопросов|спрашивай(?:те)?)"
-    r"(?: больше)?|вопросов больше не надо|остановись|остановитесь)[.!]*\s*$",
+    r"(?:^\s*|[.!]\s+|\n[ \t]*)((?:больше )?не (?:задавай(?:те)? вопросов|спрашивай(?:те)?|пиши(?:те)?)"
+    r"(?: больше)?|вопросов больше не надо|стоп|остановись|остановитесь)[.!]*\s*$",
     re.IGNORECASE,
 )
 
@@ -302,7 +302,7 @@ def trial_decision(
             return None
         return "stopped"
     if intent == "decline":
-        return "declined"
+        return "stopped" if _FINAL_STOP.search(text) else "declined"
     if intent == "request" or (intent == "accept" and state == "offered"):
         if _supports_consent(text, quote, reply=intent == "accept" and reply_to_offer):
             return "consented"

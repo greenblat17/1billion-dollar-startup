@@ -188,7 +188,11 @@ class LiveKit:
                     )
                     applied = await tool.apply(agent, profile)
                     await onboarding.guard(applied)
-                    if tool.trial != context.trial and tool.trial in PAUSE_REPLIES:
+                    if (
+                        tool.trial != context.trial
+                        and tool.trial in PAUSE_REPLIES
+                        and tool.action != "reply"
+                    ):
                         return [PAUSE_REPLIES[tool.trial]]
                     client.finish_reason = None
                     handle = session.generate_reply(
@@ -234,6 +238,12 @@ class LiveKit:
                     "support" if tool.action in ("support", "wording") else step,
                     answer_only=tool.action == "reply",
                 )
+                if (
+                    step == "declined"
+                    and tool.action == "reply"
+                    and re.search(r"\b(?:пробн\w*|урок\w*|trial|lesson)\b", text, re.I)
+                ):
+                    return [PAUSE_REPLIES["declined"]]
                 if topic is not None:
                     await onboarding.asked((topic,))
                 return [text]

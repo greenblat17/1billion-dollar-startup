@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -105,6 +106,12 @@ def instructions(tool: "GoalTool", *, can_save: bool) -> str:
         )
         if action == "wording":
             guidance += "Человек согласился на помощь с формулировкой. Сразу предложи короткое сообщение на английском без встречного вопроса. "
+    elif action == "reply" and step == "declined":
+        guidance = (
+            "Ученик отказался от пробного, но просит помочь с формулировкой. "
+            "Дай только запрошенные короткие фразы на английском в кавычках. "
+            "Без упражнений, встречных вопросов, упоминания урока и приглашений. "
+        )
     elif action == "reply":
         guidance = (
             "Цель уже подтверждена. У ученика есть свой вопрос. Это сейчас главное. "
@@ -406,6 +413,13 @@ class GoalTool:
     @property
     def action(self) -> str:
         step = self.step
+        if step == "declined" and re.search(
+            r"(?:^|[,.!;\n])\s*(?:а |но )?(?:мне бы|подскажи(?:те)?|дай(?:те)?|можно)"
+            r"(?: пока| просто| только| пожалуйста,?)* (?:пару|две|одну|несколько) фраз(?:ы|у)?\b",
+            self.text,
+            re.IGNORECASE,
+        ):
+            return "reply"
         if self.support and step != "schedule_trial":
             return self.support
         if isinstance(step, tuple) or step in ("offer_trial", "offered"):
