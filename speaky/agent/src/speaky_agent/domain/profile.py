@@ -685,10 +685,13 @@ def situational_obstacle(
     # A misunderstanding can arrive as two quotes: what was said and
     # the learner's contrasting interpretation, not a language skill.
     if experience and (scene := skill_quote(text, experience)):
-        if re.search(
-            rf"{re.escape(scene)}\s*,\s*(?:а|но)\s*$", text[:start], re.I
-        ) and re.match(
-            r"я (?:понял[а]?|решил[а]?|подумал[а]?|услышал[а]?)\b", quote, re.I
+        link = re.search(rf"{re.escape(scene)}\s*,\s*(а|но)?\s*$", text[:start], re.I)
+        if (
+            link
+            and (link[1] or re.search(r"\b(?:по)?просил[аи]?\b", scene, re.I))
+            and re.match(
+                r"я (?:поняла?|решила?|подумала?|услышала?),?\s+что\b", quote, re.I
+            )
         ):
             return True
     # Feedback can be quoted separately from the learner's difficulty

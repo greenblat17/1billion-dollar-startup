@@ -782,17 +782,34 @@ def test_unsuccessful_attempt_is_not_a_skill_assessment(
 
 
 @pytest.mark.parametrize(
-    ("scene", "expected"),
+    ("scene", "interpretation", "joiner", "expected"),
     [
-        ("Меня просили перенести встречу", "offer_trial"),
-        ("Меня просили отменить встречу", "strength"),
-        (None, "strength"),
+        (
+            "Меня просили перенести встречу",
+            "я решил, что её отменили",
+            ", а ",
+            "offer_trial",
+        ),
+        (
+            "Меня просили перенести встречу",
+            "я решила, что её отменили",
+            ", ",
+            "offer_trial",
+        ),
+        ("Меня просили перенести встречу", "я поняла всё сразу", ", ", "strength"),
+        (
+            "Меня просили отменить встречу",
+            "я решил, что её отменили",
+            ", а ",
+            "strength",
+        ),
+        (None, "я решил, что её отменили", ", а ", "strength"),
     ],
 )
 def test_contrasting_interpretation_needs_the_original_request(
-    scene: str | None, expected: str
+    scene: str | None, interpretation: str, joiner: str, expected: str
 ) -> None:
-    text = "Меня просили перенести встречу, а я решил, что её отменили."
+    text = f"Меня просили перенести встречу{joiner}{interpretation}."
     core = ProfileAPI()
     core.profile["self_reported_cefr"] = "B2"
     dialogue = Dialogue(
@@ -804,7 +821,7 @@ def test_contrasting_interpretation_needs_the_original_request(
                     {
                         "skill": "other",
                         "assessment": "weakness",
-                        "description": "я решил, что её отменили",
+                        "description": interpretation,
                     }
                 ],
             }
