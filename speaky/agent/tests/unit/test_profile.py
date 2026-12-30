@@ -19,6 +19,16 @@ from speaky_agent.domain.profile import (
     [
         ("У меня английский с нуля", "from_scratch", "from_scratch"),
         ("Мой уровень c2", "C2", "C2"),
+        ("Закончила курс, сейчас примерно а2", "A2", "A2"),
+        ("У меня В1, хочу B2", "B1", "B1"),
+        ("У меня В1, хочу B2", "B2", None),
+        ("Хочу дойти до С1", "C1", None),
+        ("Моя цель — В2", "B2", None),
+        ("У сестры А2, у меня B1", "A2", None),
+        ("У сестры А2, у меня B1", "B1", "B1"),
+        ("Сейчас С1", "C1", "C1"),
+        ("У меня В1", "B2", None),
+        ("Группа А12", "A1", None),
         ("I speak English", "A1", None),
         ("Мне трудно", "from_scratch", None),
     ],
@@ -36,6 +46,25 @@ def test_level_requires_an_explicit_report(
         outcomes={},
     )
     assert changes == ({"self_reported_cefr": expected} if expected else {})
+
+
+def test_self_assessment_keeps_the_experience_quote_and_computed_level() -> None:
+    profile = Profile("B1", "для работы")
+    text = "Занималась в группе А2, у меня сейчас А2"
+    changes = profile_changes(
+        profile,
+        text,
+        level="A2",
+        experience="Занималась в группе А2",
+        skills=[],
+        corrections=[],
+        outcomes={},
+    )
+    assert changes == {
+        "experience": "Занималась в группе А2",
+        "self_reported_cefr": "A2",
+    }
+    assert profile.level == "B1"
 
 
 def test_skill_correction_keeps_other_observations_and_rejects_invented_quotes() -> (

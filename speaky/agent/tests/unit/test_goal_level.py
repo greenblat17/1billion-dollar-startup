@@ -7,6 +7,10 @@ from speaky_agent.domain.onboarding import ProfileAnswer, include_goal_level
     "text",
     [
         "Для работы хочу B1",
+        "Хочу дойти до В1.",
+        "У коллеги С1, тоже хочу так.",
+        "Для работы, я B1, а коллега А1.",
+        "Для работы, я В1, а цель C1.",
         "На работе у коллеги B1",
         "Для работы мой ориентир B1",
         "У меня B1 или A2.",
@@ -32,3 +36,8 @@ def test_goal_level_does_not_replace_explicit_retraction_or_other_changes() -> N
     assert include_goal_level(answer, text, "A2") == ProfileAnswer(
         "{}", {"experience": "школа", "self_reported_cefr": "B1"}, {}, "declined"
     )
+
+
+def test_goal_with_a_single_cyrillic_self_assessment() -> None:
+    answer = include_goal_level(None, "Для работы, мой уровень с1.", None)
+    assert answer and answer.changes == {"self_reported_cefr": "C1"}

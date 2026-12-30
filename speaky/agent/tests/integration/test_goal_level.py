@@ -58,16 +58,19 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
     assert arguments == dialogue.reports.get(change, {"category": "work"})
 
 
-@pytest.mark.parametrize("level", [None, "B1"])
+@pytest.mark.parametrize(
+    ("text", "level"), [("B1.", None), ("B1.", "B1"), ("в1!", None)]
+)
 @pytest.mark.parametrize("after_experience", [True, False])
 def test_standalone_level_after_either_question_requires_profile_tool(
+    text: str,
     level: str | None,
     after_experience: bool,
 ) -> None:
     core = ProfileAPI()
     dialogue = Dialogue(
         {"Для работы.": "work"},
-        reports={"B1.": {"level": level}},
+        reports={text: {"level": level}},
     )
     with application(core, dialogue) as api:
         send(api, "1", "Для работы.")
@@ -75,7 +78,7 @@ def test_standalone_level_after_either_question_requires_profile_tool(
         if after_experience:
             send(api, "1b", "/start")
             assert facts(dialogue)["step"] == "experience"
-        assert send(api, "2", "B1.") == "Что пока сложно?"
+        assert send(api, "2", text) == "Что пока сложно?"
         request, response = dialogue.requests[-2:]
         assert request.get("tool_choice") == {
             "type": "function",
@@ -89,7 +92,10 @@ def test_standalone_level_after_either_question_requires_profile_tool(
     ]
 
 
-@pytest.mark.parametrize("text", ["B1?", "Хочу B1", "B1 или A2", "Не B1", "A2 в июне"])
+@pytest.mark.parametrize(
+    "text",
+    ["B1?", "Хочу B1", "B1 или A2", "Не B1", "A2 в июне", "Хочу С1", "У друга В1"],
+)
 def test_do_not_force_a_level_tool_for_an_uncertain_answer(text: str) -> None:
     core = ProfileAPI()
     dialogue = Dialogue({"Для работы.": "work"})

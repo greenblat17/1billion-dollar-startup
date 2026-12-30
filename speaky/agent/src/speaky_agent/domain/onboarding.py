@@ -12,6 +12,7 @@ from .profile import (
     SelfAssessment,
     Topic,
     TrialDecision,
+    normalize_cefr_tokens,
 )
 
 
@@ -69,6 +70,7 @@ def include_goal_level(
         "self_reported_cefr" in answer.changes or "level" in answer.outcomes
     ):
         return answer
+    text = normalize_cefr_tokens(text)
     levels = re.findall(r"\b[ABC][12]\b", text, re.IGNORECASE)
     if len(levels) != 1 or not re.search(
         r"(?:^|[.,;!\n])\s*(?:я|у меня|мой уровень|my level is|i am|i['’]m)"

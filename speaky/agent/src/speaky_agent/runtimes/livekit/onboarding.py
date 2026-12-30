@@ -31,6 +31,7 @@ from speaky_agent.domain.profile import (
     explicit_level_skip,
     expresses_skip,
     next_step,
+    normalize_cefr_tokens,
     observation_quote,
     profile_changes,
     reported_setback,
@@ -279,7 +280,7 @@ def reply_instructions(tool: "GoalTool") -> NotGivenOr[str]:
                 "Без резюме, похвалы, шкалы и вариантов. До 11 слов."
             )
         level = tool.profile.self_reported_cefr
-        answer = tool.text.strip().rstrip(".!").upper()
+        answer = normalize_cefr_tokens(tool.text).strip().rstrip(".!").upper()
         if level and answer in (
             level,
             f"У МЕНЯ {level}",
@@ -422,7 +423,7 @@ class GoalTool:
             or "weakness" in questions
         ):
             return None
-        answer = self.text.strip().rstrip(".!").upper()
+        answer = normalize_cefr_tokens(self.text).strip().rstrip(".!").upper()
         if answer in ("A1", "A2", "B1", "B2", "C1", "C2"):
             return answer
         return None

@@ -15,6 +15,16 @@ QUESTION_GROUPS: tuple[tuple[Topic, ...], ...] = (
     ("level", "experience"),
     ("strength", "weakness"),
 )
+_CEFR_LETTERS = str.maketrans("АВСавс", "ABCabc")
+
+
+def normalize_cefr_tokens(text: str) -> str:
+    """Match Cyrillic lookalikes only in CEFR tokens, keeping quotes verbatim."""
+    return re.sub(
+        r"\b[АВСавс](?=[12]\b)",
+        lambda match: match[0].translate(_CEFR_LETTERS),
+        text,
+    )
 
 
 @dataclass(frozen=True)
@@ -264,7 +274,7 @@ def _correcting_level(text: str, quote: str, level: SelfAssessment | None) -> bo
             r"посмотрел[а]?|открыл[а]?)(?: +[а-яё-]+){0,6}[.,] *)?"
             rf"(?:у меня|мой уровень) +{level}"
             r"(?:, (?:это|а) (?:[а-яё-]+ +){0,6}[A-C][12])?[.!]?",
-            rest,
+            normalize_cefr_tokens(rest),
             re.IGNORECASE,
         )
     )
@@ -454,6 +464,27 @@ class StudentContext:
         )
 
 
+def _reports_level(text: str, level: SelfAssessment) -> bool:
+    if level == "from_scratch":
+        return bool(
+            re.search(
+                r"с н[уо]ля|с самого начала|from scratch|absolute beginner", text, re.I
+            )
+        )
+    # Check the clause containing the model's choice. A separate target or
+    # another person's level must not disqualify the learner's own answer.
+    for clause in re.split(r"[,;.!?\n]", normalize_cefr_tokens(text)):
+        match = re.search(rf"\b{level}\b", clause, re.I)
+        if match and not re.search(
+            r"\b(?:хочу|хотел[аи]? бы|цель|нужен|желаемый|target|want|aim|goal)\b|"
+            r"\bу\s+(?!меня\b)\w+|\b(?:не|not)\s*$",
+            clause[: match.start()],
+            re.I,
+        ):
+            return True
+    return False
+
+
 def profile_changes(
     profile: Profile,
     text: str,
@@ -499,14 +530,13 @@ def profile_changes(
     if level == "retract":
         if profile.self_reported_cefr:
             changes["self_reported_cefr"] = None
-    elif level and "level" not in outcomes and level != profile.self_reported_cefr:
-        pattern = (
-            r"с н[уо]ля|с самого начала|from scratch|absolute beginner"
-            if level == "from_scratch"
-            else rf"\b{level}\b"
-        )
-        if re.search(pattern, text, re.IGNORECASE):
-            changes["self_reported_cefr"] = level
+    elif (
+        level
+        and "level" not in outcomes
+        and level != profile.self_reported_cefr
+        and _reports_level(text, level)
+    ):
+        changes["self_reported_cefr"] = level
     if (
         experience
         and "experience" not in outcomes
