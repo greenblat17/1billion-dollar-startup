@@ -665,7 +665,9 @@ def reported_setback(text: str, experience: str | None, result: str | None) -> b
     return start < later and start + len(scene) < later + len(outcome)
 
 
-def situational_obstacle(text: str, fragment: str) -> bool:
+def situational_obstacle(
+    text: str, fragment: str, *, experience: str | None = None
+) -> bool:
     # Generic "other" may be just a goal, a refusal, or an anecdote. Only
     # shortcut this turn for explicit difficulty, never infer a Core skill.
     quote = skill_quote(text, fragment)
@@ -680,6 +682,15 @@ def situational_obstacle(text: str, fragment: str) -> bool:
         re.IGNORECASE,
     ):
         return False
+    # A misunderstanding can arrive as two quotes: what was said and
+    # the learner's contrasting interpretation, not a language skill.
+    if experience and (scene := skill_quote(text, experience)):
+        if re.search(
+            rf"{re.escape(scene)}\s*,\s*(?:а|но)\s*$", text[:start], re.I
+        ) and re.match(
+            r"я (?:понял[а]?|решил[а]?|подумал[а]?|услышал[а]?)\b", quote, re.I
+        ):
+            return True
     # Feedback can be quoted separately from the learner's difficulty
     # locating the problem. Keep the two in the same statement.
     if re.match(

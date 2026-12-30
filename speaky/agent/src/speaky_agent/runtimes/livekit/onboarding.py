@@ -616,7 +616,9 @@ class GoalTool:
             or any(
                 item.skill == "other"
                 and item.assessment == "weakness"
-                and situational_obstacle(self.text, item.description)
+                and situational_obstacle(
+                    self.text, item.description, experience=experience
+                )
                 for item in skills or []
             )
         )

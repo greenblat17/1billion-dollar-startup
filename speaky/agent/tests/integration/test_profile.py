@@ -781,6 +781,42 @@ def test_unsuccessful_attempt_is_not_a_skill_assessment(
         assert facts(dialogue)["self_reported_skills"] == []
 
 
+@pytest.mark.parametrize(
+    ("scene", "expected"),
+    [
+        ("Меня просили перенести встречу", "offer_trial"),
+        ("Меня просили отменить встречу", "strength"),
+        (None, "strength"),
+    ],
+)
+def test_contrasting_interpretation_needs_the_original_request(
+    scene: str | None, expected: str
+) -> None:
+    text = "Меня просили перенести встречу, а я решил, что её отменили."
+    core = ProfileAPI()
+    core.profile["self_reported_cefr"] = "B2"
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            text: {
+                "experience": scene,
+                "skills": [
+                    {
+                        "skill": "other",
+                        "assessment": "weakness",
+                        "description": "я решил, что её отменили",
+                    }
+                ],
+            }
+        },
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", text)
+        assert facts(dialogue)["step"] == expected
+        assert facts(dialogue)["self_reported_skills"] == []
+
+
 def test_score_and_lack_of_attempt_leave_room_for_a_specific_difficulty() -> None:
     intro = "Для учёбы. По чтению пока 60 баллов."
     detail = "Занимался в группе, но настоящий тест пока не проходил. У меня B2."
