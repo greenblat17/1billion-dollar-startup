@@ -212,8 +212,7 @@ class LiveKit:
                     if isinstance(choice, str):
                         return [choice]
                     return [await onboarding.schedule_trial(choice)]
-                if client.finish_reason != "stop":
-                    raise RuntimeError("Model did not confirm a complete response")
+                replies = _assistant_text(handle.chat_items, client.finish_reason)
                 step = tool.step
                 # A refusal of an activity during an existing pause needs no
                 # elaboration. Keep tool decisions, questions and new requests.
@@ -225,14 +224,27 @@ class LiveKit:
                     re.IGNORECASE,
                 ):
                     return ["Хорошо, не будем."]
-                replies = [
-                    item.text_content
-                    for item in handle.chat_items
-                    if item.type == "message"
-                    and item.role == "assistant"
-                    and item.text_content
-                    and not item.interrupted
-                ]
+                if tool.action == "offer_trial" and _mixed_questions(replies):
+                    # The draft is not a receipt. Rewrite once with no tools,
+                    # before trimming could separate an example from its context.
+                    await agent.update_tools([])
+                    client.finish_reason = None
+                    handle = session.generate_reply(
+                        instructions=(
+                            "Перепиши предыдущий черновик без цитат и примеров. "
+                            "Оставь одну конкретную идею для занятия. Только один вопрос в конце: "
+                            "хочет ли человек на бесплатный пробный урок."
+                        ),
+                        tool_choice="none",
+                    )
+                    await handle
+                    if error := handle.exception():
+                        raise error
+                    replies = _assistant_text(handle.chat_items, client.finish_reason)
+                    if _mixed_questions(replies):
+                        return [
+                            "Не получилось сформулировать ответ. Давай попробуем ещё раз."
+                        ]
                 text, topic = prepare_reply(
                     replies,
                     "support" if tool.action in ("support", "wording") else step,
@@ -247,6 +259,24 @@ class LiveKit:
                 if topic is not None:
                     await onboarding.asked((topic,))
                 return [text]
+
+
+def _assistant_text(items: list[llm.ChatItem], finish_reason: str | None) -> list[str]:
+    if finish_reason != "stop":
+        raise RuntimeError("Model did not confirm a complete response")
+    return [
+        item.text_content
+        for item in items
+        if item.type == "message"
+        and item.role == "assistant"
+        and item.text_content
+        and not item.interrupted
+    ]
+
+
+def _mixed_questions(replies: list[str]) -> bool:
+    text = "\n".join(replies).replace("？", "?")
+    return text.count("?") > 1 and any(mark in text for mark in '«“"*')
 
 
 def _plain_example(match: re.Match[str]) -> str:

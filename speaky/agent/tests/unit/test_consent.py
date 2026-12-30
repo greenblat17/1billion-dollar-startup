@@ -243,3 +243,23 @@ def test_stitched_quote_requires_an_exact_final_stop_sentence(
         assert (
             trial_decision("offered", text, intent, quote, reply_to_offer=True) is None
         )
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "expected"),
+    [
+        (
+            "Пробный урок не хочу, спасибо. Дай фразу.",
+            "Пробный урок не хочу, спасибо",
+            "declined",
+        ),
+        ("Не хочу на пробный. Остановись.", "Не хочу на пробный", "stopped"),
+        ("Не хочу на пробном читать.", "Не хочу на пробном", None),
+        ("На пробный урок не хочу брать текст.", "На пробный урок не хочу", None),
+        ("Не хочу упражнений. На пробный согласна.", "Не хочу упражнений", None),
+    ],
+)
+def test_explicit_trial_refusal_overrides_exercise_label(
+    text: str, quote: str, expected: str | None
+) -> None:
+    assert trial_decision("offered", text, "decline_exercise", quote) == expected

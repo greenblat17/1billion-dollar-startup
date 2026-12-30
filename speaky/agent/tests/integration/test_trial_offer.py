@@ -1,3 +1,6 @@
+from typing import Any
+
+import httpx2
 import psycopg
 import pytest
 
@@ -722,3 +725,53 @@ def test_decline_can_include_a_request_for_phrases(
             if decision == "stopped"
             else "Хорошо, отложим. Можешь вернуться к этому, когда будет удобно."
         )
+
+
+@pytest.mark.parametrize(
+    ("replacement", "acknowledged", "consent"),
+    [
+        ("Потренируем звонок на A2. Хотите на бесплатный пробный урок?", True, True),
+        ("Потренируем звонок на A2. Хотите на бесплатный пробный урок?", False, False),
+        ("Хотите узнать, как проходит бесплатный пробный урок?", True, False),
+        (None, True, False),
+    ],
+)
+def test_example_and_offer_need_a_single_clear_question(
+    db: psycopg.Connection,
+    replacement: str | None,
+    acknowledged: bool,
+    consent: bool,
+) -> None:
+    core = profile_ready_for_trial()
+    draft = "Сравним *May I call?* с просьбой перезвонить. Хотите на пробный урок?"
+
+    class DraftOffer(Dialogue):
+        @staticmethod
+        def stream(delta: dict[str, Any], reason: str) -> httpx2.Response:
+            if delta.get("content") == test_onboarding.OFFER:
+                delta["content"] = (
+                    draft if len(dialogue.requests) == 2 else replacement or draft
+                )
+            return Dialogue.stream(delta, reason)
+
+    dialogue = DraftOffer(
+        {"для работы": "work"},
+        reports={"Да": {"trial_intent": "accept", "trial_quote": "Да"}},
+    )
+    with application(core, dialogue) as api:
+        answer = send(api, "1", "для работы", acknowledge=acknowledged)
+        assert answer == (
+            replacement
+            or "Не получилось сформулировать ответ. Давай попробуем ещё раз."
+        )
+        assert len(dialogue.requests) == 3
+        assert len(core.writes) == 1
+        assert not dialogue.requests[-1].get("tools")
+    with application(core, dialogue) as api:
+        send(api, "2", "Да")
+        assert facts(dialogue)["step"] == (
+            "schedule_trial" if consent else "offer_trial"
+        )
+        assert db.execute(
+            "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
+        ).fetchone() == ("consented" if consent else None,)

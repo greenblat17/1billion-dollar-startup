@@ -728,3 +728,53 @@ def test_wish_leaves_room_for_level_correction_and_real_difficulty(
         {"self_reported_skills": [report]},
     ]
     assert facts(dialogue)["step"] == "offer_trial"
+
+
+@pytest.mark.parametrize(
+    ("situation", "result", "expected"),
+    [
+        ("Оставил голосовое", "пришлось повторить всё по буквам", "offer_trial"),
+        ("Оставил голосовое", "пришлось просить о помощи", "weakness"),
+        ("Записал сообщение", "пришлось повторить всё по буквам", "weakness"),
+        ("Оставил голосовое", "Оставил голосовое", "weakness"),
+    ],
+)
+def test_unsuccessful_attempt_is_not_a_skill_assessment(
+    situation: str, result: str, expected: str
+) -> None:
+    text = "У меня B1. Оставил голосовое, пришлось повторить всё по буквам."
+    core = ProfileAPI()
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            text: {"level": "B1", "experience": situation, "setback_quote": result}
+        },
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        send(api, "2", text)
+        assert facts(dialogue)["step"] == expected
+        assert facts(dialogue)["trial"] == "intro"
+        assert facts(dialogue)["self_reported_skills"] == []
+
+
+def test_story_answers_the_difficulty_question_without_asking_for_a_strength() -> None:
+    core = ProfileAPI()
+    core.profile["self_reported_cefr"] = "B1"
+    text = "Я объяснил дорогу, но гость ушёл в другую сторону."
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={
+            text: {
+                "experience": "Я объяснил дорогу",
+                "setback_quote": "гость ушёл в другую сторону",
+            }
+        },
+    )
+    with application(core, dialogue) as api:
+        send(api, "1", "для работы")
+        assert facts(dialogue)["step"] == "weakness"
+        send(api, "2", text)
+        assert facts(dialogue)["step"] == "offer_trial"
+        assert facts(dialogue)["self_reported_skills"] == []
+        assert "strength" not in facts(dialogue)["questions"]

@@ -301,7 +301,15 @@ def trial_decision(
         if state == "intro" and _correcting_level(text, quote, corrected_level):
             return None
         return "stopped"
-    if intent == "decline":
+    if intent == "decline" or (
+        intent == "decline_exercise"
+        and re.match(
+            r"^(?:я )?(?:(?:на )?пробный(?: урок)? (?:пока )?не хочу|"
+            r"(?:пока )?не хочу (?:на )?пробный(?: урок)?)(?=$|[,!.;\n])",
+            text.strip(),
+            re.IGNORECASE,
+        )
+    ):
         return "stopped" if _FINAL_STOP.search(text) else "declined"
     if intent == "request" or (intent == "accept" and state == "offered"):
         if _supports_consent(text, quote, reply=intent == "accept" and reply_to_offer):
@@ -598,6 +606,16 @@ def observation_quote(text: str, fragment: str, assessment: Assessment) -> str |
             return None
         return reason[1].strip()
     return quote
+
+
+def reported_setback(text: str, experience: str | None, result: str | None) -> bool:
+    if not experience or not result:
+        return False
+    scene = _quote(text, experience)
+    outcome = observation_quote(text, result, "weakness")
+    return bool(
+        scene and outcome and text.index(scene) + len(scene) <= text.index(outcome)
+    )
 
 
 def situational_obstacle(text: str, fragment: str) -> bool:
