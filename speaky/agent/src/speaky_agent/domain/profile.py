@@ -1,10 +1,14 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Literal, TypedDict
 
 from .history import HistoryItem
 
 Skill = Literal["speaking", "listening", "grammar", "vocabulary"]
 Assessment = Literal["strength", "weakness"]
+ProfileTopic = Literal["experience", "level", "strength", "weakness"]
+QuestionOutcome = Literal["unknown", "declined"]
+QuestionOutcomes = dict[ProfileTopic, QuestionOutcome]
+type QuestionUpdates = dict[ProfileTopic, QuestionOutcome | None]
 SelfAssessment = Literal["from_scratch", "A1", "A2", "B1", "B2", "C1", "C2"]
 
 
@@ -48,6 +52,7 @@ class StudentContext:
     profile: Profile
     history: tuple[HistoryItem, ...]
     trial: TrialState = "intro"
+    question_outcomes: QuestionOutcomes = field(default_factory=QuestionOutcomes)
 
     @property
     def last_reply(self) -> HistoryItem | None:
@@ -70,6 +75,19 @@ class StudentContext:
         ):
             return "consented"
         return None
+
+
+def apply_question_updates(
+    current: QuestionOutcomes, updates: QuestionUpdates, *, confirmed: bool
+) -> QuestionOutcomes:
+    result = current.copy()
+    for topic, outcome in updates.items():
+        if outcome is not None:
+            result[topic] = outcome
+        elif confirmed:
+            # A null event retires a previous outcome only after Core confirms the fact.
+            result.pop(topic, None)
+    return result
 
 
 def profile_changes(

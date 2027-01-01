@@ -1,9 +1,9 @@
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from zoneinfo import ZoneInfo
 
-from speaky_agent.domain.profile import Profile, TrialState
+from speaky_agent.domain.profile import Profile, QuestionOutcomes, TrialState
 from speaky_agent.domain.trial import Schedule
 from speaky_agent.prompts.onboarding import (
     NO_CONSENT,
@@ -21,6 +21,7 @@ class ContextInput:
     trial: TrialState
     step: str
     proposal: Schedule | None
+    question_outcomes: QuestionOutcomes = field(default_factory=QuestionOutcomes)
 
     def snapshot(self) -> str:
         proposal = self.proposal
@@ -33,6 +34,7 @@ class ContextInput:
             | {
                 "trial": self.trial,
                 "step": self.step,
+                "question_outcomes": self.question_outcomes,
                 "proposal": local_time,
             },
             ensure_ascii=False,

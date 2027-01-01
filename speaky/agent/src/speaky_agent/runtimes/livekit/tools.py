@@ -100,6 +100,10 @@ class OnboardingTools:
             try:
                 result = await self.state.apply(facts, call.call_id)
             except WriteFailed:
+                if self.state.outcomes != self.state.context.question_outcomes:
+                    await context.session.current_agent.update_instructions(
+                        self.state.instructions()
+                    )
                 return self._reject("UNKNOWN")
             self.applied = result.stage
             self.recorded = True

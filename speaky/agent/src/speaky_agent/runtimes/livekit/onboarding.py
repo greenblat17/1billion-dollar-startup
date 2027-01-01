@@ -2,19 +2,23 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, NonNegativeInt
+from pydantic import BaseModel, ConfigDict, NonNegativeInt, model_validator
 
-from speaky_agent.domain.onboarding import Category, ProfileAnswer, Stage
+from speaky_agent.domain.onboarding import Category, ProfileAnswer, Stage, WriteFailed
 from speaky_agent.domain.profile import (
     Assessment,
     Observation,
+    ProfileTopic,
+    QuestionOutcomes,
+    QuestionUpdates,
     SelfAssessment,
     Skill,
     StudentContext,
     TrialAction,
     TrialState,
+    apply_question_updates,
     profile_changes,
 )
 from speaky_agent.domain.trial import Schedule
@@ -48,10 +52,36 @@ class Facts(Structured):
     availability: str | None = None
     skills: list[ReportedSkill] | None = None
     remove_skills: list[NonNegativeInt] | None = None
+    unknown: list[ProfileTopic] | None = None
+    declined: list[ProfileTopic] | None = None
     trial: TrialAction | None = None
     schedule: TimeChoice | None = None
     confirm_time: bool = False
     start_now: bool = False
+
+    @property
+    def answered(self) -> set[ProfileTopic]:
+        topics: set[ProfileTopic] = {item.assessment for item in self.skills or []}
+        if self.level and self.level != "retract":
+            topics.add("level")
+        if self.experience:
+            topics.add("experience")
+        return topics
+
+    @model_validator(mode="after")
+    def consistent_answers(self) -> Self:
+        unknown, declined = set(self.unknown or []), set(self.declined or [])
+        if unknown & declined or self.answered & (unknown | declined):
+            raise ValueError("Conflicting outcomes for one profile question")
+        return self
+
+    def question_updates(self, current: QuestionOutcomes) -> QuestionUpdates:
+        updates: QuestionUpdates = {topic: "unknown" for topic in self.unknown or []}
+        for topic in self.declined or []:
+            updates[topic] = "declined"
+        for topic in self.answered.intersection(current):
+            updates[topic] = None
+        return updates
 
 
 @dataclass(frozen=True)
@@ -62,7 +92,12 @@ class AppliedFacts:
 
     @property
     def saved(self) -> bool:
-        return bool(self.goal or self.profile.changes or self.profile.trial_decision)
+        return bool(
+            self.goal
+            or self.profile.changes
+            or self.profile.trial_decision
+            or self.profile.question_updates
+        )
 
 
 class DialogueState:
@@ -79,6 +114,7 @@ class DialogueState:
         self.profile = context.profile
         self.trial: TrialState = context.trial
         self.context = context
+        self.outcomes = context.question_outcomes
 
     @property
     def step(self) -> str:
@@ -89,7 +125,9 @@ class DialogueState:
         return "schedule_trial" if self.trial == "consented" else "intro"
 
     def _context_input(self) -> ContextInput:
-        return ContextInput(self.profile, self.trial, self.step, self.booking.proposal)
+        return ContextInput(
+            self.profile, self.trial, self.step, self.booking.proposal, self.outcomes
+        )
 
     def snapshot(self) -> str:
         return self._context_input().snapshot()
@@ -126,6 +164,7 @@ class DialogueState:
             data.model_dump_json(exclude_defaults=True),
             changes,
             self.context.trial_decision(data.trial),
+            data.question_updates(self.outcomes),
         )
 
     def schedule(self, facts: Facts) -> Schedule | TimeIssue | None:
@@ -150,12 +189,21 @@ class DialogueState:
             answer,
         )
         if result.saved:
-            await self.workflow.save(category, self.text, call_id, answer)
+            try:
+                await self.workflow.save(category, self.text, call_id, answer)
+            except WriteFailed:
+                self.outcomes = apply_question_updates(
+                    self.outcomes, answer.question_updates, confirmed=not answer.changes
+                )
+                raise
             if category or answer.changes:
                 self.profile = await self.workflow.current_profile(
                     require_goal=self.context.profile.goal is not None
                     or category is not None
                 )
+            self.outcomes = apply_question_updates(
+                self.outcomes, answer.question_updates, confirmed=True
+            )
             if answer.trial_decision is not None:
                 self.trial = answer.trial_decision
         return result

@@ -3,7 +3,11 @@ from hashlib import sha256
 
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import StudentID
-from speaky_agent.domain.profile import TrialState
+from speaky_agent.domain.profile import (
+    QuestionOutcomes,
+    TrialState,
+    apply_question_updates,
+)
 from speaky_agent.domain.trial import Schedule
 
 from .database import Database
@@ -15,10 +19,11 @@ class PostgresHistoryRepository:
 
     async def history(
         self, student_id: StudentID
-    ) -> tuple[list[HistoryItem], TrialState]:
+    ) -> tuple[list[HistoryItem], TrialState, QuestionOutcomes]:
         async with self.database.transaction() as db:
             rows = await db.execute(
                 """SELECT m.role, m.body, t.received_at, t.trial_decision,
+                          t.question_outcomes, t.profile_outcome,
                           m.question_digest,m.proposed_at,m.proposed_zone,
                           NOT EXISTS (SELECT 1 FROM agent.messages part
                                       WHERE part.turn_id=t.id AND part.role='assistant'
@@ -34,11 +39,14 @@ class PostgresHistoryRepository:
             )
             history: list[HistoryItem] = []
             trial: TrialState = "intro"
+            outcomes: QuestionOutcomes = {}
             for (
                 role,
                 text,
                 received_at,
                 decision,
+                updates,
+                profile_outcome,
                 digest,
                 start,
                 zone,
@@ -46,6 +54,12 @@ class PostgresHistoryRepository:
             ) in await rows.fetchall():
                 if role == "user":
                     history.append(HistoryItem(role, text, received_at))
+                    if updates:
+                        outcomes = apply_question_updates(
+                            outcomes,
+                            updates,
+                            confirmed=profile_outcome in (None, "confirmed"),
+                        )
                     if decision is not None:
                         trial = decision
                     continue
@@ -57,4 +71,4 @@ class PostgresHistoryRepository:
                         role, text, proposal=proposal, delivery_complete=complete
                     )
                 )
-            return history, trial
+            return history, trial, outcomes

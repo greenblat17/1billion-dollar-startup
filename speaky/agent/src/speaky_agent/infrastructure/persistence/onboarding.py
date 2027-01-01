@@ -68,6 +68,7 @@ class PostgresOnboarding:
                 """UPDATE agent.text_turns SET goal_category=%s, goal_text=%s,
                        goal_call_id=%s, goal_outcome=%s,
                        profile_call_id=%s, profile_arguments=%s, trial_decision=%s,
+                       question_outcomes=%s,
                        profile_operation_id=%s, profile_changes=%s, profile_outcome=%s
                    WHERE id=%s AND goal_category IS NULL AND profile_call_id IS NULL""",
                 (
@@ -78,6 +79,7 @@ class PostgresOnboarding:
                     call_id if answer and answer.arguments is not None else None,
                     answer.arguments if answer else None,
                     answer.trial_decision if answer else None,
+                    Jsonb(answer.question_updates if answer else {}),
                     profile.operation_id if profile else None,
                     Jsonb(profile.changes) if profile else None,
                     "prepared" if profile else None,
