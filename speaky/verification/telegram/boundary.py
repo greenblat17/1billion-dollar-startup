@@ -80,8 +80,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, body, mime="application/json"):
-        self.send_response(200)
+    def send(self, body, mime="application/json", status=200):
+        self.send_response(status)
         self.send_header("Content-Type", mime)
         self.end_headers()
         self.wfile.write(body.encode())
@@ -116,10 +116,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path.endswith("/sendMessage"):
+        if self.path.endswith("/sendChatAction"):
+            status = 503 if os.environ["FAIL_TYPING"] == "1" else 200
+            action = {**data, "after": self.server.sent, "at": time.monotonic(), "status": status}
+            print(json.dumps({"chat_action": action}))
+            self.send(json.dumps({"ok": status == 200, "result": status == 200}), status=status)
+        elif self.path.endswith("/sendMessage"):
             self.server.sent += 1
             reply = {"message_id": 200 + self.server.sent, "chat": {"id": data["chat_id"]}}
-            print(json.dumps({"telegram": {**reply, "text": data["text"]}}))
+            print(json.dumps({"telegram": {**reply, "text": data["text"], "at": time.monotonic()}}))
             self.send(json.dumps({"ok": True, "result": reply}))
         elif self.path == "/api/v1/chat/completions":
             assert not data.get("tools") and not data.get("tool_choice")

@@ -99,6 +99,7 @@ services:
     command: [python, -u, /boundary.py]
     environment:
       CASE: ${TG11_CASE}
+      FAIL_TYPING: ${TG11_FAIL_TYPING:-0}
       FACT: ${TG11_FACT}
       CHAT: ${TG11_CHAT}
 

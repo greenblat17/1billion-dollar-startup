@@ -77,6 +77,19 @@ def observe(compose, report):
     raise ValueError("Timed out waiting for Core, River and Agent evidence")
 
 
+def verify_pacing(report, positions):
+    actions = report["chat_actions"]
+    indices = [i for i, (_, position) in enumerate(positions) if position]
+    require([a["after"] for a in actions] == indices, "Unexpected or missing typing action")
+    for action, i in zip(actions, indices, strict=True):
+        send = report["telegram"][i]
+        require(action["chat_id"] == report["chat"] and action["action"] == "typing", "Wrong action")
+        require(action["status"] == (503 if report["fail_typing"] else 200), "Wrong typing response")
+        require(report["telegram"][i - 1]["at"] <= action["at"], "Typing before first message")
+        action["delay"] = send["at"] - action["at"]
+        require(action["delay"] >= min(3.0, 0.8 + len(send["text"]) / 65), "Missing Telegram pause")
+
+
 def verify(compose, report):
     captured = events(compose)
     sends = report["telegram"] = [e["telegram"] for e in captured if "telegram" in e]
@@ -98,6 +111,8 @@ def verify(compose, report):
     )
     positions = expected_positions(report["case"])
     require(len(sends) == len(history) == len(positions), "Missing or duplicate Telegram delivery")
+    report["chat_actions"] = [e["chat_action"] for e in captured if "chat_action" in e]
+    verify_pacing(report, positions)
     # The Agent confirms the booking from Core data without a model draft.
     expected_prompts = inputs[:-1] if family else inputs
     require(
@@ -268,6 +283,7 @@ def run(report, tls):
         TG11_BOT="101:" + secrets.token_hex(24),
         TG11_CHAT=str(report["chat"]),
         TG11_CASE=report["case"],
+        TG11_FAIL_TYPING=str(int(report["fail_typing"])),
         TG11_FACT=report["fact"],
     )
 
@@ -340,12 +356,16 @@ def main():
         choices=["dialogue", "family", "disconnect", "unreadable", "wrong-expectation"],
     )
     parser.add_argument("--out", type=Path, default=Path("reports"))
+    parser.add_argument("--fail-typing", action="store_true", help="Return 503 on sendChatAction")
     args = parser.parse_args()
+    if args.fail_typing and args.case != "family":
+        parser.error("--fail-typing requires --case family")
     args.out.mkdir(parents=True, exist_ok=True)
     project = "tg11-" + secrets.token_hex(8)
     path = args.out / (project + ".json")
     report = {
         "case": args.case,
+        "fail_typing": args.fail_typing,
         "project": project,
         "status": "BLOCKED",
         "chat": secrets.randbelow(10**9) + 1,
