@@ -20,8 +20,14 @@ from speaky_agent.domain.trial import Schedule
 from speaky_agent.domain.turn import Claim, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.prompts import channel_prompt
-from speaky_agent.prompts.onboarding import BOOK_TRIAL, EXTRACT_TOOLS
-from speaky_agent.runtimes.livekit.onboarding import EXTRACT, INSPECT, SASHA, VERIFY
+from speaky_agent.prompts.onboarding import (
+    BOOK_TRIAL,
+    EXTRACT,
+    EXTRACT_TOOLS,
+    INSPECT,
+    SASHA,
+    VERIFY,
+)
 from speaky_agent.runtimes.livekit.session import LiveKit, telegram_messages
 from speaky_agent.runtimes.livekit.trial import TimeIssue
 

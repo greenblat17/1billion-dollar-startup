@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from run import generate
-from speaky_agent.runtimes.livekit.onboarding import INSPECT, ReplyCheck
+from speaky_agent.prompts.onboarding import INSPECT
+from speaky_agent.runtimes.livekit.onboarding import ReplyCheck
 from speaky_agent.runtimes.livekit.session import INVALID_REPLY, prepare_reply
 
 ROOT = Path(__file__).resolve().parent

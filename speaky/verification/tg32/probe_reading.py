@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from run import generate
-from speaky_agent.runtimes.livekit.onboarding import VERIFY, Reading
+from speaky_agent.prompts.onboarding import VERIFY
+from speaky_agent.runtimes.livekit.onboarding import Reading
 
 CASES = [
     (
