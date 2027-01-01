@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
@@ -103,6 +104,22 @@ class ReplyCheck(Structured):
     quote: str | None
     proposed_at: AwareDatetime | None = None
     proposed_zone: str | None = None
+
+
+@dataclass(frozen=True)
+class AppliedFacts:
+    stage: Stage
+    goal: Category | None
+    profile: ProfileAnswer
+
+    @property
+    def saved(self) -> bool:
+        return bool(
+            self.goal
+            or self.profile.changes
+            or self.profile.outcomes
+            or self.profile.trial_decision
+        )
 
 
 class DialogueState:
@@ -297,12 +314,15 @@ class DialogueState:
             return TimeIssue.INVALID
         return None
 
-    async def apply(self, facts: Facts) -> Stage:
+    async def apply(self, facts: Facts, call_id: str) -> AppliedFacts:
         category, answer = self.answer(facts)
-        if category or answer.changes or answer.outcomes or answer.trial_decision:
-            await self.workflow.save(
-                category, self.text, str(self.workflow.claim.turn_id), answer
-            )
+        result = AppliedFacts(
+            Stage.GOAL_KNOWN if self.profile.goal or category else Stage.ASK_GOAL,
+            category,
+            answer,
+        )
+        if result.saved:
+            await self.workflow.save(category, self.text, call_id, answer)
             if category or answer.changes:
                 self.profile = await self.workflow.current_profile(
                     require_goal=self.context.profile.goal is not None
@@ -311,4 +331,4 @@ class DialogueState:
             self.events.update(answer.outcomes)
             if answer.trial_decision is not None:
                 self.trial = answer.trial_decision
-        return Stage.GOAL_KNOWN if self.profile.goal else Stage.ASK_GOAL
+        return result

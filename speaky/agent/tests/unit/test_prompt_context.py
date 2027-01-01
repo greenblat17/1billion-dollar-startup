@@ -20,6 +20,7 @@ from speaky_agent.domain.trial import Schedule
 from speaky_agent.domain.turn import Claim, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.prompts import channel_prompt
+from speaky_agent.prompts.onboarding import BOOK_TRIAL, EXTRACT_TOOLS
 from speaky_agent.runtimes.livekit.onboarding import EXTRACT, INSPECT, SASHA, VERIFY
 from speaky_agent.runtimes.livekit.session import LiveKit, telegram_messages
 from speaky_agent.runtimes.livekit.trial import TimeIssue
@@ -46,7 +47,11 @@ def test_only_onboarding_includes_the_approved_examples_and_boundaries() -> None
             assert rule in SASHA and rule not in channel
     assert "Telegram" in text and "Telegram" not in voice
     assert "пустой строкой" in text and "пустой строкой" not in voice
-    for instruction in (EXTRACT, VERIFY, INSPECT):
+    assert "save_goal" in EXTRACT_TOOLS and "record_profile" in EXTRACT_TOOLS
+    assert "Верни один JSON" not in EXTRACT_TOOLS
+    assert "Верни один JSON" in EXTRACT and "record_profile" not in EXTRACT
+    assert "schedule_trial_lesson" in BOOK_TRIAL
+    for instruction in (EXTRACT, EXTRACT_TOOLS, BOOK_TRIAL, VERIFY, INSPECT):
         assert "### 1." not in instruction
         assert instruction not in SASHA
 

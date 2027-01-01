@@ -143,7 +143,7 @@ def test_restore_goal_call(
     ).fetchall() == [(key,)]
     assert db.execute("""SELECT id::text, goal_call_id, goal_category, goal_outcome
         FROM agent.text_turns WHERE request_id='2'""").fetchall() == [
-        (key, key, "work", "confirmed")
+        (key, "call-2", "work", "confirmed")
     ]
     messages: list[dict[str, Any]] = dialogue.requests[-1]["messages"]
     assert all(m["role"] != "tool" and not m.get("tool_calls") for m in messages)

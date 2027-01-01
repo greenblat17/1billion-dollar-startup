@@ -13,7 +13,8 @@ class Provider(httpx2.AsyncBaseTransport):
         if request.method != "POST":
             return httpx2.Response(200)
         self.requests.append((await request.aread()).decode())
-        extraction = json.loads(self.requests[-1]).get("response_format")
+        body = json.loads(self.requests[-1])
+        extraction = body.get("response_format") or body.get("tools")
         prompt = json.loads(self.requests[-1])["messages"][0]["content"]
         content = "{}" if extraction else "new reply"
         if prompt.startswith("Проверь извлечение"):

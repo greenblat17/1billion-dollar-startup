@@ -56,7 +56,9 @@ class Scheduling(Dialogue):
             body = json.loads(await request.aread())
             if body["messages"][0]["content"].startswith("Проверь"):
                 return await super().handle_async_request(request)
-            if body.get("response_format"):
+            if any(
+                t["function"]["name"] == "record_profile" for t in body.get("tools", [])
+            ):
                 assert self.now.isoformat() in body["messages"][0]["content"]
                 text = body["messages"][-1]["content"]
                 if text in self.choices:
