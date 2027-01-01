@@ -130,7 +130,7 @@ def test_stale_step_stops_until_recovery(
                     ToolCall("save_goal", "stale-call", '{"category":"travel"}'),
                     result.output,
                 ),
-                ProfileAnswer({}, None),
+                ProfileAnswer({}, None, {}),
             )
         stale_action_denied = True
         return replace(result, stage=Stage.ASK_GOAL)

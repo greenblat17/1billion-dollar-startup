@@ -60,7 +60,7 @@ def test_reconcile_combined_call_once_with_current_facts(database: str) -> None:
     with application(core, dialogue) as api:
         send(api, "1", text)
     repository = PostgresHistoryRepository(Database(database, 5))
-    pending, _ = asyncio.run(repository.history(StudentID("A")))
+    pending, _, _ = asyncio.run(repository.history(StudentID("A")))
     assert pending and not any(item.exchanges for item in pending)
     core.profile_fault = ""
     core.profile["self_reported_cefr"] = "B2"
@@ -125,9 +125,9 @@ def test_booking_exchanges_survive_restart_in_sdk_order(
         reply = send(api, "2", "/start", acknowledge=False)
     assert len(core.commands) == 1
     repository = PostgresHistoryRepository(Database(database, 5))
-    history, trial = asyncio.run(repository.history(StudentID("A")))
+    history, trial, outcomes = asyncio.run(repository.history(StudentID("A")))
     items = restored_chat(
-        StudentContext(Profile(None, None), tuple(history), trial)
+        StudentContext(Profile(None, None), tuple(history), trial, outcomes)
     ).items
     user, goal, goal_output, booking, booking_output, restart = items
     assert user.type == "message" and restart.type == "message"
