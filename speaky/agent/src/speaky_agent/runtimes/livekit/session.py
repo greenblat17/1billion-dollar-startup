@@ -31,7 +31,7 @@ from speaky_agent.prompts.onboarding import (
     INSPECT,
     VERIFY,
 )
-from speaky_agent.services.onboarding import Onboarding
+from speaky_agent.services.onboarding import Onboarding, TrialResult
 
 from .onboarding import (
     DialogueState,
@@ -197,18 +197,16 @@ class _ModelTurn:
             await start(session, agent)
             await state.workflow.guard(applied)
             try:
+                items = await self._generate(session, agent, tools, initial=True)
                 if can_write:
-                    items = await self._generate(session, agent, tools, initial=True)
                     await self._after_intake(agent, tools, items)
-                items = await self._generate(
-                    session, agent, tools, initial=not can_write
-                )
+                    items = await self._generate(session, agent, tools, initial=False)
             except WriteFailed:
-                return [Reply(INVALID_BOOKING if tools.agreed else INVALID_WRITE)]
-            if tools.agreed:
-                return [
-                    Reply(tools.booking.message if tools.booking else INVALID_BOOKING)
-                ]
+                return [Reply(INVALID_BOOKING if tools.booking else INVALID_WRITE)]
+            if isinstance(tools.booking, TrialResult):
+                return [Reply(tools.booking.message)]
+            if isinstance(tools.booking, Schedule):
+                return [Reply(INVALID_BOOKING)]
             if self.client.finish_reason != "stop":
                 raise RuntimeError("Model did not confirm a complete response")
             draft = _text(items)
@@ -254,7 +252,7 @@ class _ModelTurn:
         choice = state.schedule(facts)
         enabled: list[llm.Tool | llm.Toolset] = []
         if isinstance(choice, Schedule):
-            tools.agreed = choice
+            tools.booking = choice
             args = TrialArguments(starts_at=choice.starts_at, timezone=choice.timezone)
             instructions = f"{BOOK_TRIAL}\n{args.model_dump_json()}"
             enabled.append(tools.schedule_trial_lesson)
@@ -275,12 +273,12 @@ class _ModelTurn:
         agent: _TextAgent,
         tools: OnboardingTools,
         *,
-        initial: bool = False,
+        initial: bool,
     ) -> list[llm.ChatItem]:
         self.client.reset_stream()
         if initial:
             handle = session.generate_reply(user_input=self.state.text)
-        elif tools.agreed:
+        elif isinstance(tools.booking, Schedule):
             handle = session.generate_reply(tool_choice="required")
         else:
             handle = session.generate_reply()
