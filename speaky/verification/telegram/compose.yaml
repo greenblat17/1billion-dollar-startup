@@ -88,31 +88,16 @@ services:
       timeout: 6s
       retries: 30
 
-  boundary:
-    image: python:3.12.10-slim-bookworm
-    networks:
-      default:
-        aliases: [api.telegram.org, openrouter.ai]
-    volumes:
-      - ${TG11_TLS}:/tls:ro
-      - ./boundary.py:/boundary.py:ro
-    command: [python, -u, /boundary.py]
-    environment:
-      CASE: ${TG11_CASE}
-      FAIL_TYPING: ${TG11_FAIL_TYPING:-0}
-      FACT: ${TG11_FACT}
-      CHAT: ${TG11_CHAT}
-
   poll:
     <<: *core
     command: [poll]
     depends_on:
       agent: {condition: service_healthy}
-      boundary: {condition: service_started}
     environment:
       <<: *core-env
       TELEGRAM_BOT_TOKEN: ${TG11_BOT}
       TELEGRAM_POLL_TIMEOUT: 2s
+      TELEGRAM_ALLOWED_CHAT_ID: ${TG11_CHAT}
 
   worker:
     <<: *core

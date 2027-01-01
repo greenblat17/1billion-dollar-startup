@@ -110,6 +110,14 @@ class Handler(BaseHTTPRequestHandler):
                 "text": INPUTS[index],
             }
             updates.append({"update_id": index + 1, "message": message})
+            if FAMILY and index == len(INPUTS) - 1:
+                other = {
+                    "message_id": 1,
+                    "chat": {"id": CHAT + 1, "type": "private"},
+                    "from": {"id": CHAT + 1, "is_bot": False},
+                    "text": "/start",
+                }
+                updates.append({"update_id": index + 2, "message": other})
         else:
             time.sleep(0.2)
         self.send(json.dumps({"ok": True, "result": updates}))

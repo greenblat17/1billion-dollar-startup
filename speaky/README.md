@@ -15,6 +15,10 @@
 
 ## Локальный запуск
 
+Для диалога через очереди Core и HTTP Agent выбери [изолированный сценарий
+или выделенного бота с OpenRouter](verification/telegram/README.md).
+Ниже описан запуск базовых сервисов без Telegram.
+
 Нужны Docker с Compose v2, Make, OpenSSL и curl. Из корня чистого checkout выполни
 `cd speaky`, затем один раз `make env`. Команда создаёт локальный `.env` по
 [шаблону](.env.example) со случайными паролями и ключом LiveKit. Существующий
