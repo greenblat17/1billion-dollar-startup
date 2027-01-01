@@ -3,8 +3,7 @@ import json
 import psycopg
 import pytest
 
-from .test_onboarding import Dialogue, application, send
-from .test_profile import ProfileAPI, facts
+from .onboarding import Dialogue, ProfileAPI, application, facts, send
 
 pytestmark = pytest.mark.usefixtures("text_env", "db")
 

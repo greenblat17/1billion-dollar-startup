@@ -1,11 +1,10 @@
 import psycopg
 import pytest
 
-from . import test_onboarding
+from . import onboarding
 from .helpers import ACK, URL, accepted
-from .test_onboarding import Dialogue, application, send
-from .test_profile import ProfileAPI, facts
-from .test_trial import Scheduling, TrialAPI, app
+from .onboarding import Dialogue, ProfileAPI, application, facts, send
+from .scheduling import Scheduling, TrialAPI
 
 pytestmark = pytest.mark.usefixtures("text_env", "db")
 
@@ -47,7 +46,7 @@ def test_summary_uses_current_profile_then_hands_off_consent(
             "Да": {"trial_intent": "accept", "trial_quote": "Да"},
         },
     )
-    dialogue.inspections[test_onboarding.REPLY] = "continuation"
+    dialogue.inspections[onboarding.REPLY] = "continuation"
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", text)
@@ -92,7 +91,7 @@ def test_accept_needs_delivered_offer_and_current_quote() -> None:
             "Понятно": {"trial_intent": "accept", "trial_quote": "Да"},
         },
     )
-    dialogue.inspections[test_onboarding.REPLY] = "continuation"
+    dialogue.inspections[onboarding.REPLY] = "continuation"
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", "/start", acknowledge=False)
@@ -191,10 +190,10 @@ def test_request_after_level_question(
     }
     if not consented:
         dialogue.readings[reply] = {"trial_intent": None}
-    with app(core, dialogue) as api:
+    with application(core, dialogue) as api:
         dialogue.inspections["Какой у тебя уровень?"] = "level"
-        monkeypatch.setattr(test_onboarding, "LEVEL", "Какой у тебя уровень?")
-        assert send(api, "1", test_onboarding.GOAL) == "Какой у тебя уровень?"
+        monkeypatch.setattr(onboarding, "LEVEL", "Какой у тебя уровень?")
+        assert send(api, "1", onboarding.GOAL) == "Какой у тебя уровень?"
         assert facts(dialogue)["step"] == "level"
         send(api, "2", reply.splitlines() if "\n" in reply else reply)
         assert db.execute(
@@ -256,15 +255,15 @@ def test_time_with_offer_reply(
             "trial_intent": None,
             "time": "invalid",
         }
-    with app(core, dialogue) as api:
+    with application(core, dialogue) as api:
         invite = "Хочешь попробовать бесплатный пробный урок?"
         dialogue.inspections[invite] = "trial"
         monkeypatch.setattr(
-            test_onboarding,
+            onboarding,
             "OFFER",
             invite,
         )
-        offer = send(api, "1", test_onboarding.GOAL, acknowledge=delivered)
+        offer = send(api, "1", onboarding.GOAL, acknowledge=delivered)
         assert facts(dialogue)["step"] == "offer_trial"
         assert not core.commands
         answer = send(api, "2", reply.splitlines() if "\n" in reply else reply)
@@ -350,7 +349,7 @@ def test_formal_invitation_can_be_declined_without_switching_to_informal(
     )
     invitation = "Хотите на бесплатный пробный урок?"
     dialogue.inspections[invitation] = "trial"
-    monkeypatch.setattr(test_onboarding, "OFFER", invitation)
+    monkeypatch.setattr(onboarding, "OFFER", invitation)
     with application(core, dialogue) as api:
         assert send(api, "1", goal) == invitation
         assert send(api, "2", refusal) == "Хорошо, отложим."
@@ -370,9 +369,9 @@ def test_detail_after_invitation_keeps_the_offer_open_until_consent(
             "Да": {"trial_intent": "accept", "trial_quote": "Да"},
         },
     )
-    dialogue.inspections[test_onboarding.REPLY] = "continuation"
+    dialogue.inspections[onboarding.REPLY] = "continuation"
     with application(core, dialogue) as api:
-        assert send(api, "1", "для работы") == test_onboarding.OFFER
+        assert send(api, "1", "для работы") == onboarding.OFFER
         assert "?" not in send(api, "2", detail)
         assert core.profile["desired_result"] == detail
         assert facts(dialogue)["trial"] == "offered"
@@ -589,7 +588,7 @@ def test_short_acceptance_depends_on_delivered_practice_invitation(
     )
     with monkeypatch.context() as patch:
         dialogue.inspections[question] = "trial_practice" if expected else "other"
-        patch.setattr(test_onboarding, "OFFER", question)
+        patch.setattr(onboarding, "OFFER", question)
         with application(core, dialogue) as api:
             assert send(api, "1", "для работы") == question
             assert db.execute(
@@ -621,7 +620,7 @@ def test_practice_invitation_requires_matching_receipt_and_action(
     )
     with monkeypatch.context() as patch:
         dialogue.inspections[PRACTICE_INVITATIONS[0]] = "trial_practice"
-        patch.setattr(test_onboarding, "OFFER", PRACTICE_INVITATIONS[0])
+        patch.setattr(onboarding, "OFFER", PRACTICE_INVITATIONS[0])
         with application(core, dialogue) as api:
             send(api, "1", "для работы", acknowledge=event != "no_ack")
         if event in ("legacy", "wrong_action"):
@@ -668,7 +667,7 @@ def test_refusal_during_a_pause_keeps_the_pause_and_has_a_short_reply(
         pause = send(api, "2", "Нет, позже")
     with application(core, dialogue) as api:
         with monkeypatch.context() as response:
-            response.setattr(test_onboarding, "DECLINED", "Хорошо, не будем.")
+            response.setattr(onboarding, "DECLINED", "Хорошо, не будем.")
             assert (
                 send(api, "3", "Не хочу начинать репетицию в чате.")
                 == "Хорошо, не будем."
@@ -784,7 +783,7 @@ def test_decline_can_include_a_request_for_phrases(
         "trial_intent": "stop" if suffix else "decline",
         "trial_quote": suffix or refusal,
     }
-    monkeypatch.setattr(test_onboarding, "DECLINED", phrases)
+    monkeypatch.setattr(onboarding, "DECLINED", phrases)
     with application(core, dialogue) as api:
         send(api, "1", "для общения")
         answer = send(api, "2", text)
@@ -794,7 +793,7 @@ def test_decline_can_include_a_request_for_phrases(
         assert db.execute(
             "SELECT asked_topics,trial_decision FROM agent.text_turns WHERE request_id='2'"
         ).fetchone() == ([], decision)
-    monkeypatch.setattr(test_onboarding, "DECLINED", "Хорошо, отложим.")
+    monkeypatch.setattr(onboarding, "DECLINED", "Хорошо, отложим.")
     with application(core, dialogue) as api:
         previous_calls = len(dialogue.requests)
         pause = send(api, "3", "/start")
@@ -834,7 +833,7 @@ def test_example_and_offer_need_a_single_clear_question(
     consent: bool,
 ) -> None:
     core = profile_ready_for_trial()
-    monkeypatch.setattr(test_onboarding, "OFFER", draft)
+    monkeypatch.setattr(onboarding, "OFFER", draft)
     dialogue = Dialogue(
         {"для работы": "work"},
         reports={"Да": {"trial_intent": "accept", "trial_quote": "Да"}},
@@ -879,10 +878,10 @@ def test_family_invitation_after_restart(
         },
     )
     dialogue.inspections[invitation] = "trial"
-    monkeypatch.setattr(test_onboarding, "OFFER", invitation)
+    monkeypatch.setattr(onboarding, "OFFER", invitation)
     dialogue.inspections[correction] = "other"
     dialogue.readings["А вы будете меня поправлять?"] = {"act": "question"}
-    monkeypatch.setattr(test_onboarding, "REPLY", correction)
+    monkeypatch.setattr(onboarding, "REPLY", correction)
     with application(core, dialogue) as api:
         assert (
             send(api, "1", "для семьи", acknowledge=event not in ("unknown", "no_ack"))

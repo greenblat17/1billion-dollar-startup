@@ -1,9 +1,18 @@
 import psycopg
 import pytest
 
-from . import test_onboarding
-from .test_onboarding import EXPERIENCE, GOAL, LEVEL, OFFER, Dialogue, application, send
-from .test_profile import ProfileAPI, facts
+from . import onboarding
+from .onboarding import (
+    EXPERIENCE,
+    GOAL,
+    LEVEL,
+    OFFER,
+    Dialogue,
+    ProfileAPI,
+    application,
+    facts,
+    send,
+)
 
 pytestmark = pytest.mark.usefixtures("text_env", "db")
 
@@ -61,7 +70,7 @@ def test_question_about_trial_is_not_consent_opportunity(
         else:
             with monkeypatch.context() as patch:
                 patch.setattr(
-                    test_onboarding,
+                    onboarding,
                     "OFFER",
                     "Во время пробного можно говорить по-русски. Понятно?",
                 )
@@ -301,10 +310,10 @@ def test_yes_to_help_after_a_loss_is_not_trial_consent(
     dialogue.readings["Да"] = {"act": "wording"}
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
-        assert send(api, "2", message) == test_onboarding.HELP
+        assert send(api, "2", message) == onboarding.HELP
         assert facts(dialogue)["step"] == "support"
     with application(core, dialogue) as api:
-        assert send(api, "3", "Да") == test_onboarding.WORDING
+        assert send(api, "3", "Да") == onboarding.WORDING
         assert facts(dialogue)["step"] == "wording"
         assert facts(dialogue)["trial"] == ("offered" if prior_offer else "intro")
         assert db.execute(
@@ -323,7 +332,7 @@ def test_an_unsolicited_sales_pitch_after_loss_is_not_delivered(
     dialogue.readings[message] = {"act": "support"}
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
-        monkeypatch.setattr(test_onboarding, "HELP", OFFER)
+        monkeypatch.setattr(onboarding, "HELP", OFFER)
         reply = send(api, "2", message)
         assert "пробн" not in reply
         assert db.execute(

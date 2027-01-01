@@ -5,72 +5,9 @@ import httpx2
 import psycopg
 import pytest
 
-from .test_onboarding import Dialogue, StudentAPI, application, send
+from .onboarding import Dialogue, ProfileAPI, application, facts, send
 
 pytestmark = pytest.mark.usefixtures("text_env", "db")
-
-
-class ProfileAPI(StudentAPI):
-    def __init__(self, fault: str = "") -> None:
-        super().__init__()
-        self.profile_fault = fault
-        self.patches: list[dict[str, Any]] = []
-        self.saved: dict[str, Any] = {}
-
-    def __call__(self, request: httpx2.Request) -> httpx2.Response:
-        if "/profile-operations/" in request.url.path:
-            key = self.patches[-1]["operation_id"]
-            assert request.url.path.endswith(key)
-            self.calls.append("lookup_profile")
-            if (
-                self.profile_fault == "before"
-                and self.calls.count("lookup_profile") == 1
-            ):
-                return httpx2.Response(
-                    202,
-                    json={"operation_id": key, "student_id": "A", "status": "running"},
-                )
-            if self.profile_fault == "unavailable":
-                return httpx2.Response(503)
-            if self.saved:
-                return httpx2.Response(200, json=self.saved)
-            return httpx2.Response(
-                404,
-                json={
-                    "request_id": "r",
-                    "correlation_id": "trace",
-                    "error": {
-                        "code": "NOT_FOUND",
-                        "message": "not found",
-                        "retryable": False,
-                    },
-                },
-            )
-        if request.method != "PATCH":
-            return super().__call__(request)
-        assert request.url.path == "/internal/core/v1/students/A/profile"
-        assert request.headers["X-Student-ID"] == "A"
-        body = json.loads(request.content)
-        assert body["execution"] == self.grant
-        self.patches.append(body)
-        self.calls.append("patch")
-        if self.profile_fault == "before" and len(self.patches) == 1:
-            raise httpx2.ReadError("lost before commit")
-        self.profile.update(body["changes"])
-        self.saved = {
-            "student_id": "A",
-            "operation_id": body["operation_id"],
-            "status": "completed",
-            "profile": self.profile.copy(),
-        }
-        if self.profile_fault == "unavailable":
-            raise httpx2.ReadError("lost after commit")
-        return httpx2.Response(200, json=self.saved)
-
-
-def facts(dialogue: Dialogue) -> dict[str, Any]:
-    prompt = dialogue.requests[-1]["messages"][0]["content"]
-    return json.loads(prompt[prompt.index("{") :])
 
 
 def test_combined_answer_and_retry(db: psycopg.Connection) -> None:

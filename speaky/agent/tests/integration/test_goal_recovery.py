@@ -19,8 +19,7 @@ from speaky_agent.infrastructure.persistence.onboarding import PostgresOnboardin
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.runtimes.livekit.session import LiveKit
 
-from .test_migrations import cli
-from .test_onboarding import (
+from .onboarding import (
     EXPERIENCE,
     GOAL,
     GREETING,
@@ -30,6 +29,7 @@ from .test_onboarding import (
     application,
     send,
 )
+from .test_migrations import cli
 
 
 @pytest.mark.usefixtures("text_env")

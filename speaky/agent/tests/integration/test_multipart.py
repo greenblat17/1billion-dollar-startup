@@ -4,8 +4,8 @@ import psycopg
 import pytest
 
 from .helpers import ACK, URL, accepted
-from .test_onboarding import GOAL, send
-from .test_trial import REQUEST, Scheduling, TrialAPI, app
+from .onboarding import GOAL, application, send
+from .scheduling import REQUEST, Scheduling, TrialAPI
 
 pytestmark = pytest.mark.usefixtures("text_env", "db")
 
@@ -27,7 +27,7 @@ def test_accept_only_the_delivered_invitation_after_restart(
     dialogue.inspections[draft] = "trial"
     dialogue.quotes[draft] = parts[1]
     dialogue.reports["да"] = dict(trial_intent="accept", trial_quote="да")
-    with app(core, dialogue) as api:
+    with application(core, dialogue) as api:
         send(api, "1", GOAL, acknowledge=False)
         original = api.get(URL + "/1").json()
         assert [m["text"] for m in original["messages"]] == parts
@@ -49,7 +49,7 @@ def test_accept_only_the_delivered_invitation_after_restart(
                 external_message_id=None,
             )
             assert api.post(ACK, json=receipt).status_code == 200
-    with app(core, dialogue) as api:
+    with application(core, dialogue) as api:
         send(api, "1", GOAL, acknowledge=False)
         assert api.get(URL + "/1").json() == original
         assert len(dialogue.requests) == len(dialogue.checks) == 2
@@ -95,7 +95,7 @@ def test_booking_depends_on_the_time_question_not_the_explanation(
     )
     dialogue.reports["да"] = dict(confirm_time_quote="да")
     dialogue.readings["да"] = dict(time="confirm")
-    with app(core, dialogue) as api:
+    with application(core, dialogue) as api:
         send(api, "1", REQUEST)
         send(api, "2", GOAL)
         send(api, "3", "18 00 мск", acknowledge=False)
@@ -120,7 +120,7 @@ def test_booking_depends_on_the_time_question_not_the_explanation(
             if event == "unknown":
                 receipt.update(outcome="unknown", external_message_id=None)
             assert api.post(ACK, json=receipt).status_code == 200
-    with app(core, dialogue) as api:
+    with application(core, dialogue) as api:
         send(api, "4", "да")
         answer = api.get(URL + "/4").json()
         send(api, "4", "да")
