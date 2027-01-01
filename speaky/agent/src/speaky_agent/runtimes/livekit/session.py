@@ -196,7 +196,9 @@ class LiveKit:
                     await onboarding.guard(applied)
                     choice = state.schedule(facts)
                     if isinstance(choice, Schedule):
-                        return [Reply(await onboarding.schedule_trial(choice))]
+                        return [
+                            Reply((await onboarding.schedule_trial(choice)).message)
+                        ]
                     issue = choice
 
                 draft = await turn.draft(issue)

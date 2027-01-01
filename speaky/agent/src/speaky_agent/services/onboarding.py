@@ -1,5 +1,6 @@
 import logging
-from typing import Protocol
+from dataclasses import dataclass
+from typing import Literal, Protocol
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -15,12 +16,18 @@ from speaky_agent.domain.onboarding import (
     WriteFailed,
 )
 from speaky_agent.domain.profile import Profile
-from speaky_agent.domain.trial import Booking, Lesson, Schedule, TrialWrite
+from speaky_agent.domain.trial import Booking, Lesson, Rejection, Schedule, TrialWrite
 from speaky_agent.domain.turn import Claim
 
 from .context import Core, Scope
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class TrialResult:
+    code: Rejection | Literal["CONFIRMED", "UNKNOWN", "IN_PROGRESS"]
+    message: str
 
 
 class OnboardingStore(Protocol):
@@ -149,10 +156,10 @@ class Onboarding:
             return None
         try:
             if booking.lesson_id is not None:
-                return await self._confirmation(booking)
+                return (await self._confirmation(booking)).message
             lesson = await self.core.trial_result(self.scope, booking.command)
             if lesson is not None:
-                return await self._confirmed(booking.command, lesson)
+                return (await self._confirmed(booking.command, lesson)).message
             self._missing_trial = booking.command
             return None
         except WriteFailed:
@@ -163,7 +170,7 @@ class Onboarding:
             await self.store.resolve_trial(self.claim, self._missing_trial, None)
             self._missing_trial = None
 
-    async def schedule_trial(self, schedule: Schedule) -> str:
+    async def schedule_trial(self, schedule: Schedule) -> TrialResult:
         write = self._missing_trial
         if write is not None and write.schedule == schedule:
             self._missing_trial = None
@@ -173,9 +180,9 @@ class Onboarding:
         try:
             return await self._book(write)
         except WriteFailed:
-            return UNRESOLVED
+            return TrialResult("UNKNOWN", UNRESOLVED)
 
-    async def _book(self, write: TrialWrite) -> str:
+    async def _book(self, write: TrialWrite) -> TrialResult:
         self.scope.check_active()
         execution = await self.store.trial_execution(
             self.claim, write, register=self._grant is None
@@ -195,34 +202,47 @@ class Onboarding:
             return await self._confirmed(write, result)
         await self.store.resolve_trial(self.claim, write, None)
         if result == "TRIAL_USED":
-            return "Пробный урок уже использован. Новую запись создать не могу."
+            return TrialResult(
+                result, "Пробный урок уже использован. Новую запись создать не могу."
+            )
         if result == "LESSON_CONFLICT":
-            return "Это время занято. Когда ещё удобно провести пробный урок?"
-        return "На это время записаться не получилось. Какие дата, время и часовой пояс подойдут?"
+            return TrialResult(
+                result, "Это время занято. Когда ещё удобно провести пробный урок?"
+            )
+        return TrialResult(
+            result,
+            "На это время записаться не получилось. Какие дата, время и часовой пояс подойдут?",
+        )
 
-    async def _confirmed(self, write: TrialWrite, lesson: Lesson) -> str:
+    async def _confirmed(self, write: TrialWrite, lesson: Lesson) -> TrialResult:
         await self.store.resolve_trial(self.claim, write, lesson.lesson_id)
         booking = await self.store.booking(self.claim)
         if booking is None:
             raise RuntimeError("Missing confirmed booking")
         return await self._confirmation(booking)
 
-    async def _confirmation(self, booking: Booking) -> str:
+    async def _confirmation(self, booking: Booking) -> TrialResult:
         current = await self.core.current_trial(self.scope)
         if current is None or current.lesson_id != booking.lesson_id:
-            return "Не могу подтвердить актуальное время пробного урока."
+            return TrialResult(
+                "UNKNOWN", "Не могу подтвердить актуальное время пробного урока."
+            )
         if current.status == "in_progress":
-            return "Пробный урок уже идёт."
+            return TrialResult("IN_PROGRESS", "Пробный урок уже идёт.")
         local = current.schedule.starts_at.astimezone(
             ZoneInfo(current.schedule.timezone)
         )
         when = f"{local:%d.%m.%Y в %H:%M} ({current.schedule.timezone})"
         if booking.completed_at is not None:
-            return f"Пробный урок запланирован на {when}."
+            return TrialResult("CONFIRMED", f"Пробный урок запланирован на {when}.")
         if booking.final_message_id is not None:
-            return f"В расписании уже есть пробный урок на {when}."
+            return TrialResult(
+                "CONFIRMED", f"В расписании уже есть пробный урок на {when}."
+            )
         self.final_workflow_id = booking.workflow_id
-        return f"Запись на пробный урок подтверждена! Встречаемся {when}."
+        return TrialResult(
+            "CONFIRMED", f"Запись на пробный урок подтверждена! Встречаемся {when}."
+        )
 
 
 UNRESOLVED = "Пока не удалось проверить запись на пробный урок. Повторить проверку можно через /start."
