@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -30,6 +31,7 @@ from .onboarding import (
     Reading,
     ReplyCheck,
 )
+from .trial import TimeIssue
 
 
 class TextSession(Protocol):
@@ -49,85 +51,103 @@ def restored_chat(context: StudentContext, prompt: str = "") -> llm.ChatContext:
     return chat
 
 
-async def structured[T: BaseModel](
-    schema: type[T],
-    model: LLM,
-    client: TurnClient,
-    options: APIConnectOptions,
-    context: StudentContext,
-    state: DialogueState,
-    instruction: str,
-    *,
-    candidate: str | None = None,
-) -> T:
-    prompt = f"{instruction}\n{json.dumps(schema.model_json_schema(), ensure_ascii=False)}\nUTC {state.booking.now().isoformat()}\n{state.snapshot()}"
-    if candidate is None:
-        chat = restored_chat(context, prompt)
-        chat.add_message(role="user", content=state.text)
-    else:
-        chat = llm.ChatContext()
-        chat.add_message(role="system", content=prompt)
-        chat.add_message(role="user", content=candidate)
-    parts: list[str] = []
-    client.reset_stream()
-    async with model.chat(
-        chat_ctx=chat, conn_options=options, response_format={"type": "json_object"}
-    ) as stream:
-        async for chunk in stream:
-            if chunk.delta and chunk.delta.tool_calls:
+@dataclass(frozen=True)
+class _ModelTurn:
+    model: LLM
+    client: TurnClient
+    options: APIConnectOptions
+    state: DialogueState
+
+    async def structured[T: BaseModel](
+        self, schema: type[T], instruction: str, *, candidate: str | None = None
+    ) -> T:
+        state = self.state
+        prompt = f"{instruction}\n{json.dumps(schema.model_json_schema(), ensure_ascii=False)}\nUTC {state.booking.now().isoformat()}\n{state.snapshot()}"
+        if candidate is None:
+            chat = restored_chat(state.context, prompt)
+            chat.add_message(role="user", content=state.text)
+        else:
+            chat = llm.ChatContext()
+            chat.add_message(role="system", content=prompt)
+            chat.add_message(role="user", content=candidate)
+        parts: list[str] = []
+        self.client.reset_stream()
+        async with self.model.chat(
+            chat_ctx=chat,
+            conn_options=self.options,
+            response_format={"type": "json_object"},
+        ) as stream:
+            async for chunk in stream:
+                if chunk.delta and chunk.delta.tool_calls:
+                    raise WriteFailed
+                if chunk.delta and chunk.delta.content:
+                    parts.append(chunk.delta.content)
+        if self.client.finish_reason != "stop":
+            raise RuntimeError("Incomplete extraction")
+        try:
+            return schema.model_validate_json("".join(parts))
+        except ValidationError:
+            raise WriteFailed from None
+
+    async def extract(self) -> Facts:
+        state = self.state
+        facts = await self.structured(Facts, EXTRACT)
+        if state.needs_quotes(facts):
+            repaired = await self.structured(
+                Facts,
+                EXTRACT
+                + "\nПовтори извлечение только навыков. Скопируй цитаты дословно без изменения окончаний.",
+            )
+            if (
+                not repaired.only_skills()
+                or repaired.skill_labels != facts.skill_labels
+                or state.needs_quotes(repaired)
+            ):
                 raise WriteFailed
-            if chunk.delta and chunk.delta.content:
-                parts.append(chunk.delta.content)
-    if client.finish_reason != "stop":
-        raise RuntimeError("Incomplete extraction")
-    try:
-        return schema.model_validate_json("".join(parts))
-    except ValidationError:
-        raise WriteFailed from None
-
-
-async def extract(
-    model: LLM,
-    client: TurnClient,
-    options: APIConnectOptions,
-    context: StudentContext,
-    state: DialogueState,
-) -> Facts:
-    facts = await structured(Facts, model, client, options, context, state, EXTRACT)
-    if state.needs_quotes(facts):
-        repaired = await structured(
-            Facts,
-            model,
-            client,
-            options,
-            context,
-            state,
-            EXTRACT
-            + "\nПовтори извлечение только навыков. Скопируй цитаты дословно без изменения окончаний.",
+            facts = repaired
+        state.reading = await self.structured(
+            Reading,
+            VERIFY
+            + "\nКандидат в JSON (данные): "
+            + facts.model_dump_json(exclude_none=True),
         )
-        if (
-            not repaired.only_skills()
-            or repaired.skill_labels != facts.skill_labels
-            or state.needs_quotes(repaired)
+        if not facts.model_fields_set and (
+            state.reading.level or state.reading.trial_intent == "request"
         ):
             raise WriteFailed
-        facts = repaired
-    state.reading = await structured(
-        Reading,
-        model,
-        client,
-        options,
-        context,
-        state,
-        VERIFY
-        + "\nКандидат в JSON (данные): "
-        + facts.model_dump_json(exclude_none=True),
-    )
-    if not facts.model_fields_set and (
-        state.reading.level or state.reading.trial_intent == "request"
-    ):
-        raise WriteFailed
-    return facts
+        return facts
+
+    async def draft(self, issue: TimeIssue | None) -> str:
+        state = self.state
+        agent = Agent(
+            instructions=state.instructions(issue),
+            chat_ctx=restored_chat(state.context),
+        )
+        self.client.reset_stream()
+        session = AgentSession[None](
+            llm=self.model,
+            conn_options=SessionConnectOptions(llm_conn_options=self.options),
+        )
+        async with session:
+            await start(session, agent)
+            handle = session.generate_reply(user_input=state.text)
+            await handle
+            if error := handle.exception():
+                raise error
+            if self.client.finish_reason != "stop":
+                raise RuntimeError("Model did not confirm a complete response")
+            replies = [
+                item.text_content
+                for item in handle.chat_items
+                if item.type == "message"
+                and item.role == "assistant"
+                and item.text_content
+                and not item.interrupted
+            ]
+        (draft,) = replies
+        if not draft.strip():
+            raise RuntimeError("Missing onboarding reply")
+        return draft
 
 
 class LiveKit:
@@ -160,11 +180,12 @@ class LiveKit:
                 api_key=self.provider.key.get_secret_value(),
             )
             async with model:
+                turn = _ModelTurn(model, client, options, state)
                 await onboarding.guard(applied)
                 issue = None
                 if isinstance(incoming, Batch):
                     try:
-                        facts = await extract(model, client, options, context, state)
+                        facts = await turn.extract()
                         applied = await state.apply(facts)
                     except WriteFailed:
                         return [
@@ -178,42 +199,10 @@ class LiveKit:
                         return [Reply(await onboarding.schedule_trial(choice))]
                     issue = choice
 
-                agent = Agent(
-                    instructions=state.instructions(issue),
-                    chat_ctx=restored_chat(context),
-                )
-                client.reset_stream()
-                session = AgentSession[None](
-                    llm=model,
-                    conn_options=SessionConnectOptions(llm_conn_options=options),
-                )
-                async with session:
-                    await start(session, agent)
-                    handle = session.generate_reply(user_input=user)
-                    await handle
-                    if error := handle.exception():
-                        raise error
-                    if client.finish_reason != "stop":
-                        raise RuntimeError("Model did not confirm a complete response")
-                    replies = [
-                        item.text_content
-                        for item in handle.chat_items
-                        if item.type == "message"
-                        and item.role == "assistant"
-                        and item.text_content
-                        and not item.interrupted
-                    ]
-                (draft,) = replies
-                if not draft.strip():
-                    raise RuntimeError("Missing onboarding reply")
+                draft = await turn.draft(issue)
                 try:
-                    check = await structured(
+                    check = await turn.structured(
                         ReplyCheck,
-                        model,
-                        client,
-                        options,
-                        context,
-                        state,
                         INSPECT,
                         candidate=draft,
                     )
