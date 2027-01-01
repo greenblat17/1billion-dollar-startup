@@ -97,21 +97,22 @@ func parseProfileChanges(raw json.RawMessage) (entity.ProfileChanges, bool) {
 		SelfReportedCEFR: (*string)(cefr), Experience: input.Experience, PreferredAddress: input.PreferredAddress,
 		DesiredResult: input.DesiredResult, Deadline: input.Deadline, Availability: input.Availability,
 	}}
-	if _, present := fields["self_reported_skills"]; present {
-		if input.SelfReportedSkills == nil {
+	if _, present := fields["self_reported_skills"]; !present {
+		return changes, true
+	}
+	if input.SelfReportedSkills == nil {
+		return entity.ProfileChanges{}, false
+	}
+	skills := *input.SelfReportedSkills
+	changes.SelfReportedSkills = make([]entity.SelfReportedSkill, len(skills))
+	seen := make(map[entity.SelfReportedSkill]bool, len(skills))
+	for i, item := range skills {
+		skill := entity.SelfReportedSkill{Skill: string(item.Skill), Assessment: string(item.Assessment), Description: item.Description}
+		if !item.Skill.Valid() || !item.Assessment.Valid() || !validProfileText(item.Description) || seen[skill] {
 			return entity.ProfileChanges{}, false
 		}
-		skills := *input.SelfReportedSkills
-		changes.SelfReportedSkills = make([]entity.SelfReportedSkill, len(skills))
-		seen := make(map[entity.SelfReportedSkill]bool, len(skills))
-		for i, item := range skills {
-			skill := entity.SelfReportedSkill{Skill: string(item.Skill), Assessment: string(item.Assessment), Description: item.Description}
-			if !item.Skill.Valid() || !item.Assessment.Valid() || !validProfileText(item.Description) || seen[skill] {
-				return entity.ProfileChanges{}, false
-			}
-			seen[skill] = true
-			changes.SelfReportedSkills[i] = skill
-		}
+		seen[skill] = true
+		changes.SelfReportedSkills[i] = skill
 	}
 	return changes, true
 }

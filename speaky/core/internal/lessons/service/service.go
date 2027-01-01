@@ -60,7 +60,7 @@ func (s *Service) ScheduleTrial(ctx context.Context, id students.StudentID, op s
 		if !errors.Is(err, students.ErrNotFound) {
 			return err
 		}
-		if current != execution || !current.Deadline.After(time.Now()) {
+		if !current.Authorizes(execution, time.Now()) {
 			return students.ErrForbidden
 		}
 		profile, err := s.students.GetContext(ctx, id)
