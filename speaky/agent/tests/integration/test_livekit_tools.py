@@ -1,18 +1,34 @@
 import json
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Literal, Protocol
 
 import httpx2
 import psycopg
 import pytest
-from livekit.agents import Agent, FunctionToolsExecutedEvent
+from livekit.agents import AgentSession, FunctionToolsExecutedEvent
+from livekit.agents.voice import SpeechHandle
 
 from speaky_agent.runtimes.livekit import session
 
 from .helpers import URL
-from .onboarding import GOAL, Dialogue, ProfileAPI, application, send
+from .onboarding import CLARIFY, GOAL, LEVEL, Dialogue, ProfileAPI, application, send
 from .scheduling import AGREED, COMBINED, REQUEST, Scheduling, TrialAPI
 
 pytestmark = pytest.mark.usefixtures("text_env", "db")
+
+
+class ToolEvents(Protocol):
+    def on(
+        self,
+        event: Literal["function_tools_executed"],
+        callback: Callable[[FunctionToolsExecutedEvent], None],
+    ) -> object: ...
+
+
+def watch(
+    sdk: ToolEvents, callback: Callable[[FunctionToolsExecutedEvent], None]
+) -> None:
+    sdk.on("function_tools_executed", callback)
 
 
 @pytest.mark.parametrize(
@@ -24,16 +40,11 @@ pytestmark = pytest.mark.usefixtures("text_env", "db")
         "broken_json",
         "text",
         "identity",
-        "verification",
+        "invalid_category",
     ],
 )
 def test_invalid_command_has_no_effect(fault: str, db: psycopg.Connection) -> None:
     class InvalidProvider(Dialogue):
-        def check(self, prompt: str, text: str) -> dict[str, Any]:
-            if fault == "verification":
-                return {}
-            return super().check(prompt, text)
-
         @staticmethod
         def stream(delta: dict[str, Any], reason: str) -> httpx2.Response:
             if calls := delta.get("tool_calls"):
@@ -50,6 +61,10 @@ def test_invalid_command_has_no_effect(fault: str, db: psycopg.Connection) -> No
                 elif fault == "text":
                     delta = dict(role="assistant", content=function["arguments"])
                     reason = "stop"
+                elif fault == "invalid_category":
+                    function["arguments"] = json.dumps(
+                        dict(category="invalid", goal_quote=GOAL)
+                    )
                 elif fault == "identity":
                     function["arguments"] = json.dumps(
                         dict(
@@ -62,7 +77,9 @@ def test_invalid_command_has_no_effect(fault: str, db: psycopg.Connection) -> No
 
     dialogue, core = InvalidProvider(), ProfileAPI()
     with application(core, dialogue) as api:
-        assert "Не удалось подтвердить" in send(api, "1", GOAL)
+        assert send(api, "1", GOAL) == (
+            session.INVALID_REPLY if fault == "text" else session.INVALID_WRITE
+        )
     assert not core.calls and not core.writes and not core.patches
     assert db.execute(
         "SELECT goal_call_id, profile_call_id, trial_operation_id FROM agent.text_turns"
@@ -85,9 +102,7 @@ def test_booking_requires_the_agreed_time_and_a_fresh_sdk_call(
                 elif fault == "old_tool":
                     return super().call("record_profile", {"experience": "Для работы"})
                 else:
-                    return self.stream(
-                        {"role": "assistant", "content": "Вы записаны!"}, "stop"
-                    )
+                    return self.reply("Вы записаны!")
             return super().call(name, arguments)
 
     dialogue, core = AlteredBooking(), TrialAPI()
@@ -135,25 +150,40 @@ def test_sdk_booking_result_matches_core(
     loss: str, code: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     observed: list[tuple[str, dict[str, Any]]] = []
-    start = session.start
+    generate = AgentSession[None].generate_reply
 
     def capture(event: FunctionToolsExecutedEvent) -> None:
         for call, output in event.zipped():
             observed.append((call.name, json.loads(output.output)))
 
-    async def observe(sdk: session.TextSession, agent: Agent) -> None:
-        sdk.on("function_tools_executed", capture)
-        await start(sdk, agent)
+    def observe(sdk: AgentSession[None], **kwargs: Any) -> SpeechHandle:
+        watch(sdk, capture)
+        return generate(sdk, **kwargs)
 
-    monkeypatch.setattr(session, "start", observe)
+    monkeypatch.setattr(AgentSession, "generate_reply", observe)
+
+    class UntrustedContinuation(Scheduling):
+        def reply(self, text: str) -> httpx2.Response:
+            return super().reply("Вы записаны на 21:00!")
+
     core = TrialAPI(loss)
-    with application(core, Scheduling()) as api:
+    dialogue = UntrustedContinuation()
+    with application(core, dialogue) as api:
         text = send(api, "1", COMBINED)
+        assert "21:00" not in text
         assert bool(api.get(URL + "/1").json()["final_message_id"]) == (
             code == "CONFIRMED"
         )
     assert len(core.commands) == 1
     first, last = observed
+    assert len(dialogue.requests) == 3
+    assert [
+        json.loads(m["content"])["code"]
+        for m in dialogue.requests[-1]["messages"]
+        if m["role"] == "tool"
+    ] == ["SAVED", code]
+    assert not dialogue.requests[-1].get("tools")
+
     assert first[0] == "save_goal" and first[1]["code"] == "SAVED"
     assert last == (
         "schedule_trial_lesson",
@@ -168,12 +198,14 @@ def test_sdk_booking_result_matches_core(
 @pytest.mark.parametrize(
     ("intent", "decision"), [("stop", "stopped"), ("decline", "declined")]
 )
-def test_verified_pause_revokes_consent_even_when_the_model_omits_the_tool(
+def test_sdk_pause_revokes_consent_across_restart(
     intent: str, decision: str, db: psycopg.Connection
 ) -> None:
     core, dialogue = TrialAPI(), Scheduling()
     text = "Остановись." if intent == "stop" else "Не хочу урок."
-    dialogue.readings[text] = {"trial_intent": intent, "trial_quote": text}
+    dialogue.reports.setdefault(text, {}).update(
+        {"trial_intent": intent, "trial_quote": text}
+    )
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
         send(api, "2", REQUEST)
@@ -186,4 +218,42 @@ def test_verified_pause_revokes_consent_even_when_the_model_omits_the_tool(
     assert not core.commands
     assert db.execute(
         "SELECT trial_decision,profile_call_id FROM agent.text_turns WHERE request_id='3'"
-    ).fetchone() == (decision, None)
+    ).fetchone() == (decision, "call-5")
+
+
+@pytest.mark.parametrize("with_goal", [False, True])
+def test_sdk_owns_the_turn(monkeypatch: pytest.MonkeyPatch, with_goal: bool) -> None:
+    trace: list[str] = []
+    generate = AgentSession[None].generate_reply
+
+    def observe(sdk: AgentSession[None], **kwargs: Any) -> SpeechHandle:
+        trace.append("generate_reply")
+
+        def executed(event: FunctionToolsExecutedEvent) -> None:
+            for call, output in event.zipped():
+                trace.append(f"{call.name} → {json.loads(output.output)['code']}")
+
+        watch(sdk, executed)
+        return generate(sdk, **kwargs)
+
+    class TracedDialogue(Dialogue):
+        async def handle_async_request(
+            self, request: httpx2.Request
+        ) -> httpx2.Response:
+            if request.method == "POST":
+                messages = json.loads(await request.aread())["messages"]
+                trace.append("LLM ← " + messages[-1]["role"])
+            return await super().handle_async_request(request)
+
+    monkeypatch.setattr(AgentSession, "generate_reply", observe)
+    core, dialogue = ProfileAPI(), TracedDialogue()
+    text = GOAL if with_goal else "Хочу говорить свободно"
+    with application(core, dialogue) as api:
+        answer = send(api, "1", text)
+        assert answer == (LEVEL if with_goal else CLARIFY)
+        assert send(api, "1", text) == answer
+    assert len(core.writes) == int(with_goal)
+    assert trace == ["generate_reply", "LLM ← user"] + (
+        ["save_goal → SAVED", "LLM ← tool"] if with_goal else []
+    )
+    print(" → ".join([*trace, answer]))

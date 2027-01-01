@@ -24,9 +24,11 @@ def test_accept_only_the_delivered_invitation_after_restart(
     ]
     draft = "\n\n".join(parts)
     dialogue.replies[GOAL] = draft
-    dialogue.inspections[draft] = "trial"
+    dialogue.topics[draft] = "trial"
     dialogue.quotes[draft] = parts[1]
-    dialogue.reports["да"] = dict(trial_intent="accept", trial_quote="да")
+    dialogue.reports["да"] = dict(
+        trial_intent="accept", trial_quote="да", invitation_quote=parts[1]
+    )
     with application(core, dialogue) as api:
         send(api, "1", GOAL, acknowledge=False)
         original = api.get(URL + "/1").json()
@@ -52,7 +54,7 @@ def test_accept_only_the_delivered_invitation_after_restart(
     with application(core, dialogue) as api:
         send(api, "1", GOAL, acknowledge=False)
         assert api.get(URL + "/1").json() == original
-        assert len(dialogue.requests) == len(dialogue.checks) == 2
+        assert len(dialogue.requests) == 2
         delivered = event in ("all", "question_only", "late")
         if delivered:
             for _ in range(2):
@@ -80,7 +82,7 @@ def test_booking_depends_on_the_time_question_not_the_explanation(
     draft = question + "\n\nУрок займёт около двадцати минут."
     dialogue.replies["18 00 мск"] = draft
     dialogue.quotes[draft] = question
-    dialogue.inspections[draft] = "confirm_time"
+    dialogue.topics[draft] = "confirm_time"
     dialogue.proposals[draft] = dict(
         proposed_at="2030-01-02T18:00:00+03:00", proposed_zone="Europe/Moscow"
     )
@@ -94,7 +96,6 @@ def test_booking_depends_on_the_time_question_not_the_explanation(
         )
     )
     dialogue.reports["да"] = dict(confirm_time_quote="да")
-    dialogue.readings["да"] = dict(time="confirm")
     with application(core, dialogue) as api:
         send(api, "1", REQUEST)
         send(api, "2", GOAL)

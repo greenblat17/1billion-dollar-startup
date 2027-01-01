@@ -33,12 +33,13 @@ def test_goal_without_clear_new_self_assessment_keeps_profile(text: str) -> None
 
 def test_goal_level_does_not_replace_explicit_retraction_or_other_changes() -> None:
     text = "Для работы. Школа. Мой уровень B1 больше не актуален."
-    state = state_for(text, level="retract", level_quote="больше не актуален")
+    state = state_for(text)
     _, answer = state.answer(
         Facts(
             category="work",
             goal_quote="Для работы",
             level="retract",
+            level_quote="больше не актуален",
             experience="Школа",
         )
     )
@@ -47,6 +48,8 @@ def test_goal_level_does_not_replace_explicit_retraction_or_other_changes() -> N
 
 
 def test_goal_with_a_single_cyrillic_self_assessment() -> None:
-    state = state_for("Для работы, мой уровень с1.", level="C1", level_quote="с1")
-    _, answer = state.answer(Facts(category="work", goal_quote="Для работы"))
+    state = state_for("Для работы, мой уровень с1.")
+    _, answer = state.answer(
+        Facts(category="work", goal_quote="Для работы", level="C1", level_quote="с1")
+    )
     assert answer.changes == {"self_reported_cefr": "C1"}

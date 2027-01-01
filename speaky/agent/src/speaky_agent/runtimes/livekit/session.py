@@ -1,64 +1,61 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Protocol
 
 from livekit.agents import (
     Agent,
     AgentSession,
     APIConnectOptions,
     FlushSentinel,
-    FunctionToolsExecutedEvent,
     ModelSettings,
     SessionConnectOptions,
     llm,
 )
+from livekit.agents.voice import SpeechHandle
 from livekit.plugins.openai import LLM
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from speaky_agent.domain.history import Question
-from speaky_agent.domain.onboarding import Stage, WriteFailed
 from speaky_agent.domain.profile import NextStep, StudentContext
 from speaky_agent.domain.trial import Schedule
 from speaky_agent.domain.turn import Batch, Reply, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter, TurnClient
-from speaky_agent.prompts.onboarding import (
-    BOOK_TRIAL,
-    EXTRACT,
-    EXTRACT_TOOLS,
-    INSPECT,
-    VERIFY,
-)
 from speaky_agent.services.onboarding import Onboarding, TrialResult
 
-from .onboarding import (
-    DialogueState,
-    Facts,
-    Reading,
-    ReplyCheck,
-)
-from .tools import OnboardingTools, TrialArguments
+from .onboarding import DialogueState, Draft
+from .tools import OnboardingTools
 
 
 class TextSession(Protocol):
     async def start(self, *, agent: Agent, record: bool) -> None: ...
-    def on(
-        self,
-        event: Literal["function_tools_executed"],
-        callback: Callable[[FunctionToolsExecutedEvent], None],
-    ) -> object: ...
-
-
-async def start(session: TextSession, agent: Agent) -> None:
-    session.on("function_tools_executed", lambda event: event.cancel_tool_reply())
-    await session.start(agent=agent, record=False)
+    def generate_reply(self, *, user_input: str) -> SpeechHandle: ...
 
 
 class _TextAgent(Agent):
     client: TurnClient
+    actions: OnboardingTools
     invalid_call = False
+
+    @classmethod
+    def create(
+        cls, client: TurnClient, actions: OnboardingTools, *, writable: bool
+    ) -> "_TextAgent":
+        agent = cls(
+            chat_ctx=restored_chat(actions.state.context),
+            instructions=actions.state.instructions(tools=writable),
+            tools=[
+                actions.save_goal,
+                actions.record_profile,
+                actions.schedule_trial_lesson,
+            ]
+            if writable
+            else [],
+        )
+        agent.client = client
+        agent.actions = actions
+        return agent
 
     async def llm_node(
         self,
@@ -66,6 +63,11 @@ class _TextAgent(Agent):
         tools: list[llm.Tool],
         model_settings: ModelSettings,
     ) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
+        # LiveKit snapshots the registered tools for the entire speech handle.
+        # Limit the provider to the current stage on each SDK continuation.
+        await self.actions.state.workflow.guard(self.actions.applied)
+        tools = [tool for tool in tools if tool.id in self.actions.allowed]
+        self.client.reset_stream()
         # LiveKit starts tools while streaming and repairs malformed JSON. Only
         # release a complete, single command to the SDK for execution.
         chunks = [
@@ -80,7 +82,11 @@ class _TextAgent(Agent):
             if isinstance(chunk, llm.ChatChunk) and chunk.delta
         ]
         calls = [call for delta in deltas for call in delta.tool_calls]
-        if calls or self.client.finish_reason == "tool_calls":
+        if (
+            calls
+            or self.client.has_tool_delta
+            or self.client.finish_reason == "tool_calls"
+        ):
             if (
                 len(calls) != 1
                 or self.client.finish_reason != "tool_calls"
@@ -101,201 +107,51 @@ class _TextAgent(Agent):
             yield chunk
 
 
-def restored_chat(context: StudentContext, prompt: str = "") -> llm.ChatContext:
+def restored_chat(context: StudentContext) -> llm.ChatContext:
     chat = llm.ChatContext()
-    if prompt:
-        chat.add_message(role="system", content=prompt)
     for item in context.history:
         chat.add_message(role=item.role, content=item.text)
     return chat
 
 
-@dataclass(frozen=True)
-class _ModelTurn:
-    model: LLM
-    client: TurnClient
-    options: APIConnectOptions
-    state: DialogueState
-
-    async def structured[T: BaseModel](
-        self, schema: type[T], instruction: str, *, candidate: str | None = None
-    ) -> T:
-        state = self.state
-        schema_json = json.dumps(schema.model_json_schema(), ensure_ascii=False)
-        prompt = state.with_snapshot(f"{instruction}\n{schema_json}")
-        if candidate is None:
-            chat = restored_chat(state.context, prompt)
-            chat.add_message(role="user", content=state.text)
-        else:
-            chat = llm.ChatContext()
-            chat.add_message(role="system", content=prompt)
-            chat.add_message(role="user", content=candidate)
-        parts: list[str] = []
-        self.client.reset_stream()
-        async with self.model.chat(
-            chat_ctx=chat,
-            conn_options=self.options,
-            response_format={"type": "json_object"},
-        ) as stream:
-            async for chunk in stream:
-                if chunk.delta and chunk.delta.tool_calls:
-                    raise WriteFailed
-                if chunk.delta and chunk.delta.content:
-                    parts.append(chunk.delta.content)
-        if self.client.finish_reason != "stop":
-            raise RuntimeError("Incomplete extraction")
-        try:
-            return schema.model_validate_json("".join(parts))
-        except ValidationError:
-            raise WriteFailed from None
-
-    async def verify(self, facts: Facts) -> Facts:
-        state = self.state
-        if state.needs_quotes(facts):
-            repaired = await self.structured(
-                Facts,
-                EXTRACT
-                + "\nПовтори извлечение только навыков. Скопируй цитаты дословно без изменения окончаний.",
-            )
-            if (
-                not repaired.only_skills()
-                or repaired.skill_labels != facts.skill_labels
-                or state.needs_quotes(repaired)
-            ):
-                raise WriteFailed
-            facts = repaired
-        state.reading = await self.structured(
-            Reading,
-            VERIFY
-            + "\nКандидат в JSON (данные): "
-            + facts.model_dump_json(exclude_none=True),
-        )
-        if not facts.model_fields_set and (
-            state.reading.level or state.reading.trial_intent == "request"
-        ):
-            raise WriteFailed
-        return facts
-
-    async def respond(self, applied: Stage, *, can_write: bool) -> list[Reply]:
-        state = self.state
-        tools = OnboardingTools(state, applied, self.verify)
-        agent = _TextAgent(
-            chat_ctx=restored_chat(state.context),
-            instructions=(
-                state.with_snapshot(EXTRACT_TOOLS)
-                if can_write
-                else state.instructions()
-            ),
-            tools=[tools.save_goal, tools.record_profile] if can_write else [],
-        )
-        agent.client = self.client
-        session = AgentSession[None](
-            llm=self.model,
-            conn_options=SessionConnectOptions(llm_conn_options=self.options),
-        )
-        async with session:
-            await start(session, agent)
-            await state.workflow.guard(applied)
-            try:
-                items = await self._generate(session, agent, tools, initial=True)
-                if can_write:
-                    await self._after_intake(agent, tools, items)
-                    items = await self._generate(session, agent, tools, initial=False)
-            except WriteFailed:
-                return [Reply(INVALID_BOOKING if tools.booking else INVALID_WRITE)]
-            if isinstance(tools.booking, TrialResult):
-                return [Reply(tools.booking.message)]
-            if isinstance(tools.booking, Schedule):
-                return [Reply(INVALID_BOOKING)]
-            if self.client.finish_reason != "stop":
-                raise RuntimeError("Model did not confirm a complete response")
-            draft = _text(items)
-        try:
-            check = await self.structured(ReplyCheck, INSPECT, candidate=draft)
-        except WriteFailed:
-            return [Reply(INVALID_REPLY)]
-        return prepare_reply(
-            draft,
-            check,
-            state.step,
-            answer_only=state.action in ("support", "wording"),
-            proposal=state.booking.proposal,
-        )
-
-    async def _after_intake(
-        self, agent: _TextAgent, tools: OnboardingTools, items: list[llm.ChatItem]
-    ) -> None:
-        state = self.state
-        # Keep the SDK call and its output together, but never turn an empty
-        # extraction into a student-visible assistant message.
-        if tools.facts is not None:
-            facts = tools.facts
-            history = agent.chat_ctx.copy(
-                exclude_instructions=True, exclude_config_update=True
-            )
-        else:
-            if (
-                self.client.finish_reason != "stop"
-                or any(item.type == "function_call" for item in items)
-                or not items
-                or _text(items).strip() != "{}"
-            ):
-                raise WriteFailed
-            facts = await self.verify(Facts())
-            _, answer = state.answer(facts)
-            if answer.trial_decision in ("declined", "stopped"):
-                await state.workflow.pause(answer.trial_decision, tools.applied)
-                state.trial = answer.trial_decision
-            history = restored_chat(state.context)
-            history.add_message(role="user", content=state.text)
-
-        choice = state.schedule(facts)
-        enabled: list[llm.Tool | llm.Toolset] = []
-        if isinstance(choice, Schedule):
-            tools.booking = choice
-            args = TrialArguments(starts_at=choice.starts_at, timezone=choice.timezone)
-            instructions = f"{BOOK_TRIAL}\n{args.model_dump_json()}"
-            enabled.append(tools.schedule_trial_lesson)
-        else:
-            instructions = state.instructions(choice)
-        await agent.update_instructions(instructions)
-        await agent.update_tools(enabled)
-        await agent.update_chat_ctx(history, exclude_invalid_function_calls=False)
-        if agent.instructions != instructions or {tool.id for tool in agent.tools} != {
-            tool.id for tool in enabled
-        }:
-            raise RuntimeError("Incomplete onboarding configuration")
-        await state.workflow.guard(tools.applied)
-
-    async def _generate(
-        self,
-        session: AgentSession[None],
-        agent: _TextAgent,
-        tools: OnboardingTools,
-        *,
-        initial: bool,
-    ) -> list[llm.ChatItem]:
-        self.client.reset_stream()
-        if initial:
-            handle = session.generate_reply(user_input=self.state.text)
-        elif isinstance(tools.booking, Schedule):
-            handle = session.generate_reply(tool_choice="required")
-        else:
-            handle = session.generate_reply()
-        try:
-            await handle
-        except asyncio.CancelledError:
-            if tools.active:
-                tools.active.cancel()
-            raise
-        if error := handle.exception():
-            raise error
-        if agent.invalid_call:
-            raise WriteFailed
-        items = list(handle.chat_items)
-        if any(item.type == "function_call_output" and item.is_error for item in items):
-            raise RuntimeError("Onboarding tool execution failed")
-        return items
+async def respond(session: TextSession, agent: _TextAgent) -> list[Reply]:
+    actions = agent.actions
+    state = actions.state
+    await session.start(agent=agent, record=False)
+    handle = session.generate_reply(user_input=state.text)
+    try:
+        await handle
+    except asyncio.CancelledError:
+        if actions.active:
+            actions.active.cancel()
+        raise
+    if error := handle.exception():
+        raise error
+    items = list(handle.chat_items)
+    if any(item.type == "function_call_output" and item.is_error for item in items):
+        raise RuntimeError("Onboarding tool execution failed")
+    if isinstance(actions.booking, TrialResult):
+        return [Reply(actions.booking.message)]
+    if isinstance(actions.booking, Schedule):
+        return [Reply(INVALID_BOOKING)]
+    if (
+        agent.invalid_call
+        or actions.failed
+        or (actions.retry_skills and not actions.recorded)
+    ):
+        return [Reply(INVALID_WRITE)]
+    if agent.client.finish_reason != "stop":
+        raise RuntimeError("Model did not confirm a complete response")
+    try:
+        draft = Draft.model_validate_json(_text(items))
+    except ValidationError:
+        return [Reply(INVALID_REPLY)]
+    return prepare_reply(
+        draft,
+        state.step,
+        answer_only=state.action in ("support", "wording"),
+        proposal=state.booking.proposal,
+    )
 
 
 def _text(items: list[llm.ChatItem]) -> str:
@@ -350,10 +206,17 @@ class LiveKit:
                 api_key=self.provider.key.get_secret_value(),
             )
             async with model:
-                turn = _ModelTurn(model, client, options, state)
-                return await turn.respond(
-                    applied, can_write=isinstance(incoming, Batch)
+                agent = _TextAgent.create(
+                    client,
+                    OnboardingTools(state, applied),
+                    writable=isinstance(incoming, Batch),
                 )
+                session = AgentSession[None](
+                    llm=model,
+                    conn_options=SessionConnectOptions(llm_conn_options=options),
+                )
+                async with session:
+                    return await respond(session, agent)
 
 
 INVALID_REPLY = "Не получилось сформулировать ответ. Попробуем ещё раз."
@@ -373,58 +236,35 @@ def telegram_messages(draft: str) -> list[Reply]:
     return replies
 
 
-def checked_parts(text: str, parts: list[str] | None) -> list[Reply]:
-    replies = telegram_messages(text)
-    if len(replies) != 1 or not parts or len(parts) < 2:
-        return replies
-    # The inspector may add boundaries, never change the generated text.
-    remaining = replies[0].text
-    result: list[Reply] = []
-    for part in parts:
-        part = part.strip()
-        if not part or not remaining.startswith(part):
-            return replies
-        remaining = remaining[len(part) :]
-        if remaining and not remaining[0].isspace():
-            return replies
-        remaining = remaining.lstrip()
-        result.append(Reply(part))
-    return replies if remaining else result
-
-
 def prepare_reply(
-    text: str,
-    check: ReplyCheck,
+    draft: Draft,
     step: NextStep,
     *,
     answer_only: bool,
     proposal: Schedule | None = None,
 ) -> list[Reply]:
-    topic = check.topic
+    topic = draft.topic
     if step in ("declined", "stopped") and topic != "none":
         return [Reply("Хорошо, остановимся здесь.")]
-    replies = checked_parts(text, check.parts)
-    if not replies or not check.safe:
+    replies = telegram_messages(draft.text)
+    if not replies:
         return [Reply(INVALID_REPLY)]
     if topic == "continuation" and step != "offered":
         return replies
     if topic == "none":
         return replies
-    quote = check.quote
+    quote = draft.quote
     if not quote or not quote.strip():
         return [Reply(INVALID_REPLY)]
     matches = [i for i, reply in enumerate(replies) if quote in reply.text]
-    if not matches and check.parts:
-        replies = telegram_messages(text)
-        matches = [i for i, reply in enumerate(replies) if quote in reply.text]
     if len(matches) != 1:
         return [Reply(INVALID_REPLY)]
     if topic == "confirm_time":
         if (
             step != "schedule_trial"
             or proposal is None
-            or check.proposed_at != proposal.starts_at
-            or check.proposed_zone != proposal.timezone
+            or draft.proposed_at != proposal.starts_at
+            or draft.proposed_zone != proposal.timezone
         ):
             return [Reply(INVALID_REPLY)]
     if topic in ("trial", "trial_practice"):

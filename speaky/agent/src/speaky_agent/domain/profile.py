@@ -99,8 +99,9 @@ def trial_decision(
     intent: TrialIntent | None,
     quote: str | None,
     *,
-    verified: TrialIntent | None = None,
-    reply_to_offer: bool = False,
+    requested_lesson_quote: str | None = None,
+    delivered_invitation: str | None = None,
+    invitation_quote: str | None = None,
 ) -> TrialDecision | None:
     if not source_quote(text, quote):
         return None
@@ -110,12 +111,13 @@ def trial_decision(
         return "declined"
     if intent == "resume" and state == "stopped":
         return "intro"
-    if intent == "request" and verified == "accept" and state == "offered":
+    if intent == "request" and source_quote(text, requested_lesson_quote):
         return "consented"
-    if verified != intent:
-        return None
-    if intent == "request" or (
-        intent == "accept" and state == "offered" and reply_to_offer
+    if (
+        intent == "accept"
+        and state == "offered"
+        and delivered_invitation
+        and source_quote(delivered_invitation, invitation_quote)
     ):
         return "consented"
     return None
@@ -145,7 +147,7 @@ class StudentContext:
     trial: TrialState = "intro"
 
     @property
-    def last_question(self) -> Question | None:
+    def _question_message(self) -> HistoryItem | None:
         if not self.history or self.history[-1].role != "assistant":
             return None
         # Each completed turn starts with user input. Only an explicit
@@ -155,19 +157,31 @@ class StudentContext:
         ):
             if role == "user":
                 continue
-            question = next((item.question for item in messages if item.question), None)
-            if question is None or question.topic != "continuation":
-                return question
+            message = next((item for item in messages if item.question), None)
+            if (
+                not message
+                or not message.question
+                or message.question.topic != "continuation"
+            ):
+                return message
         return None
 
     @property
-    def can_accept_short_reply(self) -> bool:
-        question = self.last_question
-        return (
+    def last_question(self) -> Question | None:
+        message = self._question_message
+        return message.question if message else None
+
+    @property
+    def delivered_invitation(self) -> str | None:
+        message = self._question_message
+        if (
             self.trial == "offered"
-            and question is not None
-            and question.topic in ("trial", "trial_practice")
-        )
+            and message
+            and message.question
+            and message.question.topic in ("trial", "trial_practice")
+        ):
+            return message.text
+        return None
 
 
 def source_quote(text: str, fragment: str | None) -> str | None:

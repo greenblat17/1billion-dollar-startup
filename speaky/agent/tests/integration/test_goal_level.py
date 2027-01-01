@@ -8,7 +8,7 @@ from .onboarding import Dialogue, ProfileAPI, application, facts, send
 pytestmark = pytest.mark.usefixtures("text_env", "db")
 
 
-@pytest.mark.parametrize("method", ["full_quote", "record_goal_only", "record_both"])
+@pytest.mark.parametrize("method", ["full_quote", "short_quote", "prefix"])
 def test_goal_correction_retains_the_explicit_level_after_restart(
     db: psycopg.Connection, method: str
 ) -> None:
@@ -22,11 +22,16 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
             initial: {"category": "study", "level": "A2", "goal_quote": "Для учёбы"}
         },
     )
-    if method != "full_quote":
-        dialogue.reports[change] = {"category": "work", "goal_quote": "для работы"}
-        if method == "record_both":
-            dialogue.reports[change]["level"] = "B1"
-    dialogue.readings[change] = {"level": "B1", "level_quote": "B1"}
+    dialogue.reports[change] = {
+        "category": "work",
+        "goal_quote": {
+            "full_quote": change,
+            "short_quote": "для работы",
+            "prefix": "На самом деле для работы",
+        }[method],
+        "level": "B1",
+        "level_quote": "B1",
+    }
     with application(core, dialogue) as api:
         send(api, "1", initial)
         assert facts(dialogue)["self_reported_cefr"] == "A2"
@@ -56,26 +61,23 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
         "SELECT profile_arguments FROM agent.text_turns WHERE profile_call_id IS NOT NULL ORDER BY request_id"
     ).fetchall()
     assert len(rows) == 2
-    assert json.loads(rows[-1][0]) == dialogue.reports.get(
-        change, {"category": "work", "goal_quote": change}
-    )
+    assert json.loads(rows[-1][0]) == dialogue.reports[change]
 
 
 @pytest.mark.parametrize(
-    ("text", "level"), [("B1.", None), ("B1.", "B1"), ("в1!", None)]
+    ("text", "quote"), [("b1.", "b1"), ("B1.", "B1"), ("в1!", "в1")]
 )
 @pytest.mark.parametrize("after_experience", [True, False])
 def test_standalone_level_after_either_question_requires_extraction(
     text: str,
-    level: str | None,
+    quote: str,
     after_experience: bool,
 ) -> None:
     core = ProfileAPI()
     dialogue = Dialogue(
         {"Для работы.": "work"},
-        reports={text: {"level": level}},
+        reports={text: {"level": "B1", "level_quote": quote}},
     )
-    dialogue.readings[text] = {"level": "B1", "level_quote": text[:2]}
     with application(core, dialogue) as api:
         send(api, "1", "Для работы.")
         assert facts(dialogue)["step"] == "level"
@@ -110,13 +112,14 @@ def test_do_not_store_a_level_for_an_uncertain_answer(text: str) -> None:
     assert core.patches == []
 
 
-def test_provider_ignoring_the_required_level_call_cannot_advance() -> None:
+def test_direct_reply_without_a_level_call_cannot_advance() -> None:
     core = ProfileAPI()
     dialogue = Dialogue({"Для работы.": "work"})
-    dialogue.readings["B1."] = {"level": "B1", "level_quote": "B1"}
+    dialogue.replies["B1."] = "Можно не спешить."
     with application(core, dialogue) as api:
         send(api, "1", "Для работы.")
-        assert "Не удалось подтвердить" in send(api, "2", "B1.")
+        assert send(api, "2", "B1.") == "Можно не спешить."
+        assert len(dialogue.requests) == 3
         send(api, "3", "/start")
         assert facts(dialogue)["questions"] == {"level": "asked"}
     assert core.patches == []

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import httpx2
 import pytest
 from livekit.agents import APIConnectionError
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from speaky_agent.domain.history import HistoryItem, QuestionTopic
 from speaky_agent.domain.ids import MessageID, UpdateID
@@ -14,7 +14,7 @@ from speaky_agent.domain.onboarding import Stage
 from speaky_agent.domain.profile import NextStep, Profile, StudentContext
 from speaky_agent.domain.turn import Batch, Message, Reply
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
-from speaky_agent.runtimes.livekit.onboarding import ReplyCheck
+from speaky_agent.runtimes.livekit.onboarding import Draft
 from speaky_agent.runtimes.livekit.session import LiveKit, prepare_reply
 
 from ..provider import Provider
@@ -45,22 +45,16 @@ def test_real_livekit_session_with_synthetic_provider() -> None:
     )
     assert outputs == [Reply("new reply")]
     assert transport.closed
-    assert len(transport.requests) == 4
-    extraction, verification, response, inspection = map(json.loads, transport.requests)
-    assert (
-        verification["response_format"]
-        == inspection["response_format"]
-        == {"type": "json_object"}
-    )
-    assert inspection["messages"][1:] == [{"role": "user", "content": "new reply"}]
-    assert {t["function"]["name"] for t in extraction["tools"]} == {
+    (wire,) = transport.requests
+    response = json.loads(wire)
+    assert {t["function"]["name"] for t in response["tools"]} == {
         "save_goal",
         "record_profile",
     }
-    assert not response.get("response_format") and not response.get("tools")
+    assert not response.get("response_format")
     assert all(not m.get("tool_calls") for m in response["messages"])
     assert all(
-        value in transport.requests[2]
+        value in wire
         for value in (
             "B1",
             "travel",
@@ -110,11 +104,10 @@ def deliver(
     *,
     answer_only: bool,
     topic: QuestionTopic | Literal["none"] = "none",
-    safe: bool = True,
 ) -> tuple[str, str | None]:
     (draft,) = replies
-    check = ReplyCheck(safe=safe, topic=topic, quote=draft if topic != "none" else None)
-    parts = prepare_reply(draft, check, step, answer_only=answer_only)
+    check = Draft(text=draft, topic=topic, quote=draft if topic != "none" else None)
+    parts = prepare_reply(check, step, answer_only=answer_only)
     topics = [part.question.topic for part in parts if part.question]
     assert len(topics) <= 1
     return "\n\n".join(part.text for part in parts), topics[0] if topics else None
@@ -330,17 +323,15 @@ def test_topic_comes_from_the_question_not_the_preamble() -> None:
         "You're booked for tomorrow.",
     ],
 )
-def test_unverified_claim_cannot_be_a_message_or_receipt(reply: str) -> None:
-    assert deliver([reply], "schedule_trial", answer_only=False, safe=False) == (
-        "Не получилось сформулировать ответ. Попробуем ещё раз.",
-        None,
-    )
+def test_model_cannot_create_a_confirmation_receipt(reply: str) -> None:
+    with pytest.raises(ValidationError):
+        Draft.model_validate(dict(text=reply, topic="confirmation"))
 
 
 def test_invented_question_does_not_authorize_an_invitation() -> None:
     text = "А когда вы общаетесь, что сложнее?"
-    check = ReplyCheck(safe=True, topic="trial", quote="Хочешь на пробный?")
-    (reply,) = prepare_reply(text, check, "offer_trial", answer_only=False)
+    check = Draft(text=text, topic="trial", quote="Хочешь на пробный?")
+    (reply,) = prepare_reply(check, "offer_trial", answer_only=False)
     assert reply.question is None and reply.text != text
 
 
@@ -361,10 +352,10 @@ def test_confirmation_question_requires_same_instant_and_zone(
     from speaky_agent.domain.trial import Schedule
 
     draft = "Встречаемся 2 января в 18:00 по Москве?"
-    check = ReplyCheck.model_validate_json(
+    check = Draft.model_validate_json(
         json.dumps(
             dict(
-                safe=True,
+                text=draft,
                 topic="confirm_time",
                 quote=draft,
                 proposed_at=stamp,
@@ -373,7 +364,6 @@ def test_confirmation_question_requires_same_instant_and_zone(
         )
     )
     assert prepare_reply(
-        draft,
         check,
         "schedule_trial",
         answer_only=False,
@@ -385,8 +375,8 @@ def test_confirmation_question_requires_same_instant_and_zone(
 def test_only_explicit_blank_lines_start_a_new_message(count: int) -> None:
     parts = [f"Мысль {i}. Ещё фраза? 😊\nВторая строка" for i in range(count)]
     draft = "\r\n" + "\r\n \t\r\n\r\n".join(parts) + "\n\n"
-    check = ReplyCheck(safe=True, topic="none", quote=None)
-    assert prepare_reply(draft, check, "offer_trial", answer_only=False) == [
+    check = Draft(text=draft, topic="none", quote=None)
+    assert prepare_reply(check, "offer_trial", answer_only=False) == [
         Reply(text) for text in parts
     ]
 
@@ -402,21 +392,17 @@ def test_only_explicit_blank_lines_start_a_new_message(count: int) -> None:
 def test_question_requires_a_quote_in_exactly_one_message(
     draft: str, quote: str
 ) -> None:
-    check = ReplyCheck(safe=True, topic="trial", quote=quote)
-    assert prepare_reply(draft, check, "offer_trial", answer_only=False) == [
+    check = Draft(text=draft, topic="trial", quote=quote)
+    assert prepare_reply(check, "offer_trial", answer_only=False) == [
         Reply("Не получилось сформулировать ответ. Попробуем ещё раз.")
     ]
 
 
-def test_inspector_can_separate_invitation_from_description() -> None:
+def test_draft_separates_invitation_from_description() -> None:
     question = "Давай немного поболтаем на английском на пробном уроке?"
     details = "Пообщаемся в комфортном для тебя темпе, а в конце я поделюсь тем, что заметила."
-    check = ReplyCheck(
-        safe=True, topic="trial", quote=question, parts=[question, details]
-    )
-    first, second = prepare_reply(
-        f"{question} {details}", check, "offer_trial", answer_only=False
-    )
+    draft = Draft(text=f"{question}\n\n{details}", topic="trial", quote=question)
+    first, second = prepare_reply(draft, "offer_trial", answer_only=False)
     assert first.text == question
     assert first.question and first.question.topic == "trial"
     assert second == Reply(details)
@@ -431,9 +417,7 @@ def test_inspector_can_separate_invitation_from_description() -> None:
         ["Когда", "тебе"],
     ],
 )
-def test_inspector_cannot_change_text_or_split_question(parts: list[str]) -> None:
+def test_draft_cannot_override_text_with_parts(parts: list[str]) -> None:
     text = "Когда тебе удобно?"
-    check = ReplyCheck(safe=True, topic="schedule", quote=text, parts=parts)
-    (reply,) = prepare_reply(text, check, "schedule_trial", answer_only=False)
-    assert reply.text == text
-    assert reply.question and reply.question.topic == "schedule"
+    with pytest.raises(ValidationError):
+        Draft.model_validate(dict(text=text, topic="schedule", quote=text, parts=parts))

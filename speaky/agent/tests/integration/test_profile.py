@@ -96,7 +96,9 @@ def test_gradual_profile_survives_restart_and_retraction() -> None:
         }
     )
     core = ProfileAPI()
-    dialogue.readings["Снимаю свою оценку"] = {"level_quote": "Снимаю свою оценку"}
+    dialogue.reports.setdefault("Снимаю свою оценку", {}).update(
+        {"level_quote": "Снимаю свою оценку"}
+    )
     with application(core, dialogue) as api:
         send(api, "1", "Учил в школе, A2, читать легко")
         send(api, "2", "Правила знаю, применять трудно")
@@ -183,11 +185,13 @@ def test_missing_skip_quotes_survive_restart_without_profile_writes(
         },
     )
     core = ProfileAPI()
-    dialogue.readings["не знаю"] = {"skip_quote": "не знаю"}
-    dialogue.readings["не хочу обсуждать"] = {
-        "skip_quote": "не хочу обсуждать",
-        "declined": ["strength", "weakness"],
-    }
+    dialogue.reports.setdefault("не знаю", {}).update({"skip_quote": "не знаю"})
+    dialogue.reports.setdefault("не хочу обсуждать", {}).update(
+        {
+            "skip_quote": "не хочу обсуждать",
+            "declined": ["strength", "weakness"],
+        }
+    )
     with application(core, dialogue) as api:
         send(api, "10", "/start")
         send(api, "11", "для поездок")
@@ -246,7 +250,7 @@ def test_lookup_after_restart_uses_fresh_profile() -> None:
         assert "Не удалось подтвердить" in send(api, "1", "у меня A2")
     with application(core, dialogue) as api:
         send(api, "2", "/start", status=503)
-        assert len(dialogue.requests) == 1
+        assert len(dialogue.requests) == 2
         core.profile_fault = ""
         core.profile["self_reported_cefr"] = "C2"
         send(api, "3", "/start")
@@ -317,7 +321,6 @@ def test_tool_markup_is_never_delivered_or_treated_as_an_offer() -> None:
         }
     )
     core = ProfileAPI()
-    dialogue.inspections[markup + " Хочешь на бесплатный пробный урок?"] = "unsafe"
     with application(core, dialogue) as api:
         reply = send(api, "1", text)
         assert markup not in reply and "?" not in reply
@@ -335,10 +338,10 @@ def test_tool_markup_is_never_delivered_or_treated_as_an_offer() -> None:
     assert facts(dialogue)["step"] == "offer_trial"
 
 
-def test_misclassified_written_comprehension_never_reaches_core() -> None:
+def test_written_comprehension_never_reaches_core() -> None:
     text = "В меню всё понятно. А поменять заказ вслух не могу."
     written = {
-        "skill": "listening",
+        "skill": "reading",
         "assessment": "strength",
         "description": "В меню всё понятно",
     }
@@ -349,7 +352,7 @@ def test_misclassified_written_comprehension_never_reaches_core() -> None:
     }
     core = ProfileAPI()
     dialogue = Dialogue(reports={text: {"skills": [written, spoken]}})
-    dialogue.readings[text] = {"rejected_skills": [0]}
+
     with application(core, dialogue) as api:
         send(api, "1", text)
     assert [patch["changes"] for patch in core.patches] == [
@@ -396,18 +399,21 @@ def test_skill_quote_retry_is_bounded_and_cannot_change_intent(repair: str) -> N
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         reply = send(api, "2", text)
-        assert len(dialogue.requests) == (5 if repair == "valid" else 4)
+        assert len(dialogue.requests) == 5
         repeated = dialogue.requests[3]
-        assert repeated["response_format"] == {"type": "json_object"}
-        assert "Повтори извлечение только навыков" in repeated["messages"][0]["content"]
-        assert repeated["messages"][-1] == {"role": "user", "content": text}
-        assert invalid["description"] not in json.dumps(repeated, ensure_ascii=False)
+        assert [t["function"]["name"] for t in repeated["tools"]] == ["record_profile"]
+        assert repeated["messages"][-1]["role"] == "tool"
+        assert (
+            json.loads(repeated["messages"][-1]["content"])["code"]
+            == "INVALID_EVIDENCE"
+        )
+        assert repeated["messages"][-3] == {"role": "user", "content": text}
         if repair == "valid":
             assert facts(dialogue)["trial"] == "intro"
         else:
             assert "Не удалось подтвердить" in reply
         send(api, "3", "/start")
-    assert len(dialogue.requests) == (6 if repair == "valid" else 5)
+    assert len(dialogue.requests) == 6
     assert invalid["description"] not in json.dumps(
         dialogue.requests[-1], ensure_ascii=False
     )
@@ -464,12 +470,14 @@ def test_explicit_skill_refusal_closes_only_skills(report: dict[str, Any]) -> No
         }
     )
     core = ProfileAPI()
-    dialogue.readings[intro] = {"level_quote": "с нуля"}
-    dialogue.readings[decline] = {
-        "trial_intent": None,
-        "declined": ["strength", "weakness"],
-        "skip_quote": decline,
-    }
+    dialogue.reports.setdefault(intro, {}).update({"level_quote": "с нуля"})
+    dialogue.reports.setdefault(decline, {}).update(
+        {
+            "trial_intent": None,
+            "declined": ["strength", "weakness"],
+            "skip_quote": decline,
+        }
+    )
     with application(core, dialogue) as api:
         send(api, "1", intro)
         assert facts(dialogue)["step"] == "weakness"
@@ -516,7 +524,7 @@ def test_quoted_difficulty_outside_core_skill_list_survives_restart(
         },
     )
     core = ProfileAPI()
-    dialogue.readings[text] = {"act": "question"}
+    dialogue.reports.setdefault(text, {}).update({"act": "question"})
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", text)
@@ -592,12 +600,11 @@ def test_a_verbatim_context_fragment_is_not_a_difficulty(text: str, quote: str) 
             text: {
                 "level": "B1",
                 "skills": [
-                    {"skill": "other", "assessment": "weakness", "description": quote}
+                    {"skill": "other", "assessment": "context", "description": quote}
                 ],
             }
         },
     )
-    dialogue.readings[text] = {"rejected": ["skills"]}
     with application(ProfileAPI(), dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", text)
@@ -613,12 +620,11 @@ def test_corrected_obstacle_after_a_question_does_not_trigger_a_trial() -> None:
         {"для работы": "work"},
         reports={
             initial: {"level": "B1", "skills": [obstacle]},
-            correction: {"skills": [obstacle]},
+            correction: {"skills": [dict(obstacle, assessment="context")]},
         },
     )
     core = ProfileAPI()
-    dialogue.readings[initial] = {"act": "question"}
-    dialogue.readings[correction] = {"rejected": ["skills"]}
+    dialogue.reports.setdefault(initial, {}).update({"act": "question"})
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", initial)
@@ -676,7 +682,7 @@ def test_wish_leaves_room_for_level_correction_and_real_difficulty(
             wish: {
                 "level": "B1",
                 "skills": [
-                    {"skill": skill, "assessment": "weakness", "description": target}
+                    {"skill": skill, "assessment": "goal", "description": target}
                 ],
             },
             "Поправка, у меня B2": {"level": "B2"},
@@ -684,7 +690,6 @@ def test_wish_leaves_room_for_level_correction_and_real_difficulty(
         },
     )
     core = ProfileAPI()
-    dialogue.readings[wish] = {"rejected": ["skills"]}
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", wish)
@@ -792,7 +797,7 @@ def test_contrasting_interpretation_needs_the_original_request(
         or scene == "Меня просили отменить встречу"
         or interpretation == "я поняла всё сразу"
     ):
-        dialogue.readings[text] = {"rejected": ["skills"]}
+        dialogue.reports[text]["skills"][0]["assessment"] = "context"
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", text)
@@ -811,14 +816,13 @@ def test_score_and_lack_of_attempt_leave_room_for_a_specific_difficulty() -> Non
                 "skills": [
                     {
                         "skill": "reading",
-                        "assessment": "weakness",
+                        "assessment": "context",
                         "description": "пока 60 баллов",
                     }
                 ],
             },
             detail: {
                 "experience": "Занимался в группе",
-                "setback_quote": "настоящий тест пока не проходил",
                 "level": "B2",
             },
             obstacle: {
@@ -832,8 +836,6 @@ def test_score_and_lack_of_attempt_leave_room_for_a_specific_difficulty() -> Non
             },
         }
     )
-    dialogue.readings[intro] = {"rejected": ["skills"]}
-    dialogue.readings[detail] = {"rejected": ["setback"]}
     with application(ProfileAPI(), dialogue) as api:
         send(api, "1", intro)
         assert "weakness" not in facts(dialogue)["questions"]

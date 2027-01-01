@@ -292,7 +292,7 @@ def test_only_confirm_the_exact_delivered_time_after_restart(
     dialogue.proposals[proposal] = dict(
         proposed_at="2030-01-02T18:00:00+03:00", proposed_zone="Europe/Moscow"
     )
-    dialogue.inspections.update({invitation: "trial", proposal: "confirm_time"})
+    dialogue.topics.update({invitation: "trial", proposal: "confirm_time"})
     dialogue.reports.update(
         {
             "да давай": {"trial_intent": "accept", "trial_quote": "да давай"},
@@ -313,13 +313,7 @@ def test_only_confirm_the_exact_delivered_time_after_restart(
             },
         }
     )
-    dialogue.readings.update(
-        {
-            "можно сейчас?": {"act": "now"},
-            "да": {"time": "confirm"},
-            "не надо": {"time": "confirm"},
-        }
-    )
+    dialogue.reports["можно сейчас?"] = {"act": "now"}
     with application(core, dialogue) as api:
         assert send(api, "1", GOAL) == invitation
         assert "часовом поясе" in send(api, "2", "да давай")
@@ -359,8 +353,8 @@ def test_only_confirm_the_exact_delivered_time_after_restart(
     with application(core, dialogue) as api:
         answer = "не надо" if event == "refused" else "да"
         reply = send(api, "5", answer)
-        calls = len(dialogue.checks)
-        assert send(api, "5", answer) == reply and len(dialogue.checks) == calls
+        calls = len(dialogue.requests)
+        assert send(api, "5", answer) == reply and len(dialogue.requests) == calls
         if event == "accepted":
             assert "02.01.2030 в 18:00 (Europe/Moscow)" in reply
             assert api.get(URL + "/5").json()["final_message_id"]

@@ -61,7 +61,13 @@ def test_information_and_refusal_do_not_grant_consent(
     state: TrialState, intent: TrialIntent, text: str, quote: str
 ) -> None:
     assert (
-        trial_decision(state, text, intent, quote, reply_to_offer=state == "offered")
+        trial_decision(
+            state,
+            text,
+            intent,
+            quote,
+            delivered_invitation="Хочешь на пробный?" if state == "offered" else None,
+        )
         is None
     )
 
@@ -92,7 +98,7 @@ def test_information_and_refusal_do_not_grant_consent(
 )
 def test_direct_requests_can_be_questions(text: str, quote: str) -> None:
     assert (
-        trial_decision("intro", text, "request", quote, verified="request")
+        trial_decision("intro", text, "request", quote, requested_lesson_quote=text)
         == "consented"
     )
 
@@ -114,11 +120,16 @@ def test_direct_requests_can_be_questions(text: str, quote: str) -> None:
     ],
 )
 def test_accept_needs_a_delivered_offer(text: str) -> None:
-    assert trial_decision("intro", text, "accept", text, verified="accept") is None
-    assert trial_decision("offered", text, "accept", text, verified="accept") is None
+    assert trial_decision("intro", text, "accept", text) is None
+    assert trial_decision("offered", text, "accept", text) is None
     assert (
         trial_decision(
-            "offered", text, "accept", text, reply_to_offer=True, verified="accept"
+            "offered",
+            text,
+            "accept",
+            text,
+            delivered_invitation="Хочешь на пробный?",
+            invitation_quote="Хочешь на пробный?",
         )
         == "consented"
     )
@@ -156,7 +167,9 @@ def test_request_needs_a_trial_and_an_action(text: str) -> None:
 )
 def test_optional_topic_refusal_allows_separate_request(reply: str) -> None:
     assert (
-        trial_decision("intro", reply, "request", reply, verified="request")
+        trial_decision(
+            "intro", reply, "request", reply, requested_lesson_quote="пробный"
+        )
         == "consented"
     )
 
@@ -181,7 +194,10 @@ def test_optional_topic_refusal_allows_separate_request(reply: str) -> None:
 )
 def test_conflicting_or_unrelated_reply(reply: str, quote: str) -> None:
     assert (
-        trial_decision("offered", reply, "accept", quote, reply_to_offer=True) is None
+        trial_decision(
+            "offered", reply, "accept", quote, delivered_invitation="Хочешь на пробный?"
+        )
+        is None
     )
     assert trial_decision("intro", reply, "request", quote) is None
 
@@ -207,8 +223,8 @@ def test_zoned_acceptance_requires_offer(reply: str) -> None:
                 reply,
                 "accept",
                 quote,
-                reply_to_offer=True,
-                verified="accept",
+                delivered_invitation="Хочешь на пробный?",
+                invitation_quote="Хочешь на пробный?",
             )
             == "consented"
         )
@@ -258,7 +274,15 @@ def test_stitched_quote_requires_an_exact_final_stop_sentence(
         assert trial_decision("intro", text, "stop", text) == "stopped"
     for intent in ("request", "accept", "resume"):
         assert (
-            trial_decision("offered", text, intent, quote, reply_to_offer=True) is None
+            trial_decision(
+                "offered",
+                text,
+                intent,
+                quote,
+                delivered_invitation="Хочешь на пробный?",
+                invitation_quote="Хочешь на пробный?",
+            )
+            is None
         )
 
 
@@ -284,19 +308,22 @@ def test_explicit_trial_refusal_overrides_exercise_label(
         checked = "decline"
     elif text == "Не хочу на пробный. Остановись.":
         checked = "stop"
-    assert (
-        trial_decision("offered", text, checked, quote, verified="decline_exercise")
-        == expected
-    )
+    assert trial_decision("offered", text, checked, quote) == expected
 
 
 @pytest.mark.parametrize("intent", ["accept", "request"])
-def test_two_consistent_classifications_still_require_a_real_quote(
+def test_consent_requires_a_real_quote(
     intent: TrialIntent,
 ) -> None:
     assert (
         trial_decision(
-            "offered", "Я уточню", intent, "да", verified=intent, reply_to_offer=True
+            "offered",
+            "Я уточню",
+            intent,
+            "да",
+            requested_lesson_quote="пробный",
+            delivered_invitation="Хочешь на пробный?",
+            invitation_quote="Хочешь на пробный?",
         )
         is None
     )

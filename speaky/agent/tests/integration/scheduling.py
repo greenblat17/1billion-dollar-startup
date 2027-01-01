@@ -54,12 +54,9 @@ class Scheduling(Dialogue):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         if request.method == "POST":
             body = json.loads(await request.aread())
-            if body["messages"][0]["content"].startswith("Проверь"):
-                return await super().handle_async_request(request)
             if any(
                 t["function"]["name"] == "record_profile" for t in body.get("tools", [])
             ):
-                assert self.now.isoformat() in body["messages"][0]["content"]
                 text = body["messages"][-1]["content"]
                 if text in self.choices:
                     self.reports.setdefault(text, {})["schedule"] = self.choices[text]
@@ -74,7 +71,7 @@ class Scheduling(Dialogue):
                     reply = "Сейчас из чата начать нельзя. Когда удобно позже?"
                 else:
                     reply = "Уточни, пожалуйста, дату, время и часовой пояс?"
-                return self.stream({"role": "assistant", "content": reply}, "stop")
+                return self.reply(reply)
         return await super().handle_async_request(request)
 
 

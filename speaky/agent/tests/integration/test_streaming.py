@@ -19,9 +19,7 @@ def test_stream_completion(database: str, db: psycopg.Connection, ending: str) -
     response = api.post(URL, json=batch("stream"))
     read = api.get(URL + "/stream")
     replay = api.post(URL, json=batch("stream"))
-    assert transport.closed and len(transport.requests) == (
-        4 if ending == "stop" else 3
-    )
+    assert transport.closed and len(transport.requests) == 1
     status = db.execute("SELECT status FROM agent.text_turns").fetchall()
     if ending == "stop":
         assert response.status_code == read.status_code == replay.status_code == 200

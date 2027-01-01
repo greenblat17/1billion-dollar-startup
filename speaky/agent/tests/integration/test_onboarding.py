@@ -92,7 +92,11 @@ def test_unconfirmed_goal(db: psycopg.Connection, fault: str) -> None:
         if fault == "register"
         else ["register", "write", "release"]
     )
-    assert not core.result and len(dialogue.requests) == 1
+    assert not core.result and len(dialogue.requests) == 2
+    assert (
+        json.loads(dialogue.requests[-1]["messages"][-1]["content"])["code"]
+        == "UNKNOWN"
+    )
     assert db.execute(
         "SELECT onboarding_version FROM agent.conversations"
     ).fetchone() == (0,)
@@ -144,8 +148,8 @@ def test_skill_needs_a_situation(answer: str, category: str) -> None:
         assert not core.calls
         send(api, "2", answer)
 
-    first, free_reply, clarification, resumed = dialogue.requests
-    assert not free_reply.get("tools") and not free_reply.get("response_format")
+    first, clarification, resumed = dialogue.requests
+    assert first.get("tools") and not first.get("response_format")
     instructions = first["messages"][0]["content"]
     assert "в каких ситуациях" in instructions and "не угадывай" in instructions
     assert [m["content"] for m in clarification["messages"][1:]] == [

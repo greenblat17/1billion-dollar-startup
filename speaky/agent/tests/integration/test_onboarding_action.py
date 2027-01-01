@@ -58,9 +58,7 @@ def test_question_about_trial_is_not_consent_opportunity(
         },
     ]
     dialogue = Dialogue(reports={"Да": {"trial_intent": "accept", "trial_quote": "Да"}})
-    dialogue.inspections["Во время пробного можно говорить по-русски. Понятно?"] = (
-        "other"
-    )
+    dialogue.topics["Во время пробного можно говорить по-русски. Понятно?"] = "other"
     with application(core, dialogue) as api:
         if legacy:
             assert send(api, "1", GOAL) == OFFER
@@ -91,11 +89,13 @@ def test_unknown_level_and_counterquestion_do_not_consume_skills(
     text = "В гостинице. Уровень не знаю. А ты ИИ?"
     dialogue = Dialogue(reports={text: {"experience": "В гостинице"}})
     core = ProfileAPI()
-    dialogue.readings[text] = {
-        "act": "question",
-        "unknown": ["level"],
-        "skip_quote": "Уровень не знаю",
-    }
+    dialogue.reports.setdefault(text, {}).update(
+        {
+            "act": "question",
+            "unknown": ["level"],
+            "skip_quote": "Уровень не знаю",
+        }
+    )
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
         assert "?" not in send(api, "2", text)
@@ -115,7 +115,9 @@ def test_quoting_a_counterquestion_does_not_make_it_an_unknown_answer() -> None:
     text = "А ты настоящий преподаватель или ИИ?"
     dialogue = Dialogue(reports={text: {"unknown": ["level"], "skip_quote": text}})
     core = ProfileAPI()
-    dialogue.readings[text] = {"act": "question", "unknown": None, "skip_quote": None}
+    dialogue.reports.setdefault(text, {}).update(
+        {"act": "question", "unknown": None, "skip_quote": None}
+    )
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
         send(api, "2", text)
@@ -157,11 +159,13 @@ def test_refusal_to_estimate_level_before_a_counterquestion_survives_restart() -
     text = "Учила по песням. На какой это уровень тянет, даже гадать не буду. А если забуду слово?"
     core = ProfileAPI()
     dialogue = Dialogue(reports={text: {"experience": "Учила по песням"}})
-    dialogue.readings[text] = {
-        "act": "question",
-        "declined": ["level"],
-        "skip_quote": "даже гадать не буду",
-    }
+    dialogue.reports.setdefault(text, {}).update(
+        {
+            "act": "question",
+            "declined": ["level"],
+            "skip_quote": "даже гадать не буду",
+        }
+    )
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
         assert "?" not in send(api, "2", text)
@@ -237,8 +241,10 @@ def test_resume_interrupted_difficulty_after_an_explanation(
             }
         }
     )
-    dialogue.readings["А я с человеком разговариваю или с ИИ?"] = {"act": "question"}
-    dialogue.readings[reply] = {"act": "acknowledgement"}
+    dialogue.reports.setdefault("А я с человеком разговариваю или с ИИ?", {}).update(
+        {"act": "question"}
+    )
+    dialogue.reports.setdefault(reply, {}).update({"act": "acknowledgement"})
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
         assert facts(dialogue)["step"] == "weakness"
@@ -306,8 +312,8 @@ def test_yes_to_help_after_a_loss_is_not_trial_consent(
             request: {"trial_intent": "request", "trial_quote": request},
         }
     )
-    dialogue.readings[message] = {"act": "support", "rejected": ["skills"]}
-    dialogue.readings["Да"] = {"act": "wording"}
+    dialogue.reports[message] = {"act": "support"}
+    dialogue.reports.setdefault("Да", {}).update({"act": "wording"})
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
         assert send(api, "2", message) == onboarding.HELP
@@ -329,7 +335,7 @@ def test_an_unsolicited_sales_pitch_after_loss_is_not_delivered(
     core = ProfileAPI()
     message = "У неё вчера не стало мамы."
     dialogue = Dialogue()
-    dialogue.readings[message] = {"act": "support"}
+    dialogue.reports.setdefault(message, {}).update({"act": "support"})
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
         monkeypatch.setattr(onboarding, "HELP", OFFER)

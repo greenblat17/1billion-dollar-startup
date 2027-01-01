@@ -99,15 +99,6 @@ class Onboarding:
         if await self.store.stage(self.claim) != applied:
             raise RuntimeError("Stale onboarding configuration")
 
-    async def pause(
-        self, decision: Literal["declined", "stopped"], expected: Stage
-    ) -> None:
-        # Revoking consent is a workflow event even when no SDK call was made.
-        self.scope.check_active()
-        await self.store.prepare(
-            self.claim, None, ProfileAnswer(None, {}, {}, decision), None, expected
-        )
-
     async def save(
         self,
         category: Category | None,

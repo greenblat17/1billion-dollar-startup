@@ -129,8 +129,8 @@ def test_level_skip_requires_a_scoped_answer(text: str, expected: str | None) ->
             "skip_quote": "I won't guess my level",
         },
     }
-    state = state_for(text, **reading.get(text, {}))
-    _, answer = state.answer(Facts())
+    state = state_for(text)
+    _, answer = state.answer(Facts.model_validate(reading.get(text, {})))
     assert answer.outcomes.get("level") == expected
 
 
@@ -216,12 +216,14 @@ def test_skill_may_quote_verbatim_words_but_may_not_invent_them(
 def test_listening_evidence_distinguishes_spoken_and_written_context(
     text: str, reported: str, supported: bool
 ) -> None:
-    state = state_for(text, rejected_skills=[] if supported else [0])
+    state = state_for(text)
     _, answer = state.answer(
         Facts(
             skills=[
                 ReportedSkill(
-                    skill="listening", assessment="strength", description=reported
+                    skill="listening",
+                    assessment="strength" if supported else "context",
+                    description=reported,
                 )
             ]
         )
@@ -248,9 +250,9 @@ def test_missing_quote_does_not_turn_other_answers_into_skill_refusal(
 
 def test_declining_skills_preserves_reported_strength_and_other_topics() -> None:
     text = "Я не хочу обсуждать свои навыки!"
-    state = state_for(text, declined=["weakness"], skip_quote=text)
+    state = state_for(text)
     state.events.update({"strength": "answered", "experience": "asked"})
-    _, answer = state.answer(Facts())
+    _, answer = state.answer(Facts(declined=["weakness"], skip_quote=text))
     assert answer.outcomes == {"weakness": "declined"}
 
 
@@ -267,7 +269,8 @@ def test_declining_skills_preserves_reported_strength_and_other_topics() -> None
 def test_acknowledgement_does_not_hide_new_facts_or_answers(
     answer: str, reply: str, acknowledgement: bool
 ) -> None:
-    state = state_for(reply, act="acknowledgement" if acknowledgement else "ordinary")
+    state = state_for(reply)
+    state.act = "acknowledgement" if acknowledgement else "ordinary"
     state.events["weakness"] = "asked"
     state.context = StudentContext(
         state.profile, (HistoryItem("user", "Ты ИИ?"), HistoryItem("assistant", answer))
@@ -350,10 +353,14 @@ def test_a_learning_goal_is_not_a_skill_assessment(
     text: str, quote: str, expected: str | None
 ) -> None:
     candidates = [
-        ReportedSkill(skill="listening", assessment="weakness", description=quote)
+        ReportedSkill(
+            skill="listening",
+            assessment="weakness"
+            if text == "Хочу улучшить речь. Не понимаю собеседника на слух"
+            else "goal",
+            description=quote,
+        )
     ]
-    # Only the independently grounded difficulty survives a rejected goal quotation.
-    rejected = [0]
     if text == "Хочу подтянуть аудирование, потому что теряю нить лекции":
         candidates.append(
             ReportedSkill(
@@ -362,9 +369,7 @@ def test_a_learning_goal_is_not_a_skill_assessment(
                 description="теряю нить лекции",
             )
         )
-    elif text == "Хочу улучшить речь. Не понимаю собеседника на слух":
-        rejected = []
-    state = state_for(text, rejected_skills=rejected)
+    state = state_for(text)
     _, answer = state.answer(Facts(skills=candidates))
     changes = answer.changes
     if expected is None:
@@ -378,12 +383,12 @@ def test_a_learning_goal_is_not_a_skill_assessment(
 
 
 def test_wanting_to_improve_is_not_evidence_of_strength_either() -> None:
-    state = state_for("Хочу подтянуть аудирование", rejected_skills=[0])
+    state = state_for("Хочу подтянуть аудирование")
     _, answer = state.answer(
         Facts(
             skills=[
                 ReportedSkill(
-                    skill="listening", assessment="strength", description="аудирование"
+                    skill="listening", assessment="goal", description="аудирование"
                 )
             ]
         )
@@ -403,5 +408,5 @@ def test_a_loss_interrupts_an_old_invitation_even_without_a_new_question() -> No
         ),
         trial="offered",
     )
-    assert not context.can_accept_short_reply
+    assert context.delivered_invitation is None
     assert context.last_question is None

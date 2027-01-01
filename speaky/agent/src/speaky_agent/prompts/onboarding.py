@@ -8,12 +8,9 @@ def _load(name: str) -> str:
 
 
 SASHA = channel_prompt("text") + "\n\n" + _load("WORKFLOW")
-_EXTRACTION = _load("extract") + "\n\n"
-EXTRACT = _EXTRACTION + _load("extract_json")
-EXTRACT_TOOLS = _EXTRACTION + _load("extract_tools")
+TOOLS = _load("extract")
+REPLY = _load("output")
 BOOK_TRIAL = _load("book_trial")
-VERIFY = _load("verify")
-INSPECT = _load("inspect")
 NO_CONSENT = _load("no_consent")
 STAGES = MappingProxyType(
     {

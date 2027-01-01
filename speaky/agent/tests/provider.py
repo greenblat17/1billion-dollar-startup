@@ -13,22 +13,7 @@ class Provider(httpx2.AsyncBaseTransport):
         if request.method != "POST":
             return httpx2.Response(200)
         self.requests.append((await request.aread()).decode())
-        body = json.loads(self.requests[-1])
-        extraction = body.get("response_format") or body.get("tools")
-        prompt = json.loads(self.requests[-1])["messages"][0]["content"]
-        content = "{}" if extraction else "new reply"
-        if prompt.startswith("Проверь извлечение"):
-            content = json.dumps(
-                dict(
-                    act="ordinary",
-                    trial_intent=None,
-                    trial_quote=None,
-                    time="none",
-                    rejected=[],
-                )
-            )
-        if prompt.startswith("Проверь текст ответа"):
-            content = json.dumps(dict(safe=True, topic="none", quote=None))
+        content = json.dumps({"text": "new reply"})
         events = [
             {
                 "id": "chatcmpl-test",
@@ -45,15 +30,15 @@ class Provider(httpx2.AsyncBaseTransport):
                     },
                     None,
                 ),
-                ({}, "stop" if extraction else self.ending),
+                ({}, self.ending),
             ]
         ]
         data = f"data: {json.dumps(events[0])}\n\n"
-        if not extraction and self.ending == "provider_error":
+        if self.ending == "provider_error":
             data += 'data: {"error":{"message":"provider failed","code":500}}\n\n'
-        elif extraction or self.ending != "eof":
+        elif self.ending != "eof":
             data += f"data: {json.dumps(events[1])}\n\n"
-        if extraction or self.ending != "eof":
+        if self.ending != "eof":
             data += "data: [DONE]\n\n"
         return httpx2.Response(
             200,

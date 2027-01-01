@@ -127,7 +127,7 @@ def test_restore_goal_call(
     if core.unavailable:
         with application(core, dialogue) as retry:
             send(retry, "still-unknown", "/start", status=503)
-        assert len(dialogue.requests) == 2
+        assert len(dialogue.requests) == 3
         assert db.execute("SELECT goal_event FROM agent.conversations").fetchall() == [
             (None,)
         ]

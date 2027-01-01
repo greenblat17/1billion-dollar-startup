@@ -22,11 +22,9 @@ from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.prompts import channel_prompt
 from speaky_agent.prompts.onboarding import (
     BOOK_TRIAL,
-    EXTRACT,
-    EXTRACT_TOOLS,
-    INSPECT,
+    REPLY,
     SASHA,
-    VERIFY,
+    TOOLS,
 )
 from speaky_agent.runtimes.livekit.session import LiveKit, telegram_messages
 from speaky_agent.runtimes.livekit.trial import TimeIssue
@@ -53,11 +51,11 @@ def test_only_onboarding_includes_the_approved_examples_and_boundaries() -> None
             assert rule in SASHA and rule not in channel
     assert "Telegram" in text and "Telegram" not in voice
     assert "пустой строкой" in text and "пустой строкой" not in voice
-    assert "save_goal" in EXTRACT_TOOLS and "record_profile" in EXTRACT_TOOLS
-    assert "Верни один JSON" not in EXTRACT_TOOLS
-    assert "Верни один JSON" in EXTRACT and "record_profile" not in EXTRACT
+    assert "save_goal" in TOOLS and "record_profile" in TOOLS
+    assert "Верни один JSON" not in TOOLS
+    assert "Верни один JSON" in REPLY or "верни один JSON" in REPLY
     assert "schedule_trial_lesson" in BOOK_TRIAL
-    for instruction in (EXTRACT, EXTRACT_TOOLS, BOOK_TRIAL, VERIFY, INSPECT):
+    for instruction in (TOOLS, BOOK_TRIAL, REPLY):
         assert "### 1." not in instruction
         assert instruction not in SASHA
 
@@ -187,13 +185,13 @@ import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from speaky_agent.prompts import channel_prompt
-from speaky_agent.prompts.onboarding import SASHA, EXTRACT, VERIFY, INSPECT
+from speaky_agent.prompts.onboarding import SASHA, TOOLS, REPLY
 from speaky_agent.services.context_builder import ContextInput, build_onboarding_context
 from speaky_agent.domain.profile import Profile
 
 voice = channel_prompt("voice")
 assert "Telegram" not in voice
-assert EXTRACT and VERIFY and INSPECT
+assert TOOLS and REPLY
 Path(sys.argv[1]).rename("moved.whl")
 assert channel_prompt("voice") == voice
 assert SASHA.startswith(channel_prompt("text"))

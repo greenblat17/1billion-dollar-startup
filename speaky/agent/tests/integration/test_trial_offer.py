@@ -1,3 +1,5 @@
+import json
+
 import psycopg
 import pytest
 
@@ -46,7 +48,7 @@ def test_summary_uses_current_profile_then_hands_off_consent(
             "Да": {"trial_intent": "accept", "trial_quote": "Да"},
         },
     )
-    dialogue.inspections[onboarding.REPLY] = "continuation"
+    dialogue.topics[onboarding.REPLY] = "continuation"
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", text)
@@ -91,7 +93,7 @@ def test_accept_needs_delivered_offer_and_current_quote() -> None:
             "Понятно": {"trial_intent": "accept", "trial_quote": "Да"},
         },
     )
-    dialogue.inspections[onboarding.REPLY] = "continuation"
+    dialogue.topics[onboarding.REPLY] = "continuation"
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", "/start", acknowledge=False)
@@ -189,9 +191,9 @@ def test_request_after_level_question(
         "trial_quote": quote,
     }
     if not consented:
-        dialogue.readings[reply] = {"trial_intent": None}
+        dialogue.reports[reply]["requested_lesson_quote"] = None
     with application(core, dialogue) as api:
-        dialogue.inspections["Какой у тебя уровень?"] = "level"
+        dialogue.topics["Какой у тебя уровень?"] = "level"
         monkeypatch.setattr(onboarding, "LEVEL", "Какой у тебя уровень?")
         assert send(api, "1", onboarding.GOAL) == "Какой у тебя уровень?"
         assert facts(dialogue)["step"] == "level"
@@ -250,14 +252,16 @@ def test_time_with_offer_reply(
         timezone="Europe/Moscow",
     )
     if reply in ("Да?", "Да, но не сейчас", "Да\nнет, позже"):
-        dialogue.readings[reply] = {
-            "act": "question" if reply == "Да?" else "ordinary",
-            "trial_intent": None,
-            "time": "invalid",
-        }
+        dialogue.reports.setdefault(reply, {}).update(
+            {
+                "act": "question" if reply == "Да?" else "ordinary",
+                "trial_intent": None,
+                "invalid_time": True,
+            }
+        )
     with application(core, dialogue) as api:
         invite = "Хочешь попробовать бесплатный пробный урок?"
-        dialogue.inspections[invite] = "trial"
+        dialogue.topics[invite] = "trial"
         monkeypatch.setattr(
             onboarding,
             "OFFER",
@@ -277,7 +281,7 @@ def test_time_with_offer_reply(
                 expected = "reply"
             assert facts(dialogue)["step"] == expected
         else:
-            assert {t["function"]["name"] for t in dialogue.requests[-2]["tools"]} == {
+            assert {t["function"]["name"] for t in dialogue.requests[2]["tools"]} == {
                 "save_goal",
                 "record_profile",
             }
@@ -285,7 +289,7 @@ def test_time_with_offer_reply(
                 "SELECT onboarding_version FROM agent.conversations"
             ).fetchone() == (1,)
         assert {
-            t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
+            t["function"]["name"] for t in dialogue.requests[3].get("tools", [])
         } == ({"schedule_trial_lesson"} if booked else set())
         assert offer == invite
         if booked:
@@ -314,21 +318,14 @@ def profile_ready_for_trial() -> ProfileAPI:
 
 
 @pytest.mark.parametrize(
-    "text, reported",
-    [
-        ("С пробным пока подожду.", {"trial_intent": None}),
-        ("Не сейчас", {"trial_intent": "accept", "trial_quote": "сейчас"}),
-        ("Нет, спасибо!", {"trial_intent": "decline", "trial_quote": "Нет"}),
-        ("Maybe later.", {"trial_intent": "decline", "trial_quote": None}),
-    ],
+    "text", ["С пробным пока подожду.", "Не сейчас", "Нет, спасибо!", "Maybe later."]
 )
-def test_explicit_defer_after_offer_requires_a_durable_pause(
-    text: str,
-    reported: dict[str, str | None],
-) -> None:
+def test_explicit_defer_after_offer_requires_a_durable_pause(text: str) -> None:
     core = profile_ready_for_trial()
-    dialogue = Dialogue({"для работы": "work"}, reports={text: reported})
-    dialogue.readings[text] = {"trial_intent": "decline", "trial_quote": text}
+    dialogue = Dialogue(
+        {"для работы": "work"},
+        reports={text: {"trial_intent": "decline", "trial_quote": text}},
+    )
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         assert facts(dialogue)["step"] == "offer_trial"
@@ -354,7 +351,7 @@ def test_formal_invitation_can_be_declined_without_switching_to_informal(
         reports={refusal: {"trial_intent": "decline", "trial_quote": refusal}},
     )
     invitation = "Хотите на бесплатный пробный урок?"
-    dialogue.inspections[invitation] = "trial"
+    dialogue.topics[invitation] = "trial"
     monkeypatch.setattr(onboarding, "OFFER", invitation)
     with application(core, dialogue) as api:
         assert send(api, "1", goal) == invitation
@@ -375,7 +372,7 @@ def test_detail_after_invitation_keeps_the_offer_open_until_consent(
             "Да": {"trial_intent": "accept", "trial_quote": "Да"},
         },
     )
-    dialogue.inspections[onboarding.REPLY] = "continuation"
+    dialogue.topics[onboarding.REPLY] = "continuation"
     with application(core, dialogue) as api:
         assert send(api, "1", "для работы") == onboarding.OFFER
         assert "?" not in send(api, "2", detail)
@@ -437,16 +434,14 @@ def test_explicit_trial_request_requires_extraction_and_supporting_quote() -> No
     assert core.calls == ["register", "write", "release"]
 
 
-def test_direct_request_cannot_be_ignored_or_fabricate_consent() -> None:
+def test_direct_reply_without_a_tool_cannot_fabricate_consent() -> None:
     core = ProfileAPI()
     dialogue = Dialogue({"для работы": "work"})
-    dialogue.readings["Сразу на пробный"] = {
-        "trial_intent": "request",
-        "trial_quote": "Сразу на пробный",
-    }
+    dialogue.replies["Сразу на пробный"] = "Можно не спешить."
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
-        assert "Не удалось подтвердить" in send(api, "2", "Сразу на пробный")
+        assert send(api, "2", "Сразу на пробный") == "Можно не спешить."
+        assert len(dialogue.requests) == 3
         send(api, "3", "/start")
         assert facts(dialogue)["trial"] == "intro"
         assert facts(dialogue)["questions"] == {"level": "asked"}
@@ -482,9 +477,11 @@ def test_acknowledging_an_explanation_is_not_accepting_an_earlier_offer(
         {"для работы": "work"},
         reports={text: {"trial_intent": intent, "trial_quote": text}},
     )
-    dialogue.readings["А я с человеком разговариваю или с ИИ?"] = {"act": "question"}
+    dialogue.reports.setdefault("А я с человеком разговариваю или с ИИ?", {}).update(
+        {"act": "question"}
+    )
     if text == "Хочу на пробный":
-        dialogue.readings[text] = {"trial_intent": "request"}
+        dialogue.reports.setdefault(text, {}).update({"trial_intent": "request"})
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         assert facts(dialogue)["step"] == "offer_trial"
@@ -596,7 +593,7 @@ def test_short_acceptance_depends_on_delivered_practice_invitation(
         reports={"Да": {"trial_intent": "accept", "trial_quote": "Да"}},
     )
     with monkeypatch.context() as patch:
-        dialogue.inspections[question] = "trial_practice" if expected else "other"
+        dialogue.topics[question] = "trial_practice" if expected else "other"
         patch.setattr(onboarding, "OFFER", question)
         with application(core, dialogue) as api:
             assert send(api, "1", "для работы") == question
@@ -628,7 +625,7 @@ def test_practice_invitation_requires_matching_receipt_and_action(
         },
     )
     with monkeypatch.context() as patch:
-        dialogue.inspections[PRACTICE_INVITATIONS[0]] = "trial_practice"
+        dialogue.topics[PRACTICE_INVITATIONS[0]] = "trial_practice"
         patch.setattr(onboarding, "OFFER", PRACTICE_INVITATIONS[0])
         with application(core, dialogue) as api:
             send(api, "1", "для работы", acknowledge=event != "no_ack")
@@ -734,11 +731,13 @@ def test_level_correction_respects_an_explicit_stop(
     )
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
-        dialogue.readings[text] = {
-            "trial_intent": "stop" if stop else None,
-            "trial_quote": text if stop else None,
-            "level_quote": "А2" if "А2" in text else "A2",
-        }
+        dialogue.reports.setdefault(text, {}).update(
+            {
+                "trial_intent": "stop" if stop else None,
+                "trial_quote": text if stop else None,
+                "level_quote": "А2" if "А2" in text else "A2",
+            }
+        )
         reply = send(api, "2", text)
         assert core.profile["self_reported_cefr"] == "A2"
         assert db.execute(
@@ -787,11 +786,13 @@ def test_decline_can_include_a_request_for_phrases(
         },
     )
     phrases = "Можно ответить «Good one!» или «You got me!». Хочешь на пробный урок?"
-    dialogue.inspections[phrases] = "trial"
-    dialogue.readings[text] = {
-        "trial_intent": "stop" if suffix else "decline",
-        "trial_quote": suffix or refusal,
-    }
+    dialogue.topics[phrases] = "trial"
+    dialogue.reports.setdefault(text, {}).update(
+        {
+            "trial_intent": "stop" if suffix else "decline",
+            "trial_quote": suffix or refusal,
+        }
+    )
     monkeypatch.setattr(onboarding, "DECLINED", phrases)
     with application(core, dialogue) as api:
         send(api, "1", "для общения")
@@ -848,7 +849,7 @@ def test_example_and_offer_need_a_single_clear_question(
         reports={"Да": {"trial_intent": "accept", "trial_quote": "Да"}},
     )
     with application(core, dialogue) as api:
-        dialogue.inspections[draft] = (
+        dialogue.topics[draft] = (
             "trial"
             if draft == "Потренируем звонок на A2. Хотите на бесплатный пробный урок?"
             else "other"
@@ -886,10 +887,12 @@ def test_family_invitation_after_restart(
             "нет, позже": {"trial_intent": "decline", "trial_quote": "нет, позже"},
         },
     )
-    dialogue.inspections[invitation] = "trial"
+    dialogue.topics[invitation] = "trial"
     monkeypatch.setattr(onboarding, "OFFER", invitation)
-    dialogue.inspections[correction] = "other"
-    dialogue.readings["А вы будете меня поправлять?"] = {"act": "question"}
+    dialogue.topics[correction] = "other"
+    dialogue.reports.setdefault("А вы будете меня поправлять?", {}).update(
+        {"act": "question"}
+    )
     monkeypatch.setattr(onboarding, "REPLY", correction)
     with application(core, dialogue) as api:
         assert (
@@ -927,22 +930,17 @@ def test_family_invitation_after_restart(
 
 def test_trial_format_question_cannot_replace_the_goal() -> None:
     question = "А могу прислать свои макеты и потренировать презентацию на пробном?"
-    quote = "потренировать презентацию на пробном"
     dialogue = Dialogue(
         {"для учёбы": "study"},
         reports={
             question: {
-                "category": "study",
-                "goal_quote": quote,
-                "desired_result": quote,
+                "act": "question",
+                "category": "work",
+                "goal_quote": "для работы",
             }
         },
     )
     core = ProfileAPI()
-    dialogue.readings[question] = {
-        "act": "question",
-        "rejected": ["goal", "desired_result"],
-    }
     with application(core, dialogue) as api:
         send(api, "1", "для учёбы")
         send(api, "2", question)
@@ -981,7 +979,11 @@ def test_invalid_extraction_cannot_commit_even_a_valid_goal(
     core = ProfileAPI()
     with application(core, dialogue) as api:
         assert "Не удалось подтвердить" in send(api, "1", text)
-    assert len(dialogue.requests) == 1
+    assert len(dialogue.requests) == 2
+    assert (
+        json.loads(dialogue.requests[-1]["messages"][-1]["content"])["code"]
+        == "INVALID_ARGUMENTS"
+    )
     assert not core.writes and not core.patches
     assert db.execute(
         "SELECT trial_decision, trial_operation_id FROM agent.text_turns WHERE request_id='1'"

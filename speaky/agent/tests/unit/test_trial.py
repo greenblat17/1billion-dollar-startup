@@ -59,11 +59,12 @@ def test_hour_only_extraction_must_preserve_student_minutes(
     tool = TrialTime(
         lambda: NOW, context, f"завтра в {quoted} по Москве", received_at=NOW
     )
-    state = state_for(tool.text, time="invalid" if quoted == "19:001" else "choice")
+    state = state_for(tool.text)
     state.booking = tool
     state.trial = "consented"
     resolved = state.schedule(
         Facts(
+            invalid_time=quoted == "19:001",
             schedule=TimeChoice(
                 day="tomorrow",
                 day_quote="завтра",
@@ -72,7 +73,7 @@ def test_hour_only_extraction_must_preserve_student_minutes(
                 period="24h",
                 timezone="Europe/Moscow",
                 zone_quote="по Москве",
-            )
+            ),
         )
     )
     assert resolved == expected
@@ -157,11 +158,12 @@ def test_period_needs_the_students_matching_words(
         ("7pm", "pm"): "choice",
         ("7 p.m.", "p.m."): "choice",
     }.get((text, quote), "invalid")
-    state = state_for(tool.text, time=verdict)
+    state = state_for(tool.text)
     state.booking = tool
     state.trial = "consented"
     resolved = state.schedule(
         Facts(
+            invalid_time=verdict == "invalid",
             schedule=TimeChoice(
                 day="tomorrow",
                 day_quote="завтра",
@@ -171,7 +173,7 @@ def test_period_needs_the_students_matching_words(
                 zone_quote="Москве",
                 period="pm",
                 period_quote=quote,
-            )
+            ),
         )
     )
     if expected:
