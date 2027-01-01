@@ -26,8 +26,7 @@ def _facts_schema(name: Literal["save_goal", "record_profile"]) -> dict[str, obj
             "Сохрани новую или уточнённую цель и сопутствующие факты этой реплики."
         )
         parameters["required"] = ["category"]
-        for key in parameters["required"]:
-            properties[key] = properties[key]["anyOf"][0]
+        properties["category"] = properties["category"]["anyOf"][0]
     else:
         description = "Учти факты профиля, решение о пробном и выбор времени без изменения цели. Не создаёт запись."
         del properties["category"]
@@ -105,14 +104,8 @@ class OnboardingTools:
             self.applied = result.stage
             self.recorded = True
             await self._apply_stage(context, facts)
-            if not result.saved:
-                code = "NO_CHANGE"
-            elif result.goal != facts.category:
-                code = "PARTIAL"
-            else:
-                code = "SAVED"
             return _result(
-                code,
+                "SAVED" if result.saved else "NO_CHANGE",
                 goal=result.goal,
                 profile_fields=list(result.profile.changes),
                 trial=self.state.trial,

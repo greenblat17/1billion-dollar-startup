@@ -80,7 +80,7 @@ def test_receipt_identity_and_restart(database: str, db: psycopg.Connection) -> 
     assert model.calls[-1][1] == [
         HistoryItem("user", "I want", row[0]),
         HistoryItem("user", "to learn", row[0]),
-        HistoryItem("assistant", "first"),
+        HistoryItem("assistant", "first", delivery_complete=False),
     ]
 
 
@@ -130,7 +130,7 @@ def test_late_acceptance_is_scoped_to_the_saved_final_reply(
         item
         for item in model.calls[-1][1]
         if isinstance(item, HistoryItem) and item.role == "assistant"
-    ] == [HistoryItem("assistant", "ordinary-one")]
+    ] == [HistoryItem("assistant", "ordinary-one", delivery_complete=False)]
 
     api = client(database, model)
     for change in (
