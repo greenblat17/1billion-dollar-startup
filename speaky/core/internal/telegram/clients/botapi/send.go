@@ -32,12 +32,31 @@ func NewSender(token string, timeout time.Duration, transport http.RoundTripper)
 		protocols.SetHTTP1(true)
 		transport = &http.Transport{Protocols: protocols, DisableKeepAlives: true}
 	}
-	return &Sender{botID: entity.BotID(id), endpoint: "https://api.telegram.org/bot" + token + "/sendMessage", http: http.Client{
+	return &Sender{botID: entity.BotID(id), endpoint: "https://api.telegram.org/bot" + token + "/", http: http.Client{
 		Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
 }
 
 func (s *Sender) BotID() entity.BotID { return s.botID }
+
+// Typing is best effort. Never propagate an error containing the bot URL.
+func (s *Sender) Typing(ctx context.Context, chat entity.ChatID) {
+	body, err := json.Marshal(struct {
+		Chat   entity.ChatID `json:"chat_id"`
+		Action string        `json:"action"`
+	}{chat, "typing"})
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint+"sendChatAction", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err := s.http.Do(req); err == nil {
+		_ = resp.Body.Close()
+	}
+}
 
 func (s *Sender) Send(ctx context.Context, chat entity.ChatID, text string) entity.Result {
 	unknown := entity.Result{Outcome: entity.Unknown}
@@ -48,7 +67,7 @@ func (s *Sender) Send(ctx context.Context, chat entity.ChatID, text string) enti
 	if err != nil {
 		return entity.Result{Outcome: entity.Failed}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint+"sendMessage", bytes.NewReader(body))
 	if err != nil {
 		return entity.Result{Outcome: entity.Failed}
 	}

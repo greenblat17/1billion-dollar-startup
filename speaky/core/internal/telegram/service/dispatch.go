@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	students "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/entity"
@@ -32,6 +33,7 @@ type Agent interface {
 
 type Sender interface {
 	BotID() entity.BotID
+	Typing(context.Context, entity.ChatID)
 	Send(context.Context, entity.ChatID, string) entity.Result
 }
 
@@ -161,7 +163,18 @@ func (s *Dispatcher) finish(ctx context.Context, t entity.Task, attempts int32, 
 }
 
 func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
-	d, err := s.prepare(ctx, t)
+	d, err := s.prepare(ctx, t, false)
+	if err != nil {
+		return err
+	}
+	if d.Outcome == "" && d.ReservedUntil.IsZero() {
+		// A reservation survives crashes as an uncertain send. Wait outside the
+		// transaction, then recheck the job and student before reserving.
+		if err := s.pause(ctx, d); err != nil {
+			return err
+		}
+		d, err = s.prepare(ctx, t, true)
+	}
 	if err != nil {
 		return err
 	}
@@ -179,7 +192,7 @@ func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
 		return nil
 	}
 	if d.Outcome == "" {
-		d, err = s.prepare(ctx, t)
+		d, err = s.prepare(ctx, t, true)
 		if err != nil {
 			return err
 		}
@@ -203,7 +216,20 @@ func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
 	return callErr
 }
 
-func (s *Dispatcher) prepare(ctx context.Context, t entity.Task) (entity.Delivery, error) {
+func (s *Dispatcher) pause(ctx context.Context, d entity.Delivery) error {
+	typing, cancel := context.WithTimeout(ctx, time.Second)
+	s.bot.Typing(typing, d.ChatID)
+	cancel()
+	delay := 800*time.Millisecond + time.Duration(utf8.RuneCountInString(d.Text))*time.Second/65
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(min(3*time.Second, delay)):
+		return ctx.Err()
+	}
+}
+
+func (s *Dispatcher) prepare(ctx context.Context, t entity.Task, paced bool) (entity.Delivery, error) {
 	var d entity.Delivery
 	var terminal error
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -228,6 +254,9 @@ func (s *Dispatcher) prepare(ctx context.Context, t entity.Task) (entity.Deliver
 				if d.BotID != s.bot.BotID() {
 					terminal = errors.New("telegram bot mismatch")
 					return s.repo.FinishReceipt(ctx, t, entity.Cancelled)
+				}
+				if d.PositionIndex > 0 && !paced {
+					return nil
 				}
 				d.ReservedUntil = time.Now().Add(s.sendTimeout)
 				return s.repo.Reserve(ctx, t.DeliveryID, d.ReservedUntil)

@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import platform
 import secrets
 import subprocess
@@ -12,18 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-HERE = Path(__file__).resolve().parent
-
-
-def command(*args, env=None, timeout=90):
-    return subprocess.run(
-        args, cwd=HERE, env=env, text=True, capture_output=True, check=True, timeout=timeout
-    ).stdout.strip()
-
-
-def require(condition, reason):
-    if not condition:
-        raise ValueError(reason)
+from stack import HERE, build_tags, cleanup, command, compose_for, require, resources
 
 
 def events(compose):
@@ -77,6 +65,19 @@ def observe(compose, report):
     raise ValueError("Timed out waiting for Core, River and Agent evidence")
 
 
+def verify_pacing(report, positions):
+    actions = report["chat_actions"]
+    indices = [i for i, (_, position) in enumerate(positions) if position]
+    require([a["after"] for a in actions] == indices, "Unexpected or missing typing action")
+    for action, i in zip(actions, indices, strict=True):
+        send = report["telegram"][i]
+        require(action["chat_id"] == report["chat"] and action["action"] == "typing", "Wrong action")
+        require(action["status"] == (503 if report["fail_typing"] else 200), "Wrong typing response")
+        require(report["telegram"][i - 1]["at"] <= action["at"], "Typing before first message")
+        action["delay"] = send["at"] - action["at"]
+        require(action["delay"] >= min(3.0, 0.8 + len(send["text"]) / 65), "Missing Telegram pause")
+
+
 def verify(compose, report):
     captured = events(compose)
     sends = report["telegram"] = [e["telegram"] for e in captured if "telegram" in e]
@@ -98,6 +99,14 @@ def verify(compose, report):
     )
     positions = expected_positions(report["case"])
     require(len(sends) == len(history) == len(positions), "Missing or duplicate Telegram delivery")
+    report["chat_actions"] = [e["chat_action"] for e in captured if "chat_action" in e]
+    verify_pacing(report, positions)
+    calls = report["tool_calls"] = [e["tool_call"] for e in captured if "tool_call" in e]
+    if calls or report["require_tools"]:
+        require(
+            family and calls == ["save_goal", *["record_profile"] * 3, "schedule_trial_lesson"],
+            "Unexpected onboarding tool calls",
+        )
     # The Agent confirms the booking from Core data without a model draft.
     expected_prompts = inputs[:-1] if family else inputs
     require(
@@ -162,6 +171,14 @@ def verify_family(compose, report, family):
         history[-1]["workflow_completed_at"] and history[-1]["trial_outcome"] == "confirmed",
         "Missing final ACK",
     )
+    ignored = compose(
+        "exec", "-T", "postgres", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+        "-U", "postgres", "-d", "speaky", "-c",
+        """SELECT count(*) FROM core.telegram_updates
+           WHERE update_id=6 AND turn_id IS NULL AND chat_id=0 AND message_id=0 AND body=''""",
+    )
+    require(ignored == "1", "Unexpected processing of another private chat")
+    report["ignored_private_updates"] = int(ignored)
     lessons = compose(
         "exec",
         "-T",
@@ -208,110 +225,24 @@ def verify_family(compose, report, family):
     )
 
 
-def build_tags(project):
-    return (f"{project}-core:latest", f"{project}-agent:latest")
-
-
-def resources(project):
-    result = {}
-    for kind in ("container", "network", "volume"):
-        args = ["-a"] if kind == "container" else []
-        field = "{{.Names}}" if kind == "container" else "{{.Name}}"
-        result[kind] = command(
-            "docker",
-            kind,
-            "ls",
-            *args,
-            "--format",
-            field,
-            "--filter",
-            "label=com.docker.compose.project=" + project,
-        ).splitlines()
-    result["image"] = command(
-        "docker",
-        "image",
-        "ls",
-        "--filter",
-        f"reference={project}*:latest",
-        "--format",
-        "{{.Repository}}:{{.Tag}}",
-    ).splitlines()
-    return result
-
-
-def cleanup(compose, project):
-    compose("down", "-v", "--timeout", "3")
-    for tag in build_tags(project):
-        if command("docker", "image", "ls", "-q", tag):
-            command("docker", "image", "rm", tag)
-    remaining = resources(project)
-    require(not any(remaining.values()), f"Cleanup left project resources: {remaining}")
-
-
 def run(report, tls):
     project = report["project"]
     if report["case"] == "family":
         (tls / "family.json").write_bytes((HERE / "family.json").read_bytes())
-    env = os.environ.copy()
-    for name in (
-        "POSTGRES_PASSWORD",
-        "CORE_PASSWORD",
-        "AGENT_PASSWORD",
-        "AGENT_TO_CORE_TOKEN",
-        "CORE_TO_AGENT_TOKEN",
-        "TG11_MODEL_KEY",
-    ):
-        env[name] = secrets.token_hex(32)
-    env.update(
-        COMPOSE_PROJECT_NAME=project,
-        TG11_TLS=str(tls),
+    compose = compose_for(project, tls, "synthetic.yaml", dict(
+        TG11_MODEL_KEY=secrets.token_hex(32),
         TG11_BOT="101:" + secrets.token_hex(24),
         TG11_CHAT=str(report["chat"]),
         TG11_CASE=report["case"],
+        TG11_FAIL_TYPING=str(int(report["fail_typing"])),
         TG11_FACT=report["fact"],
-    )
-
-    def compose(*args):
-        return command(
-            "docker",
-            "compose",
-            "--env-file",
-            os.devnull,
-            "-f",
-            "compose.yaml",
-            "-p",
-            project,
-            *args,
-            env=env,
-            timeout=600,
-        )
-
-    command(
-        "openssl",
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-days",
-        "1",
-        "-subj",
-        "/CN=tg11",
-        "-addext",
-        "subjectAltName=DNS:core,DNS:agent,DNS:api.telegram.org,DNS:openrouter.ai",
-        "-keyout",
-        tls / "key.pem",
-        "-out",
-        tls / "cert.pem",
-    )
-    (tls / "key.pem").chmod(0o644)
+    ))
     report["revision"] = command("git", "rev-parse", "HEAD")
     report["versions"] = {
         "python": platform.python_version(),
         "compose": command("docker", "compose", "version", "--short"),
         "docker": command("docker", "version", "--format", "{{.Server.Version}}"),
     }
-    require(not any(resources(project).values()), "Compose project already exists")
     try:
         compose("build", "core", "agent")
         compose("up", "-d", "--no-build")
@@ -340,12 +271,18 @@ def main():
         choices=["dialogue", "family", "disconnect", "unreadable", "wrong-expectation"],
     )
     parser.add_argument("--out", type=Path, default=Path("reports"))
+    parser.add_argument("--fail-typing", action="store_true", help="Return 503 on sendChatAction")
+    parser.add_argument("--require-tools", action="store_true", help="Require LiveKit tool calls")
     args = parser.parse_args()
+    if (args.fail_typing or args.require_tools) and args.case != "family":
+        parser.error("--fail-typing and --require-tools require --case family")
     args.out.mkdir(parents=True, exist_ok=True)
     project = "tg11-" + secrets.token_hex(8)
     path = args.out / (project + ".json")
     report = {
         "case": args.case,
+        "fail_typing": args.fail_typing,
+        "require_tools": args.require_tools,
         "project": project,
         "status": "BLOCKED",
         "chat": secrets.randbelow(10**9) + 1,

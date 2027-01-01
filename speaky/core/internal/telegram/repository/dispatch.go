@@ -159,7 +159,7 @@ func (p *Postgres) LockDelivery(ctx context.Context, t entity.Task) (entity.Deli
 			MessageID: entity.AgentMessageID(r.MessageID.String), WorkflowID: r.WorkflowID,
 			Result: entity.Result{Outcome: entity.Outcome(r.Outcome.String), ExternalID: r.ExternalID},
 		},
-		ChatID: entity.ChatID(r.ChatID), BotID: entity.BotID(r.BotID), Text: r.Body,
+		ChatID: entity.ChatID(r.ChatID), BotID: entity.BotID(r.BotID), Text: r.Body, PositionIndex: r.PositionIndex,
 		ReservedUntil: r.ReservedUntil.Time, Attempts: r.ReceiptAttempts, Blocked: r.Blocked,
 	}, err
 }
