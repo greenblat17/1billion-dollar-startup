@@ -52,6 +52,8 @@ class PostgresOnboarding:
         answer: ProfileAnswer | None,
         call_id: str | None,
         expected: Stage,
+        *,
+        register: bool,
     ) -> tuple[Execution, ProfileWrite | None]:
         async with self.database.transaction() as db:
             student, stage, execution = await self._current(db, claim)
@@ -86,9 +88,45 @@ class PostgresOnboarding:
             )
             if saved.rowcount != 1:
                 raise RuntimeError("Onboarding command already prepared")
-            if not goal and not profile:
-                return execution, None
-            return await _advance_execution(db, student, execution), profile
+            if register and (goal or profile):
+                execution = await _advance_execution(db, student, execution)
+            return execution, profile
+
+    async def profile_execution(
+        self, claim: Claim, write: ProfileWrite, *, register: bool
+    ) -> tuple[Stage, Execution] | None:
+        async with self.database.transaction() as db:
+            student, stage, execution = await self._current(db, claim)
+            rows = await db.execute(
+                """SELECT profile_retry_started FROM agent.text_turns
+                   WHERE student_id=%s AND profile_operation_id=%s AND profile_outcome='pending'""",
+                (student, write.operation_id),
+            )
+            row = await rows.fetchone()
+            if row is None:
+                raise RuntimeError("Missing pending profile command")
+            if row[0]:
+                return None
+            if register:
+                execution = await _advance_execution(db, student, execution)
+            return stage, execution
+
+    async def begin_profile_retry(
+        self, claim: Claim, expected: Stage, write: ProfileWrite, grant: Execution
+    ) -> None:
+        async with self.database.transaction() as db:
+            student, stage, execution = await self._current(db, claim)
+            if stage != expected or grant != execution or student != write.student:
+                raise RuntimeError("Stale profile retry")
+            # Consume the retry before sending, even if its response is lost.
+            changed = await db.execute(
+                """UPDATE agent.text_turns SET profile_retry_started=true
+                   WHERE student_id=%s AND profile_operation_id=%s AND profile_changes=%s
+                     AND profile_outcome='pending' AND NOT profile_retry_started""",
+                (student, write.operation_id, Jsonb(write.changes)),
+            )
+            if changed.rowcount != 1:
+                raise RuntimeError("Invalid pending profile retry")
 
     async def renew(self, claim: Claim, expected: Stage) -> Execution:
         async with self.database.transaction() as db:

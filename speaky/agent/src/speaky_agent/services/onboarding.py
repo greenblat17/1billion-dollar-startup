@@ -46,7 +46,15 @@ class OnboardingStore(Protocol):
         answer: ProfileAnswer | None,
         call_id: str | None,
         expected: Stage,
+        *,
+        register: bool,
     ) -> tuple[Execution, ProfileWrite | None]: ...
+    async def profile_execution(
+        self, claim: Claim, write: ProfileWrite, *, register: bool
+    ) -> tuple[Stage, Execution] | None: ...
+    async def begin_profile_retry(
+        self, claim: Claim, expected: Stage, write: ProfileWrite, grant: Execution
+    ) -> None: ...
     async def begin_write(
         self, claim: Claim, expected: Stage, write: Write
     ) -> None: ...
@@ -73,11 +81,31 @@ class Onboarding:
         for write in await self.store.pending(self.claim):
             try:
                 confirmed = await self.core.lookup(self.scope, write)
+                if not confirmed and isinstance(write, ProfileWrite):
+                    confirmed = await self._recover_profile(write)
             except WriteFailed:
                 raise ConnectionError(
                     "Previous onboarding write is unresolved"
                 ) from None
             await self.store.resolve(self.claim, write, confirmed)
+
+    async def _recover_profile(self, write: ProfileWrite) -> bool:
+        self.scope.check_active()
+        execution = await self.store.profile_execution(
+            self.claim, write, register=self._grant is None
+        )
+        if execution is None:
+            return False
+        stage, grant = execution
+        await self._register(grant)
+        return await self._retry_profile(write, stage, grant)
+
+    async def _register(self, grant: Execution) -> None:
+        if self._grant is None:
+            self._grant = grant
+            await self.core.execution(self.scope, "register", grant)
+        elif self._grant != grant:
+            raise RuntimeError("Stale onboarding execution")
 
     async def restore(self, goal: str | None) -> Stage:
         if goal is not None:
@@ -116,12 +144,11 @@ class Onboarding:
             else None
         )
         grant, profile = await self.store.prepare(
-            self.claim, goal, answer, call_id, stage
+            self.claim, goal, answer, call_id, stage, register=self._grant is None
         )
         if not goal and not profile:
             return
-        self._grant = grant
-        await self.core.execution(self.scope, "register", grant)
+        await self._register(grant)
         if goal:
             await self._commit(goal, stage)
             stage = Stage.GOAL_KNOWN
@@ -136,11 +163,22 @@ class Onboarding:
             self.scope.check_active()
             self._grant = await self.store.renew(self.claim, stage)
             await self.core.execution(self.scope, "renew", self._grant)
-            await self.guard(stage)
-            if not await self.core.save(self.scope, write, self._grant):
+            if isinstance(write, ProfileWrite):
+                confirmed = await self._retry_profile(write, stage, self._grant)
+            else:
+                await self.guard(stage)
+                confirmed = await self.core.save(self.scope, write, self._grant)
+            if not confirmed:
                 await self.store.resolve(self.claim, write, False)
                 raise WriteFailed
         await self.store.resolve(self.claim, write, True)
+
+    async def _retry_profile(
+        self, write: ProfileWrite, stage: Stage, grant: Execution
+    ) -> bool:
+        self.scope.check_active()
+        await self.store.begin_profile_retry(self.claim, stage, write, grant)
+        return await self.core.save(self.scope, write, grant)
 
     async def release(self) -> None:
         if self._grant is not None:

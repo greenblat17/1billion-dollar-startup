@@ -71,9 +71,9 @@ class TextRuntime:
                     Scope(turn.student_id, correlation_id, deadline, owner),
                     admission,
                 )
-                await workflow.reconcile()
-                context = await self.context.load(turn.student_id, correlation_id)
                 try:
+                    await workflow.reconcile()
+                    context = await self.context.load(turn.student_id, correlation_id)
                     booking = await workflow.restore_trial()
                     if booking is None:
                         replies = await self.model.generate(
