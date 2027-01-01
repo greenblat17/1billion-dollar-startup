@@ -53,13 +53,16 @@ def violations(case, turns):
                 "profile_after"
             ][i]:
                 errors.append(f"stale profile {i + 1}")
-        if case.get("defer_at") == i + 1 and (
+        # Historical traces carry question labels. Plain replies need a reader.
+        if "questions" not in turn and i + 1 in (case.get("defer_at"), case.get("resume_at")):
+            errors.append(f"review conversation after interruption {i + 1}")
+        elif case.get("defer_at") == i + 1 and (
             turn["asked"]
             or "?" in turn["reply"]
             or turn["questions"] != turns[i - 1]["questions"]
         ):
             errors.append(f"counterquestion changed the plan {i + 1}")
-        if case.get("resume_at") == i + 1 and (
+        elif case.get("resume_at") == i + 1 and (
             len(turn["asked"]) != 1
             or turn["asked"][0] in turns[i - 1]["questions"]
             or turn["questions"].get(turn["asked"][0]) != "asked"

@@ -111,27 +111,14 @@ class Lab:
             owner,
         )
         lesson = await self.core.current_trial(scope)
-        async with self.agent.transaction() as db:
-            cursor = await db.execute(
-                "SELECT asked_topics FROM agent.text_turns WHERE id=%s",
-                (result.turn_id,),
-            )
-            row = await cursor.fetchone()
-            if row is None:
-                raise RuntimeError(f"Missing completed turn {result.turn_id}")
         return {
             "reply": "\n".join(message.text for message in result.messages),
             "profile": asdict(context.profile),
-            "asked": row[0],
             "trial": context.trial,
-            "questions": context.profile.questions(context.question_events),
             "turn_id": str(result.turn_id),
             "lesson": lesson is not None,
             "booking": asdict(lesson) if lesson else None,
             "messages": [reply.text for reply in result.messages],
-            "question_topics": [
-                getattr(getattr(reply, "question", None), "topic", None) for reply in result.messages
-            ],
             "final_message_id": next(
                 (reply.message_id for reply in result.messages if reply.workflow_instance_id), None
             ),

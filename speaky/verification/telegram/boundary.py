@@ -63,7 +63,7 @@ def completion(data):
         print(json.dumps({"tool_result": command["function"]["name"], "code": payload["code"]}))
         if command["function"]["name"] == "schedule_trial_lesson":
             assert not names and payload["code"] == "CONFIRMED"
-            return {"role": "assistant", "content": json.dumps({"text": payload["data"]["message"]})}, "stop"
+            return {"role": "assistant", "content": payload["data"]["message"]}, "stop"
     if names == {"schedule_trial_lesson"}:
         assert FAMILY and index == len(INPUTS) and messages[-1]["role"] == "tool"
         args = json.loads(messages[0]["content"].splitlines()[-1])
@@ -81,10 +81,10 @@ def completion(data):
         ]
         if index == 4:
             assert '"trial": "consented"' in messages[0]["content"]
-        draft = dict(text=turn["reply"], topic=turn["topic"], quote=turn.get("quote",turn["reply"]))
+        draft = turn["reply"]
     else:
-        draft = dict(text=answer(users))
-    return {"role": "assistant", "content": json.dumps(draft)}, "stop"
+        draft = answer(users)
+    return {"role": "assistant", "content": draft}, "stop"
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -52,6 +52,9 @@ CASES = {
 
 
 class Bridge(httpx2.AsyncBaseTransport):
+    # The CLI model name is not an OpenAI Chat Completions capability hint.
+    transport_model = "local-codex-bridge"
+
     def __init__(self, model, *, offline=False):
         self.offline = offline
         self.model = model
@@ -70,7 +73,7 @@ class Bridge(httpx2.AsyncBaseTransport):
         names = {tool["function"]["name"] for tool in tools}
         if names:
             assert data["parallel_tool_calls"] is False
-            assert names in ({"save_goal", "record_profile"}, {"record_profile"}, {"schedule_trial_lesson"})
+            assert names in ({"save_goal", "record_profile"}, {"schedule_trial_lesson"})
         kind = "model" if tools else "reply"
         protocol = "\nНа входе история в JSON. Не запускай инструменты среды."
         if tools:
@@ -91,7 +94,11 @@ class Bridge(httpx2.AsyncBaseTransport):
         self.calls.append(dict(kind=kind, output=answer, usage=usage))
         print(kind, answer, flush=True)
         delta, finish = {"role": "assistant", "content": answer}, "stop"
-        if tools and "name" in (command := json.loads(answer)):
+        try:
+            command = json.loads(answer) if tools else None
+        except json.JSONDecodeError:
+            command = None
+        if isinstance(command, dict) and "name" in command:
             assert set(command) == {"name", "arguments"} and command["name"] in names
             assert isinstance(command["arguments"], dict)
             call = dict(
@@ -107,7 +114,7 @@ class Bridge(httpx2.AsyncBaseTransport):
                 id="chatcmpl-bridge",
                 object="chat.completion.chunk",
                 created=1,
-                model=self.model,
+                model=self.transport_model,
                 choices=[dict(index=0, delta=delta, finish_reason=reason)],
             )
             chunks.append("data: " + json.dumps(chunk) + "\n\n")
@@ -135,7 +142,7 @@ async def main():
             for name in args.cases:
                 student = await lab.register()
                 bridge = Bridge(args.model)
-                model = LiveKit(OpenRouter(SecretStr("local-bridge"), args.model, 90, 0, bridge))
+                model = LiveKit(OpenRouter(SecretStr("local-bridge"), bridge.transport_model, 90, 0, bridge))
                 inputs = ["/start", *CASES[name]]
                 if args.replay_prefix:
                     rows = [
@@ -156,7 +163,7 @@ async def main():
                     print(name, text, flush=True)
                     bridge.calls.clear()
                     result = await lab.turn(student, text, model)
-                    print(result["trial"], result["asked"], result["reply"], flush=True)
+                    print(result["trial"], result["reply"], flush=True)
                     row = dict(
                         case=name,
                         model=args.model,

@@ -71,7 +71,7 @@ async def main():
             )
         name = "gpt-6.2-sol"
         bridge = Bridge(name)
-        model = LiveKit(OpenRouter(SecretStr("local-bridge"), name, 90, 0, bridge))
+        model = LiveKit(OpenRouter(SecretStr("local-bridge"), bridge.transport_model, 90, 0, bridge))
         async with sandbox() as lab:
             print("Ready @" + bot["username"], flush=True)
             await serve(lab, model, bridge, api, owner)

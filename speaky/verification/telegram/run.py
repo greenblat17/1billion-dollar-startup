@@ -149,10 +149,9 @@ def verify_family(compose, report, family):
         "Edited or reordered reply",
     )
     require(
-        history[2]["question_topic"] is None and history[3]["asked_topics"] == ["trial"]
-        and history[3]["question_topic"] == "trial"
-        and family[2]["quote"] in history[3]["assistant"],
-        "Invitation receipt on wrong message",
+        history[2]["delivery_id"] != history[3]["delivery_id"]
+        and [row["assistant"] for row in history[2:4]] == family[2]["reply"].split("\n\n"),
+        "Missing invitation delivery",
     )
     require(history[4]["trial_decision"] == "consented", "Lost short acceptance")
     require(

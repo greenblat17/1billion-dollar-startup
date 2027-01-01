@@ -12,6 +12,16 @@ from .trace import collect_completion
 
 
 class Suite(unittest.TestCase):
+    def test_interruption_without_labels_is_flagged_for_review(self):
+        case = dict(student=["Сколько длится?", "/start"], category="work", level=None,
+                    trial="open", defer_at=1, resume_at=2)
+        turn = dict(profile=dict(goal_category="work", self_reported_cefr=None),
+                    trial="intro", lesson=False, reply="Около 20 минут.")
+        self.assertEqual(violations(case, [turn, dict(turn, reply="Продолжим?")]), [
+            "review conversation after interruption 1",
+            "review conversation after interruption 2",
+        ])
+
     def test_trace_distinguishes_raw_tool_arguments_from_stored_facts(self):
         entry = {}
         for parts in (

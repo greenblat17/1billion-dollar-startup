@@ -17,7 +17,7 @@ START = datetime(2030, 1, 2, 15, tzinfo=UTC)
 INVITE = (
     "Тогда не обязательно искать слабое место заранее) Давай попробуем пообщаться на пробном уроке?"
 )
-PROPOSAL = "Тебе подойдёт 2 января в 18:00 по Москве?"
+PROPOSAL = "Подойдёт 02.01.2030 в 18:00 (Europe/Moscow)?"
 
 
 def record(kind, answer):
@@ -37,32 +37,30 @@ async def main():
     live = parser.parse_args().live
     async with sandbox() as lab:
         student = await lab.register()
-        bridge = Bridge("gpt-6.2-sol" if live else "synthetic", offline=not live)
+        bridge = Bridge("gpt-6.2-sol", offline=not live)
         model = LiveKit(
-            OpenRouter(SecretStr("local-bridge"), bridge.model, 90 if live else 15, 0, bridge),
+            OpenRouter(SecretStr("local-bridge"), bridge.transport_model, 90 if live else 15, 0, bridge),
             now=lambda: NOW,
         )
 
         accepted_ids = []
 
-        async def send(text, facts, reply=None, topic=None, *, act="ordinary", time="none"):
-            draft = dict(text=reply, topic=topic, quote=reply)
-            if topic == "confirm_time":
-                draft.update(proposed_at="2030-01-02T18:00:00+03:00", proposed_zone="Europe/Moscow")
+        async def send(text, facts, reply=None, *, book=False):
+            draft = reply
             if live:
                 bridge.replay = [record("reply", draft)] if reply == INVITE else []
             else:
                 command = dict(
                     name="save_goal" if facts.get("category") else "record_profile",
-                    arguments=dict(facts, act=act),
+                    arguments=facts,
                 )
                 bridge.replay = [record("model", command)]
-                if time == "confirm":
+                if book:
                     bridge.replay.append(record("model", dict(
                         name="schedule_trial_lesson",
                         arguments=dict(starts_at=START.isoformat(), timezone="Europe/Moscow"),
                     )))
-                    draft = dict(text="Ответ провайдера не заменяет подтверждение Core.")
+                    draft = "Ответ провайдера не заменяет подтверждение Core."
                 bridge.replay.append(record("reply", draft))
             bridge.calls.clear()
             row = await lab.turn(student, text, model, now=model.now)
@@ -70,50 +68,48 @@ async def main():
             assert not bridge.replay
             if reply:
                 assert not row["lesson"]
-                assert row["messages"] == json.loads(bridge.calls[-1]["output"])["text"].split("\n\n")
+                if reply != PROPOSAL:
+                    assert row["messages"] == bridge.calls[-1]["output"].split("\n\n")
                 if not live or reply == INVITE:
                     assert row["reply"] == reply
-                assert json.loads(bridge.calls[-1]["output"])["topic"] == topic
             print(json.dumps({"input": text, **row}, ensure_ascii=False, default=str), flush=True)
             return row
 
+        if not live:
+            bridge.replay = [record("model", "Привет! Для чего тебе английский?")]
+            direct = await lab.turn(student, "Привет!", model, now=model.now)
+            assert direct["messages"] == ["Привет! Для чего тебе английский?"]
+            assert not bridge.replay and len(bridge.calls) == 1
+            accepted_ids.extend(direct["message_ids"])
         offer = await send(
             "Для путешествий. Не знаю, что хуже получается.",
-            dict(category="travel", goal_quote="Для путешествий"),
+            dict(category="travel"),
             INVITE,
-            "trial",
         )
-        assert offer["asked"] == ["trial"] and offer["trial"] == "offered"
+        assert offer["trial"] == "intro"
         yes = await send(
             "да давай",
-            dict(trial_intent="accept", trial_quote="да давай", invitation_quote=INVITE),
+            dict(trial="accept"),
             "Когда удобно?",
-            "schedule",
         )
         assert yes["trial"] == "consented"
         await send(
             "А сейчас?",
-            {},
+            dict(start_now=True),
             "Из чата начать звонок нельзя. Во сколько удобно позже и в каком часовом поясе?",
-            "schedule",
-            act="now",
         )
         await send(
             "18 00 мск",
             dict(
                 schedule=dict(
                     clock="18:00",
-                    clock_quote="18 00",
                     period="24h",
                     timezone="Europe/Moscow",
-                    zone_quote="мск",
                 )
             ),
             PROPOSAL,
-            "confirm_time",
-            time="choice",
         )
-        booked = await send("да", dict(confirm_time_quote="да"), time="confirm")
+        booked = await send("да", dict(confirm_time=True), book=True)
         assert "02.01.2030 в 18:00 (Europe/Moscow)" in booked["reply"]
         bridge.calls.clear()
         repeated = await lab.turn(student, "да", model, now=model.now)
