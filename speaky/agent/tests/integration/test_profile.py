@@ -432,7 +432,9 @@ def test_rejected_quote_cannot_authorize_another_call_in_the_same_reply() -> Non
         @staticmethod
         def stream(delta: dict[str, Any], reason: str) -> httpx2.Response:
             if len(dialogue.requests) == 3:
-                delta["content"] += json.dumps({"skills": [valid]})
+                delta["tool_calls"][0]["function"]["arguments"] += json.dumps(
+                    {"skills": [valid]}
+                )
             return Dialogue.stream(delta, reason)
 
     core = ProfileAPI()
@@ -474,7 +476,10 @@ def test_explicit_skill_refusal_closes_only_skills(report: dict[str, Any]) -> No
         writes = len(core.patches)
         send(api, "2", decline)
         assert facts(dialogue)["step"] == "offer_trial"
-        assert dialogue.requests[-2]["response_format"] == {"type": "json_object"}
+        assert {t["function"]["name"] for t in dialogue.requests[-2]["tools"]} == {
+            "save_goal",
+            "record_profile",
+        }
     with application(core, dialogue) as api:
         send(api, "3", "/start")
     assert len(core.patches) == writes

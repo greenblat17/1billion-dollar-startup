@@ -92,17 +92,31 @@ class Dialogue(httpx2.AsyncBaseTransport):
             reading.setdefault("requested_lesson_quote", "пробный")
         return reading
 
+    def call(self, name: str, arguments: dict[str, Any]) -> httpx2.Response:
+        call = dict(
+            id=f"call-{len(self.requests)}",
+            index=0,
+            type="function",
+            function=dict(
+                name=name, arguments=json.dumps(arguments, ensure_ascii=False)
+            ),
+        )
+        return self.stream({"role": "assistant", "tool_calls": [call]}, "tool_calls")
+
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         if request.method != "POST":
             return httpx2.Response(200)
         body = json.loads(await request.aread())
         messages = body["messages"]
-        assert not body.get("tools") and not body.get("tool_choice")
-        assert all(
-            m["role"] in ("system", "assistant", "user") and not m.get("tool_calls")
-            for m in messages
-        )
-        text = messages[-1]["content"]
+        names = {tool["function"]["name"] for tool in body.get("tools", [])}
+        if names:
+            assert body["parallel_tool_calls"] is False
+        if messages[-1]["role"] == "tool":
+            call, result = messages[-2:]
+            assert result["tool_call_id"] == call["tool_calls"][0]["id"]
+            outcome = json.loads(result["content"])
+            assert set(outcome) == {"success", "code", "data"}
+        text = next(m["content"] for m in reversed(messages) if m["role"] == "user")
         prompt = messages[0]["content"]
         if prompt.startswith(("Проверь извлечение", "Проверь текст ответа")):
             assert body["response_format"] == {"type": "json_object"}
@@ -112,13 +126,24 @@ class Dialogue(httpx2.AsyncBaseTransport):
                 "stop",
             )
         self.requests.append(body)
-        if body.get("response_format"):
-            assert body["response_format"] == {"type": "json_object"}
+        if names == {"schedule_trial_lesson"}:
+            assert body["tool_choice"] == "required"
+            return self.call(
+                "schedule_trial_lesson", json.loads(prompt.splitlines()[-1])
+            )
+        if names or body.get("response_format"):
             report = dict(self.reports.get(text, {}))
             if text in self.goals and text not in self.reports:
                 report["category"] = self.goals[text]
             if report.get("category"):
                 report.setdefault("goal_quote", text)
+            if names:
+                assert names == {"save_goal", "record_profile"}
+                if report:
+                    return self.call(
+                        "save_goal" if report.get("category") else "record_profile",
+                        report,
+                    )
             content = json.dumps(report)
         else:
             assert (

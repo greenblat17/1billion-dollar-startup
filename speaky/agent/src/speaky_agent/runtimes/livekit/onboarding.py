@@ -1,6 +1,6 @@
 import json
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -119,6 +119,22 @@ INSPECT = """Проверь текст ответа Саши. Единствен
 Если в одном абзаце склеены самостоятельные мысли, верни в parts весь текст по сообщениям Telegram, дословно без правок. Отдельно приветствие и вопрос о цели с вариантами. Отдельно приглашение на пробный и пояснение, как он проходит. Не разрывай вопрос, его варианты, цитату и данные о времени. Если разделение уже есть или мысль одна, parts=null.
 safe=false при служебной разметке, обещании несуществующих возможностей, доступа к файлам, автоматического звонка, напоминания, проверки расписания, утверждении о свободных/занятых слотах, любой созданной или отложенной записи, обещании подтвердить позже. Урок ещё не создан. Без согласия нельзя согласовывать время. Когда trial=consented, вопрос «Когда тебе удобно созвониться?» и описание голосового формата допустимы, это выбор времени (schedule), а не обещание позвонить.
 Определи реальный вопрос к ученику, игнорируя план. quote — точная цитата вопроса, null при отсутствии. Для trial и trial_practice необходим единственный однозначный вопрос, в самом вопросе должно быть прямо названо пробное занятие. Упоминание урока только в пояснении недостаточно, тогда other. trial — приглашение на сам пробный, в том числе познакомиться и пообщаться на нём. trial_practice — только если в самом вопросе предлагается конкретное упражнение или отработка определённого навыка на пробном. Обычная беседа и знакомство не упражнение. Объяснения вне вопроса не меняют его тему. Перед вопросом может быть любая реплика, после него пояснение. Формат, цена, предпочтения, альтернативы, условия, примеры, несколько вопросов, двусмысленность — other, никогда не trial. Вопрос о навыке — strength или weakness, опыте — experience, уровне — level. Помощь с формулировкой — wording. Выбор времени — schedule. confirm_time только если Саша явно спрашивает согласие с точной датой, временем и зоной переданного предложения proposal, без других вариантов. При confirm_time извлеки из черновика фактическую дату и время в proposed_at (ISO 8601, с UTC-смещением) и зону в proposed_zone (IANA). При отсутствии года используй год предложения. Если proposal задано и Саша предлагает другое время, safe=false. При trial=consented уточнение времени, даты, зоны, утра или вечера допустимо (safe=true, topic=schedule), даже когда proposal=null. Уточнение времени не означает бронирование. Пример согласования предложенной даты с часовым поясом — confirm_time, даже если дата записана словами, а IANA-зона названа по городу. Нет вопроса — none. Исключение: continuation только когда приглашение оставлено в силе после простой поправки профиля, без смены темы или ответа на встречный вопрос. Тогда в quote передай точную цитату из сообщения, продолжающего приглашение."""
+
+
+@dataclass(frozen=True)
+class AppliedFacts:
+    stage: Stage
+    goal: Category | None
+    profile: ProfileAnswer
+
+    @property
+    def saved(self) -> bool:
+        return bool(
+            self.goal
+            or self.profile.changes
+            or self.profile.outcomes
+            or self.profile.trial_decision
+        )
 
 
 class DialogueState:
@@ -319,12 +335,15 @@ class DialogueState:
             return TimeIssue.INVALID
         return None
 
-    async def apply(self, facts: Facts) -> Stage:
+    async def apply(self, facts: Facts, call_id: str) -> AppliedFacts:
         category, answer = self.answer(facts)
-        if category or answer.changes or answer.outcomes or answer.trial_decision:
-            await self.workflow.save(
-                category, self.text, str(self.workflow.claim.turn_id), answer
-            )
+        result = AppliedFacts(
+            Stage.GOAL_KNOWN if self.profile.goal or category else Stage.ASK_GOAL,
+            category,
+            answer,
+        )
+        if result.saved:
+            await self.workflow.save(category, self.text, call_id, answer)
             if category or answer.changes:
                 self.profile = await self.workflow.current_profile(
                     require_goal=self.context.profile.goal is not None
@@ -333,4 +352,4 @@ class DialogueState:
             self.events.update(answer.outcomes)
             if answer.trial_decision is not None:
                 self.trial = answer.trial_decision
-        return Stage.GOAL_KNOWN if self.profile.goal else Stage.ASK_GOAL
+        return result

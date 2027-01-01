@@ -1,10 +1,11 @@
 import json
+from dataclasses import replace
 
 import psycopg
 import pytest
 
 from speaky_agent.domain.onboarding import Stage
-from speaky_agent.runtimes.livekit.onboarding import DialogueState, Facts
+from speaky_agent.runtimes.livekit.onboarding import AppliedFacts, DialogueState, Facts
 
 from .onboarding import (
     CLARIFY,
@@ -54,12 +55,18 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
     if fault == "after":
         assert "если цель неясна" in intermediate[0]["messages"][0]["content"].lower()
         assert CLARIFY in [m.get("content") for m in repeat["messages"]]
-    assert clear["response_format"] == {"type": "json_object"}
+    assert {t["function"]["name"] for t in clear["tools"]} == {
+        "save_goal",
+        "record_profile",
+    }
     assert "goal_quote" in clear["messages"][0]["content"]
     assert set(
         Facts.model_json_schema()["properties"]["category"]["anyOf"][0]["enum"]
     ) == {"work", "study", "travel", "exams", "relocation", "everyday", "other"}
-    assert resumed["messages"][-1] == {"role": "user", "content": GOAL}
+    assert resumed["messages"][-3] == {"role": "user", "content": GOAL}
+    call, result = resumed["messages"][-2:]
+    assert call["tool_calls"][0]["function"]["name"] == "save_goal"
+    assert result["role"] == "tool" and json.loads(result["content"])["success"] is True
     assert GOAL in resumed["messages"][0]["content"]
     following = repeat["messages"]
     assert following[-3:] == [
@@ -99,8 +106,10 @@ def test_stale_step_stops_until_recovery(
     stale_action_denied = False
     apply = DialogueState.apply
 
-    async def interrupt(tool: DialogueState, facts: Facts) -> Stage:
-        await apply(tool, facts)
+    async def interrupt(
+        tool: DialogueState, facts: Facts, call_id: str
+    ) -> AppliedFacts:
+        result = await apply(tool, facts, call_id)
         nonlocal stale_action_denied
         assert db.execute(
             "SELECT onboarding_version FROM agent.conversations"
@@ -108,7 +117,7 @@ def test_stale_step_stops_until_recovery(
         with pytest.raises(RuntimeError, match="Stale goal write"):
             await tool.workflow.save("travel", "stale", "stale-call")
         stale_action_denied = True
-        return Stage.ASK_GOAL
+        return replace(result, stage=Stage.ASK_GOAL)
 
     with application(core, dialogue) as api:
         with monkeypatch.context() as patch:
@@ -182,7 +191,10 @@ def test_correct_goal_and_resume(db: psycopg.Connection, category: str) -> None:
         "SELECT goal_event::text FROM agent.conversations"
     ).fetchall() == [(second["operation_id"],)]
     _, _, change, resumed, restart = dialogue.requests
-    assert change["response_format"] == {"type": "json_object"}
+    assert {t["function"]["name"] for t in change["tools"]} == {
+        "save_goal",
+        "record_profile",
+    }
     assert LEVEL not in [m.get("content") for m in change["messages"]]
     assert "даже если категория не меняется" in change["messages"][0]["content"]
     for request in resumed, restart:

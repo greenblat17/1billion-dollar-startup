@@ -277,13 +277,16 @@ def test_time_with_offer_reply(
                 expected = "reply"
             assert facts(dialogue)["step"] == expected
         else:
-            assert dialogue.requests[-1 if booked else -2]["response_format"] == {
-                "type": "json_object"
+            assert {t["function"]["name"] for t in dialogue.requests[-2]["tools"]} == {
+                "save_goal",
+                "record_profile",
             }
             assert db.execute(
                 "SELECT onboarding_version FROM agent.conversations"
             ).fetchone() == (1,)
-        assert not dialogue.requests[-1].get("tools")
+        assert {
+            t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
+        } == ({"schedule_trial_lesson"} if booked else set())
         assert offer == invite
         if booked:
             assert "03.01.2030 в 19:00 (Europe/Moscow)" in answer
@@ -330,7 +333,10 @@ def test_explicit_defer_after_offer_requires_a_durable_pause(
         send(api, "1", "для работы")
         assert facts(dialogue)["step"] == "offer_trial"
         pause = send(api, "2", text)
-        assert dialogue.requests[-2]["response_format"] == {"type": "json_object"}
+        assert {t["function"]["name"] for t in dialogue.requests[-2]["tools"]} == {
+            "save_goal",
+            "record_profile",
+        }
         assert "?" not in pause
     with application(core, dialogue) as api:
         assert send(api, "3", "/start") == pause
@@ -420,7 +426,10 @@ def test_explicit_trial_request_requires_extraction_and_supporting_quote() -> No
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", request)
-        assert dialogue.requests[-2]["response_format"] == {"type": "json_object"}
+        assert {t["function"]["name"] for t in dialogue.requests[-2]["tools"]} == {
+            "save_goal",
+            "record_profile",
+        }
         assert facts(dialogue)["trial"] == "intro"
         dialogue.reports[request] = {"trial_intent": "request", "trial_quote": request}
         send(api, "3", request)

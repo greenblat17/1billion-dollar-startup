@@ -53,7 +53,10 @@ def test_real_livekit_session_with_synthetic_provider() -> None:
         == {"type": "json_object"}
     )
     assert inspection["messages"][1:] == [{"role": "user", "content": "new reply"}]
-    assert extraction["response_format"] == {"type": "json_object"}
+    assert {t["function"]["name"] for t in extraction["tools"]} == {
+        "save_goal",
+        "record_profile",
+    }
     assert not response.get("response_format") and not response.get("tools")
     assert all(not m.get("tool_calls") for m in response["messages"])
     assert all(

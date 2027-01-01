@@ -84,8 +84,10 @@ def test_standalone_level_after_either_question_requires_extraction(
             assert facts(dialogue)["step"] == "experience"
         assert send(api, "2", text) == "Что пока сложно?"
         request, response = dialogue.requests[-2:]
-        assert request["response_format"] == {"type": "json_object"}
-        assert not request.get("tools")
+        assert {t["function"]["name"] for t in request["tools"]} == {
+            "save_goal",
+            "record_profile",
+        }
         assert not response.get("tools") and not response.get("tool_choice")
         assert facts(dialogue)["self_reported_cefr"] == "B1"
         assert facts(dialogue)["step"] == "weakness"
