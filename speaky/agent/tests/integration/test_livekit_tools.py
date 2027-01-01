@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import Callable
 from typing import Any, Literal, Protocol
@@ -7,7 +8,15 @@ import psycopg
 import pytest
 from livekit.agents import AgentSession, FunctionToolsExecutedEvent
 from livekit.agents.voice import SpeechHandle
+from pydantic import SecretStr
 
+from speaky_agent.dependencies import build_runtime
+from speaky_agent.domain.ids import MessageID, RequestID, StudentID, UpdateID
+from speaky_agent.domain.turn import Batch, Message, Turn
+from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
+from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
+from speaky_agent.infrastructure.persistence.database import Database
+from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.runtimes.livekit import session
 
 from .helpers import URL
@@ -255,3 +264,106 @@ def test_sdk_owns_the_turn(monkeypatch: pytest.MonkeyPatch, with_goal: bool) -> 
         ["save_goal → SAVED", "LLM ← tool"] if with_goal else []
     )
     print(" → ".join([*trace, answer]))
+
+
+def test_transport_loss_after_booking_keeps_the_core_result_and_final_ack(
+    db: psycopg.Connection,
+) -> None:
+    class LostContinuation(Scheduling):
+        async def handle_async_request(
+            self, request: httpx2.Request
+        ) -> httpx2.Response:
+            if request.method == "POST":
+                body = json.loads(await request.aread())
+                if body["messages"][-1]["role"] == "tool" and not body.get("tools"):
+                    self.requests.append(body)
+                    raise httpx2.ConnectError(
+                        "model offline after booking", request=request
+                    )
+            return await super().handle_async_request(request)
+
+    core, dialogue = TrialAPI(), LostContinuation()
+    with application(core, dialogue) as api:
+        text = send(api, "1", COMBINED, acknowledge=False)
+        final = api.get(URL + "/1").json()
+        assert final["final_message_id"] == final["messages"][0]["message_id"]
+        assert not db.execute(
+            "SELECT 1 FROM agent.messages WHERE workflow_completed_at IS NOT NULL"
+        ).fetchall()
+    with application(core, dialogue) as api:
+        assert send(api, "1", COMBINED) == text
+        assert api.get(URL + "/1").json() == final
+        assert "19:00" in send(api, "2", "/start")
+        assert not api.get(URL + "/2").json()["final_message_id"]
+    assert len(core.commands) == 1 and len(dialogue.requests) == 3
+    call, result = dialogue.requests[-1]["messages"][-2:]
+    assert call["tool_calls"][0]["function"]["name"] == "schedule_trial_lesson"
+    assert result["tool_call_id"] == call["tool_calls"][0]["id"]
+    assert json.loads(result["content"]) == dict(
+        success=True, code="CONFIRMED", data=dict(message=text)
+    )
+    assert "03.01.2030 в 19:00 (Europe/Moscow)" in text
+    assert db.execute(
+        "SELECT message_id FROM agent.messages WHERE workflow_completed_at IS NOT NULL"
+    ).fetchall() == [(final["final_message_id"],)]
+
+
+def test_cancel_after_booking_propagates_and_restart_recovers_one_lesson(
+    database: str,
+    db: psycopg.Connection,
+) -> None:
+    core = TrialAPI()
+    entered = asyncio.Event()
+
+    class PausedContinuation(Scheduling):
+        async def handle_async_request(
+            self, request: httpx2.Request
+        ) -> httpx2.Response:
+            if request.method == "POST":
+                body = json.loads(await request.aread())
+                if body["messages"][-1]["role"] == "tool" and not body.get("tools"):
+                    assert (
+                        json.loads(body["messages"][-1]["content"])["code"]
+                        == "CONFIRMED"
+                    )
+                    entered.set()
+                    await asyncio.Event().wait()
+            return await super().handle_async_request(request)
+
+    async def cancel() -> None:
+        transport = PausedContinuation()
+        model = session.LiveKit(
+            OpenRouter(SecretStr("synthetic"), "synthetic", 5, 0, transport),
+            now=transport.clock,
+        )
+        async with httpx2.AsyncClient(
+            base_url="https://core", transport=httpx2.MockTransport(core)
+        ) as http:
+            runtime = build_runtime(
+                PostgresTurnRepository(Database(database, 5), 30, now=transport.clock),
+                core=CoreClient(http),
+                model=model,
+                timeout=20,
+            )
+            incoming = Batch((Message(UpdateID("1"), MessageID("1"), COMBINED),))
+            task = asyncio.create_task(
+                runtime.run(Turn(RequestID("1"), StudentID("A"), incoming), "trace")
+            )
+            await asyncio.wait_for(entered.wait(), 15)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert task.cancelled()
+
+    asyncio.run(cancel())
+    assert db.execute(
+        "SELECT status,trial_outcome FROM agent.text_turns"
+    ).fetchall() == [("failed", "confirmed")]
+    assert not db.execute(
+        "SELECT 1 FROM agent.messages WHERE role='assistant'"
+    ).fetchall()
+    restarted = Scheduling()
+    with application(core, restarted) as api:
+        assert "19:00" in send(api, "2", "/start")
+        assert api.get(URL + "/2").json()["final_message_id"]
+    assert not restarted.requests and len(core.commands) == 1

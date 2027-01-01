@@ -8,6 +8,7 @@ from livekit.agents import (
     Agent,
     AgentSession,
     APIConnectOptions,
+    APIError,
     FlushSentinel,
     ModelSettings,
     SessionConnectOptions,
@@ -124,7 +125,11 @@ async def respond(session: TextSession, agent: _TextAgent) -> list[Reply]:
         if actions.active:
             actions.active.cancel()
         raise
-    if error := handle.exception():
+    error = handle.exception()
+    # The final LLM continuation cannot invalidate an authoritative Core result.
+    if error is not None and not (
+        isinstance(error, APIError) and isinstance(actions.booking, TrialResult)
+    ):
         raise error
     items = list(handle.chat_items)
     if any(item.type == "function_call_output" and item.is_error for item in items):
