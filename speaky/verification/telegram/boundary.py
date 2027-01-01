@@ -23,53 +23,7 @@ def sent_before(index):
     return sum(len(turn["reply"].split("\n\n")) for turn in FAMILY[:index])
 
 
-def answer(messages, extraction):
-    users = []
-    for message in messages:
-        if message["role"] != "user":
-            continue
-        content = message["content"]
-        if isinstance(content, list):
-            content = "".join(part["text"] for part in content)
-        users.append(content)
-    prompt = messages[0]["content"]
-    if prompt.startswith("Проверь текст ответа"):
-        draft = users.pop()
-        assert extraction and not users
-        if not FAMILY:
-            return json.dumps(dict(safe=True, topic="none", quote=None))
-        (turn,) = [item for item in FAMILY if item.get("reply") == draft]
-        return json.dumps(dict(safe=True, topic=turn["topic"], quote=turn.get("quote", draft)))
-    if prompt.startswith("Проверь извлечение"):
-        assert extraction and users == INPUTS[: len(users)]
-        facts = FAMILY[len(users) - 1]["facts"] if FAMILY else {}
-        return json.dumps(
-            dict(
-                act="ordinary",
-                trial_intent=facts.get("trial_intent"),
-                trial_quote=facts.get("trial_quote"),
-                time="choice" if "schedule" in facts else "none",
-                level=facts.get("level"),
-                level_quote=facts.get("level_quote"),
-                rejected=[],
-            )
-        )
-    print(json.dumps({"extraction_input" if extraction else "model_input": users}))
-    if FAMILY:
-        turn = FAMILY[len(users) - 1]
-        assert users == INPUTS[: len(users)]
-        if len(users) == 4:
-            assert [
-                m["content"] for m in messages
-                if m["role"] == "assistant" and not m.get("tool_calls")
-            ] == [
-                part for previous in FAMILY[:3] for part in previous["reply"].split("\n\n")
-            ]
-            if not extraction:
-                assert '"trial": "consented"' in messages[0]["content"]
-        return json.dumps(turn["facts"]) if extraction else turn["reply"]
-    if extraction:
-        return "{}"
+def answer(users):
     if users[-1] == "/start":
         return "Hello!"
     if users[-1].startswith("My pet is named "):
@@ -95,26 +49,42 @@ def completion(data):
     names = {tool["function"]["name"] for tool in data.get("tools", [])}
     if names:
         assert data["parallel_tool_calls"] is False
+    assert not data.get("response_format")
+    users = [m["content"] for m in messages if m["role"] == "user"]
+    index = len(users)
+    assert users == INPUTS[:index]
+    print(json.dumps({"model_input": users}))
     if messages[-1]["role"] == "tool":
         call, result = messages[-2:]
-        assert result["tool_call_id"] == call["tool_calls"][0]["id"]
-        assert set(json.loads(result["content"])) == {"success", "code", "data"}
-    index = sum(m["role"] == "user" for m in messages)
+        (command,) = call["tool_calls"]
+        assert result["tool_call_id"] == command["id"]
+        payload = json.loads(result["content"])
+        assert set(payload) == {"success", "code", "data"}
+        print(json.dumps({"tool_result": command["function"]["name"], "code": payload["code"]}))
+        if command["function"]["name"] == "schedule_trial_lesson":
+            assert not names and payload["code"] == "CONFIRMED"
+            return {"role": "assistant", "content": json.dumps({"text": payload["data"]["message"]})}, "stop"
     if names == {"schedule_trial_lesson"}:
-        assert FAMILY and index == len(INPUTS) and data["tool_choice"] == "required"
+        assert FAMILY and index == len(INPUTS) and messages[-1]["role"] == "tool"
         args = json.loads(messages[0]["content"].splitlines()[-1])
         assert set(args) == {"starts_at", "timezone"}
         return tool_call("schedule_trial_lesson", args, index)
     if names:
         assert names == {"save_goal", "record_profile"}
-        facts = json.loads(answer(messages, True))
-        if facts:
+        if FAMILY:
+            facts = FAMILY[index - 1]["facts"]
             return tool_call("save_goal" if "category" in facts else "record_profile", facts, index)
-        text = "{}"
+    if FAMILY:
+        turn = FAMILY[index - 1]
+        assert [m["content"] for m in messages if m["role"] == "assistant" and not m.get("tool_calls")] == [
+            part for previous in FAMILY[:index - 1] for part in previous["reply"].split("\n\n")
+        ]
+        if index == 4:
+            assert '"trial": "consented"' in messages[0]["content"]
+        draft = dict(text=turn["reply"], topic=turn["topic"], quote=turn.get("quote",turn["reply"]))
     else:
-        assert data.get("tool_choice") in (None, "none")
-        text = answer(messages, data.get("response_format") == {"type": "json_object"})
-    return {"role": "assistant", "content": text}, "stop"
+        draft = dict(text=answer(users))
+    return {"role": "assistant", "content": json.dumps(draft)}, "stop"
 
 
 class Handler(BaseHTTPRequestHandler):

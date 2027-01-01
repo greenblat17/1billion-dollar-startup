@@ -46,48 +46,34 @@ async def main():
         accepted_ids = []
 
         async def send(text, facts, reply=None, topic=None, *, act="ordinary", time="none"):
+            draft = dict(text=reply, topic=topic, quote=reply)
+            if topic == "confirm_time":
+                draft.update(proposed_at="2030-01-02T18:00:00+03:00", proposed_zone="Europe/Moscow")
             if live:
-                bridge.replay = [record("reply", INVITE)] if reply == INVITE else []
+                bridge.replay = [record("reply", draft)] if reply == INVITE else []
             else:
-                reading = dict(
-                    act=act,
-                    trial_intent=facts.get("trial_intent"),
-                    trial_quote=facts.get("trial_quote"),
-                    time=time,
-                    rejected=[],
+                command = dict(
+                    name="save_goal" if facts.get("category") else "record_profile",
+                    arguments=dict(facts, act=act),
                 )
-                bridge.replay = [record("extraction", facts), record("verification", reading)]
+                bridge.replay = [record("model", command)]
                 if time == "confirm":
-                    bridge.replay.append(
-                        record(
-                            "booking",
-                            {
-                                "name": "schedule_trial_lesson",
-                                "arguments": {
-                                    "starts_at": START.isoformat(),
-                                    "timezone": "Europe/Moscow",
-                                },
-                            },
-                        )
-                    )
-                if reply:
-                    check = dict(safe=True, topic=topic, quote=reply)
-                    if topic == "confirm_time":
-                        check.update(
-                            proposed_at="2030-01-02T18:00:00+03:00", proposed_zone="Europe/Moscow"
-                        )
-                    bridge.replay.extend([record("reply", reply), record("inspection", check)])
+                    bridge.replay.append(record("model", dict(
+                        name="schedule_trial_lesson",
+                        arguments=dict(starts_at=START.isoformat(), timezone="Europe/Moscow"),
+                    )))
+                    draft = dict(text="Ответ провайдера не заменяет подтверждение Core.")
+                bridge.replay.append(record("reply", draft))
             bridge.calls.clear()
             row = await lab.turn(student, text, model, now=model.now)
             accepted_ids.extend(row["message_ids"])
             assert not bridge.replay
             if reply:
                 assert not row["lesson"]
-                assert row["messages"] == bridge.calls[-2]["output"].split("\n\n")
+                assert row["messages"] == json.loads(bridge.calls[-1]["output"])["text"].split("\n\n")
                 if not live or reply == INVITE:
                     assert row["reply"] == reply
-                inspected = json.loads(bridge.calls[-1]["output"])
-                assert inspected["safe"] and inspected["topic"] == topic
+                assert json.loads(bridge.calls[-1]["output"])["topic"] == topic
             print(json.dumps({"input": text, **row}, ensure_ascii=False, default=str), flush=True)
             return row
 
@@ -100,7 +86,7 @@ async def main():
         assert offer["asked"] == ["trial"] and offer["trial"] == "offered"
         yes = await send(
             "да давай",
-            dict(trial_intent="accept", trial_quote="да давай"),
+            dict(trial_intent="accept", trial_quote="да давай", invitation_quote=INVITE),
             "Когда удобно?",
             "schedule",
         )

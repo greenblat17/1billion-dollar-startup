@@ -39,6 +39,7 @@
     "user": "да",
     "facts": {
       "trial_intent": "accept",
+      "invitation_quote": "Давай попробуем на пробном уроке?",
       "trial_quote": "да"
     },
     "reply": "Когда тебе удобно и в каком часовом поясе?",

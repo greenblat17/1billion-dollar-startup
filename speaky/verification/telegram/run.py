@@ -91,26 +91,20 @@ def verify(compose, report):
     if report["case"] == "family":
         family = json.loads((HERE / "family.json").read_text())
         inputs = [turn["user"] for turn in family]
-    extractions = report["extraction_inputs"] = [
-        e["extraction_input"] for e in captured if "extraction_input" in e
-    ]
-    require(
-        extractions == [inputs[:i] for i in range(2, len(inputs) + 1)], "Missing extraction history"
-    )
     positions = expected_positions(report["case"])
     require(len(sends) == len(history) == len(positions), "Missing or duplicate Telegram delivery")
     report["chat_actions"] = [e["chat_action"] for e in captured if "chat_action" in e]
     verify_pacing(report, positions)
     calls = report["tool_calls"] = [e["tool_call"] for e in captured if "tool_call" in e]
-    if calls or report["require_tools"]:
-        require(
-            family and calls == ["save_goal", *["record_profile"] * 3, "schedule_trial_lesson"],
-            "Unexpected onboarding tool calls",
-        )
-    # The Agent confirms the booking from Core data without a model draft.
-    expected_prompts = inputs[:-1] if family else inputs
+    expected_calls = ["save_goal", *["record_profile"] * 3, "schedule_trial_lesson"] if family else []
+    require(calls == expected_calls, "Unexpected onboarding tool calls")
+    results = report["tool_results"] = [e for e in captured if "tool_result" in e]
+    require([e["tool_result"] for e in results] == calls, "Missing SDK continuation")
+    if family:
+        require([e["code"] for e in results] == ["SAVED"] * 3 + ["NO_CHANGE", "CONFIRMED"], "Wrong tool results")
+    steps = [1, 2, 2, 2, 3] if family else [1] * len(inputs)
     require(
-        prompts == [inputs[:i] for i in range(1, len(expected_prompts) + 1)],
+        prompts == [inputs[:i] for i, count in enumerate(steps, 1) for _ in range(count)],
         "Missing or unexpected user context",
     )
     require(len({t["student_id"] for t in history}) == 1, "Student changed")

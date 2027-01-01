@@ -70,34 +70,18 @@ class Bridge(httpx2.AsyncBaseTransport):
         names = {tool["function"]["name"] for tool in tools}
         if names:
             assert data["parallel_tool_calls"] is False
-            assert names in ({"save_goal", "record_profile"}, {"schedule_trial_lesson"})
-        kind = "extraction" if tools or data.get("response_format") else "reply"
-        if names == {"schedule_trial_lesson"}:
-            kind = "booking"
-        elif system["content"].startswith("Проверь извлечение"):
-            kind = "verification"
-        elif system["content"].startswith("Проверь текст ответа"):
-            kind = "inspection"
-        # The CLI has no OpenAI tool transport. Ask it for the wire command;
-        # only AgentSession can dispatch it to the application.
+            assert names in ({"save_goal", "record_profile"}, {"record_profile"}, {"schedule_trial_lesson"})
+        kind = "model" if tools else "reply"
         protocol = "\nНа входе история в JSON. Не запускай инструменты среды."
         if tools:
             protocol += (
-                ' Верни только JSON {"name":"имя функции","arguments":{...}}'
-                " с одним вызовом из списка. Если нет фактов, верни {}. Функции\n"
+                ' Верни либо ответ по инструкции, либо JSON {"name":"имя функции","arguments":{...}}'
+                " с одним вызовом из списка. Функции\n"
                 + json.dumps(tools, ensure_ascii=False)
             )
-        elif kind == "reply":
-            protocol += " Напиши следующую реплику Саши ученику, без метки роли."
         if self.replay and self.replay[0]["kind"] == kind:
             answer = self.replay.pop(0)["output"]
             usage = {"replayed": True}
-            if tools and kind == "extraction":
-                # Recordings before SDK integration stored just the facts.
-                facts = json.loads(answer)
-                if facts and "name" not in facts:
-                    name = "save_goal" if facts.get("category") else "record_profile"
-                    answer = json.dumps(dict(name=name, arguments=facts), ensure_ascii=False)
         elif self.offline:
             raise AssertionError(f"Unexpected model call: {kind}")
         else:
@@ -107,7 +91,7 @@ class Bridge(httpx2.AsyncBaseTransport):
         self.calls.append(dict(kind=kind, output=answer, usage=usage))
         print(kind, answer, flush=True)
         delta, finish = {"role": "assistant", "content": answer}, "stop"
-        if tools and (command := json.loads(answer)):
+        if tools and "name" in (command := json.loads(answer)):
             assert set(command) == {"name", "arguments"} and command["name"] in names
             assert isinstance(command["arguments"], dict)
             call = dict(
@@ -164,6 +148,8 @@ async def main():
                     else:
                         prefix = prefix[:-1]
                     bridge.replay = [call for row in prefix for call in row["calls"]]
+                    if any(call["kind"] not in ("model", "reply") for call in bridge.replay):
+                        parser.error("Replay requires a recording from the SDK loop")
                 for index, text in enumerate(inputs):
                     if index == len(inputs) - 1:
                         assert not bridge.replay
