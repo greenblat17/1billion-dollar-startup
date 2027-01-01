@@ -50,7 +50,7 @@ class PostgresOnboarding:
         claim: Claim,
         goal: GoalWrite | None,
         answer: ProfileAnswer | None,
-        call_id: str,
+        call_id: str | None,
         expected: Stage,
     ) -> tuple[Execution, ProfileWrite | None]:
         async with self.database.transaction() as db:

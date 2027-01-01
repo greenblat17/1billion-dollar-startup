@@ -10,7 +10,7 @@ from speaky_agent.runtimes.livekit import session
 
 from .helpers import URL
 from .onboarding import GOAL, Dialogue, ProfileAPI, application, send
-from .scheduling import COMBINED, Scheduling, TrialAPI
+from .scheduling import AGREED, COMBINED, REQUEST, Scheduling, TrialAPI
 
 pytestmark = pytest.mark.usefixtures("text_env", "db")
 
@@ -163,3 +163,27 @@ def test_sdk_booking_result_matches_core(
             "data": {"message": text},
         },
     )
+
+
+@pytest.mark.parametrize(
+    ("intent", "decision"), [("stop", "stopped"), ("decline", "declined")]
+)
+def test_verified_pause_revokes_consent_even_when_the_model_omits_the_tool(
+    intent: str, decision: str, db: psycopg.Connection
+) -> None:
+    core, dialogue = TrialAPI(), Scheduling()
+    text = "Остановись." if intent == "stop" else "Не хочу урок."
+    dialogue.readings[text] = {"trial_intent": intent, "trial_quote": text}
+    with application(core, dialogue) as api:
+        send(api, "1", GOAL)
+        send(api, "2", REQUEST)
+        reply = send(api, "3", text)
+        assert "?" not in reply
+    with application(core, dialogue) as api:
+        time = "завтра в 7 вечером по Москве"
+        dialogue.choices[time] = dict(AGREED)
+        send(api, "4", time)
+    assert not core.commands
+    assert db.execute(
+        "SELECT trial_decision,profile_call_id FROM agent.text_turns WHERE request_id='3'"
+    ).fetchone() == (decision, None)
