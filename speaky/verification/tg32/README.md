@@ -2,6 +2,22 @@
 
 Для проверки текущего цикла из `speaky/` выполни `agent/.venv/bin/python -m verification.tg32.probe_clock`. Стенд поднимает изолированные Core, PostgreSQL и Agent. LiveKit получает имитацию потока OpenRouter и продолжает ход после каждого результата инструмента. Порядок запросов для прямого ответа и инструмента проверяет [тест SDK](../../agent/tests/integration/test_livekit_tools.py).
 
+## Локальная трасса диалога
+
+Из `speaky/` при запущенном Docker. Используй только синтетические данные без секретов и новый путь вне Git. Обычный запуск вызывает настроенный Codex CLI. Вторая команда повторяет все ответы из первой записи без вызовов CLI.
+
+```sh
+out=$(mktemp -d)
+agent/.venv/bin/python -m verification.tg32.integration --out "$out/run.jsonl" family
+agent/.venv/bin/python -m verification.tg32.integration --out "$out/replay.jsonl" --replay-prefix "$out/run.jsonl" --replay-only family
+```
+
+Открой `$out/run.jsonl.trace/report.html` локально. Рядом лежит `events.jsonl`, который пополняется после каждого события. В stderr видны путь и номера сценария, хода и вызова. В отчёте раскрой изменения system, историю SDK, инструменты и контекст CLI. Сопоставь `tool.call` и `tool.result` по ID внутри хода, запросы и ответы Core по номеру, ответ модели с `outgoing` и синтетическим ACK. В replay контекст CLI реконструирован по текущему коду. Core выполняется заново, дата и состояние могут отличаться. Скрытый контекст провайдера неизвестен.
+
+Без `--replay-only` параметр `--replay-prefix` оставляет последний ход живым, а с `--follow-up "ещё вопрос"` воспроизводит весь сценарий перед новой репликой. Трасса включается только в `integration`. Проверка без Docker и модели — `agent/.venv/bin/python -m unittest verification.tg32.test_diagnostics`.
+
+## Архив
+
 В материалах ниже сохранены результаты прежних экспериментов. `probe_reading.py` теперь проверяет только архив. `probe_delivery.py` проверяет сохранность текста и разделение сообщений. Для локального SSE-транспорта используется имя `local-codex-bridge`, а `Bridge.model` передаётся CLI. Это позволяет LiveKit показать инструменты независимо от имени CLI-модели. Для воспроизведения старых команд этих двух проб с `--live` и записей `--replay-prefix` нужна версия `4412ea17`. В текущем цикле нет отдельных запросов проверки реплики или ответа.
 
 [Последняя проверка в Telegram и запуск личного бота](telegram-check.md)

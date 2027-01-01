@@ -41,6 +41,7 @@ class Lab:
     seed: Database
     agent: Database
     core: CoreClient
+    observe: Callable[..., None] | None = None
 
     async def register(self) -> str:
         async with self.seed.transaction() as db:
@@ -84,6 +85,10 @@ class Lab:
         if not isinstance(result, Completed):
             raise RuntimeError(f"Agent turn {turn.request_id} failed: {result}")
 
+        if self.observe:
+            self.observe(
+                "outgoing", messages=[asdict(reply) for reply in result.messages]
+            )
         receipts = []
         for reply in result.messages:
             receipt = Receipt(
@@ -98,7 +103,12 @@ class Lab:
                 else str(uuid4()),
                 workflow_instance_id=reply.workflow_instance_id,
             )
-            if await runtime.acknowledge(receipt) != receipt:
+            acknowledged = await runtime.acknowledge(receipt)
+            if self.observe:
+                self.observe(
+                    "delivery", receipt=asdict(receipt), matched=acknowledged == receipt
+                )
+            if acknowledged != receipt:
                 raise RuntimeError(f"Agent rejected delivery for {reply.message_id}")
 
             receipts.append(receipt)
@@ -200,7 +210,7 @@ async def _run(*command: str, env: dict[str, str]) -> str:
 
 
 @asynccontextmanager
-async def sandbox() -> AsyncIterator[Lab]:
+async def sandbox(*, observe=None, event_hooks=None) -> AsyncIterator[Lab]:
     project = "speaky-tg32-" + secrets.token_hex(8)
     print("project", project, flush=True)
     with tempfile.TemporaryDirectory() as directory:
@@ -299,9 +309,10 @@ async def sandbox() -> AsyncIterator[Lab]:
                 headers={"Authorization": "Bearer " + env["AGENT_TO_CORE_TOKEN"]},
                 verify=ssl.create_default_context(cafile=cert),
                 trust_env=False,
+                event_hooks=event_hooks,
                 timeout=IO_TIMEOUT,
             ) as client:
-                yield Lab(database("core"), agent, CoreClient(client))
+                yield Lab(database("core"), agent, CoreClient(client), observe)
         finally:
             primary = sys.exception()
             try:

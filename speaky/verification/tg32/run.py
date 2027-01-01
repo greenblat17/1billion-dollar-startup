@@ -17,7 +17,11 @@ PROTOCOL = """
 """
 
 
-def generate(model, system, history):
+def cli_input(history):
+    return json.dumps(history, ensure_ascii=False)
+
+
+def generate(model, system, history, *, observe=None):
     with tempfile.TemporaryDirectory() as work:
         instructions = Path(work).resolve() / "system.txt"
         instructions.write_text(system, encoding="utf-8")
@@ -56,11 +60,14 @@ def generate(model, system, history):
             model,
             "-",
         ]
+        stdin = cli_input(history)
+        if observe:
+            observe("cli", model=model, system=system, stdin=stdin, sent=True)
         start = time.monotonic()
         result = subprocess.run(
             command,
             cwd=work,
-            input=json.dumps(history, ensure_ascii=False),
+            input=stdin,
             capture_output=True,
             encoding="utf-8",
             timeout=180,
