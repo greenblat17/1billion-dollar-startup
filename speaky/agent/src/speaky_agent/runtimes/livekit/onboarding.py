@@ -225,22 +225,16 @@ class DialogueState:
         rejected = check.rejected
         category = (
             data.category
-            if "goal" not in rejected
-            and data.goal_quote
-            and source_quote(self.text, data.goal_quote)
+            if "goal" not in rejected and source_quote(self.text, data.goal_quote)
             else None
         )
         outcomes: dict[Topic, QuestionStatus] = {}
         skip = check.skip_quote
-        if skip and source_quote(self.text, skip):
+        if source_quote(self.text, skip):
             outcomes.update({topic: "unknown" for topic in check.unknown or []})
             outcomes.update({topic: "declined" for topic in check.declined or []})
         level = check.level if data.level in (None, check.level) else None
-        if (
-            level == "retract"
-            and check.level_quote
-            and source_quote(self.text, check.level_quote)
-        ):
+        if level == "retract" and source_quote(self.text, check.level_quote):
             outcomes["level"] = "unknown"
         skills = [
             item
@@ -276,8 +270,6 @@ class DialogueState:
             for item in skills
         ) or bool(
             "setback" not in rejected
-            and experience
-            and data.setback_quote
             and experience != data.setback_quote
             and source_quote(self.text, experience)
             and source_quote(self.text, data.setback_quote)
@@ -290,9 +282,8 @@ class DialogueState:
         ):
             outcomes.setdefault("weakness", "answered")
         intent = check.trial_intent
-        if intent == "request" and not (
-            check.requested_lesson_quote
-            and source_quote(self.text, check.requested_lesson_quote)
+        if intent == "request" and not source_quote(
+            self.text, check.requested_lesson_quote
         ):
             intent = None
         decision = trial_decision(
@@ -301,7 +292,7 @@ class DialogueState:
             intent,
             check.trial_quote,
             verified=data.trial_intent
-            if data.trial_quote and source_quote(self.text, data.trial_quote)
+            if source_quote(self.text, data.trial_quote)
             else None,
             reply_to_offer=self.context.can_accept_short_reply,
         )

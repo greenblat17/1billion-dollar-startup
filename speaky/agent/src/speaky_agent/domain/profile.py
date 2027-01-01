@@ -102,7 +102,7 @@ def trial_decision(
     verified: TrialIntent | None = None,
     reply_to_offer: bool = False,
 ) -> TrialDecision | None:
-    if not quote or not source_quote(text, quote):
+    if not source_quote(text, quote):
         return None
     if intent == "stop":
         return "stopped"
@@ -170,8 +170,8 @@ class StudentContext:
         )
 
 
-def source_quote(text: str, fragment: str) -> str | None:
-    fragment = fragment.strip()
+def source_quote(text: str, fragment: str | None) -> str | None:
+    fragment = (fragment or "").strip()
     if not fragment:
         return None
     if fragment in text:
@@ -204,31 +204,21 @@ def profile_changes(
         and text.strip().casefold() == skip_quote.strip().casefold()
     ):
         return changes
-    if (
-        preferred_address
-        and (quote := source_quote(text, preferred_address))
-        and quote != profile.preferred_address
-    ):
+
+    def changed_quote(candidate: str | None, saved: str | None) -> str | None:
+        quote = source_quote(text, candidate)
+        return quote if quote != saved else None
+
+    if quote := changed_quote(preferred_address, profile.preferred_address):
         changes["preferred_address"] = quote
-    if (
-        desired_result
-        and (quote := source_quote(text, desired_result))
-        and quote != profile.desired_result
-    ):
+    if quote := changed_quote(desired_result, profile.desired_result):
         changes["desired_result"] = quote
-    if (
-        deadline
-        and (quote := source_quote(text, deadline))
-        and quote != profile.deadline
-    ):
+    if quote := changed_quote(deadline, profile.deadline):
         changes["deadline"] = quote
-    if (
-        availability
-        and (quote := source_quote(text, availability))
-        and quote != profile.availability
-    ):
+    if quote := changed_quote(availability, profile.availability):
         changes["availability"] = quote
-    if not level_quote or not source_quote(text, level_quote):
+
+    if not source_quote(text, level_quote):
         level = None
     if level == "retract":
         if profile.self_reported_cefr:
@@ -244,11 +234,7 @@ def profile_changes(
         )
     ):
         changes["self_reported_cefr"] = level
-    if (
-        experience
-        and "experience" not in outcomes
-        and (quote := source_quote(text, experience))
-    ):
+    if "experience" not in outcomes and (quote := source_quote(text, experience)):
         if not profile.experience:
             changes["experience"] = quote
         elif quote.casefold() not in profile.experience.casefold():

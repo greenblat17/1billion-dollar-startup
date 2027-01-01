@@ -46,9 +46,8 @@ class TrialTime:
             if item.role == "user"
         ] + [(text, received_at)]
         self.proposal: Schedule | None = None
-        self.previous = (
-            context.last_question.proposal if context.last_question else None
-        )
+        previous = context.last_question
+        self.previous = previous.proposal if previous else None
 
     def sources(self, quote: str | None) -> tuple[datetime | None, ...]:
         if not quote:
@@ -79,7 +78,7 @@ class TrialTime:
         if not choice.timezone or not self.sources(choice.zone_quote):
             return TimeIssue.ZONE
         if not any(
-            q and source_quote(self.text, q)
+            source_quote(self.text, q)
             for q in (
                 choice.day_quote,
                 choice.clock_quote,
