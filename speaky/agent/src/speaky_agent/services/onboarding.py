@@ -4,6 +4,7 @@ from typing import Literal, Protocol
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+from speaky_agent.domain.history import ToolCall, ToolExchange, tool_output
 from speaky_agent.domain.ids import WorkflowID
 from speaky_agent.domain.onboarding import (
     Category,
@@ -29,22 +30,34 @@ class TrialResult:
     code: Rejection | Literal["CONFIRMED", "UNKNOWN", "IN_PROGRESS"]
     message: str
 
+    @property
+    def output(self) -> str:
+        return tool_output(self.code, message=self.message)
+
 
 class OnboardingStore(Protocol):
     async def booking(self, claim: Claim) -> Booking | None: ...
     async def trial_execution(
-        self, claim: Claim, write: TrialWrite, *, register: bool
+        self, claim: Claim, write: TrialWrite, call: ToolCall, *, register: bool
     ) -> Execution: ...
     async def resolve_trial(
-        self, claim: Claim, write: TrialWrite, lesson_id: str | None
+        self,
+        claim: Claim,
+        write: TrialWrite,
+        lesson_id: str | None,
+        *,
+        rejection: str | None = None,
+    ) -> None: ...
+    async def record_trial_output(
+        self, claim: Claim, write: TrialWrite, output: str
     ) -> None: ...
     async def stage(self, claim: Claim) -> Stage: ...
     async def prepare(
         self,
         claim: Claim,
         goal: GoalWrite | None,
-        answer: ProfileAnswer | None,
-        call_id: str | None,
+        answer: ProfileAnswer,
+        exchange: ToolExchange,
         expected: Stage,
     ) -> tuple[Execution, ProfileWrite | None]: ...
     async def begin_write(
@@ -103,8 +116,8 @@ class Onboarding:
         self,
         category: Category | None,
         text: str,
-        call_id: str,
-        answer: ProfileAnswer | None = None,
+        exchange: ToolExchange,
+        answer: ProfileAnswer,
     ) -> None:
         self.scope.check_active()
         stage = self._stage
@@ -116,7 +129,7 @@ class Onboarding:
             else None
         )
         grant, profile = await self.store.prepare(
-            self.claim, goal, answer, call_id, stage
+            self.claim, goal, answer, exchange, stage
         )
         if not goal and not profile:
             return
@@ -170,7 +183,7 @@ class Onboarding:
             await self.store.resolve_trial(self.claim, self._missing_trial, None)
             self._missing_trial = None
 
-    async def schedule_trial(self, schedule: Schedule) -> TrialResult:
+    async def schedule_trial(self, schedule: Schedule, call: ToolCall) -> TrialResult:
         write = self._missing_trial
         if write is not None and write.schedule == schedule:
             self._missing_trial = None
@@ -178,14 +191,14 @@ class Onboarding:
             await self.discard_missing_trial()
             write = TrialWrite(uuid4(), schedule)
         try:
-            return await self._book(write)
+            return await self._book(write, call)
         except WriteFailed:
             return TrialResult("UNKNOWN", UNRESOLVED)
 
-    async def _book(self, write: TrialWrite) -> TrialResult:
+    async def _book(self, write: TrialWrite, call: ToolCall) -> TrialResult:
         self.scope.check_active()
         execution = await self.store.trial_execution(
-            self.claim, write, register=self._grant is None
+            self.claim, write, call, register=self._grant is None
         )
         if self._grant is None:
             self._grant = execution
@@ -200,7 +213,14 @@ class Onboarding:
                 raise WriteFailed
         if isinstance(result, Lesson):
             return await self._confirmed(write, result)
-        await self.store.resolve_trial(self.claim, write, None)
+        rejection = self._rejection(result)
+        await self.store.resolve_trial(
+            self.claim, write, None, rejection=rejection.output
+        )
+        return rejection
+
+    @staticmethod
+    def _rejection(result: Rejection) -> TrialResult:
         if result == "TRIAL_USED":
             return TrialResult(
                 result, "Пробный урок уже использован. Новую запись создать не могу."
@@ -222,6 +242,14 @@ class Onboarding:
         return await self._confirmation(booking)
 
     async def _confirmation(self, booking: Booking) -> TrialResult:
+        result = await self._current_booking(booking)
+        if result.code != "UNKNOWN" and booking.final_message_id is None:
+            await self.store.record_trial_output(
+                self.claim, booking.command, result.output
+            )
+        return result
+
+    async def _current_booking(self, booking: Booking) -> TrialResult:
         current = await self.core.current_trial(self.scope)
         if current is None or current.lesson_id != booking.lesson_id:
             return TrialResult(

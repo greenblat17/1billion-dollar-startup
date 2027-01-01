@@ -63,13 +63,13 @@ def test_work_calls_trial_and_final_ack(db: psycopg.Connection) -> None:
     assert [
         m["content"]
         for m in dialogue.requests[2]["messages"]
-        if m["role"] == "assistant"
+        if m["role"] == "assistant" and not m.get("tool_calls")
     ] == invitation
     assert [
         json.loads(m["content"])["code"]
         for m in dialogue.requests[-1]["messages"]
         if m["role"] == "tool"
-    ] == ["SAVED", "CONFIRMED"]
+    ] == ["SAVED", "SAVED", "CONFIRMED"]
     assert core.result["goal"]["original_text"] == intro
     assert core.result["goal"]["category_id"] == "work"
     assert core.profile["self_reported_cefr"] == "B1"

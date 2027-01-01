@@ -33,12 +33,15 @@ def test_direct_reply_restores_actual_conversation_without_question_labels(
         assert len(dialogue.requests) == 3
     with application(core, dialogue) as api:
         send(api, "3", "/start")
-    assert [m["content"] for m in dialogue.requests[-1]["messages"][1:]] == [
-        GOAL,
-        first,
-        text,
-        answer,
-        "/start",
+    call, result = dialogue.requests[1]["messages"][-2:]
+    assert dialogue.requests[-1]["messages"][1:] == [
+        dict(role="user", content=GOAL),
+        call,
+        result,
+        dict(role="assistant", content=first),
+        dict(role="user", content=text),
+        dict(role="assistant", content=answer),
+        dict(role="user", content="/start"),
     ]
     assert len(core.writes) == 1 and not core.patches
     state = facts(dialogue)

@@ -4,7 +4,8 @@ from dataclasses import replace
 import psycopg
 import pytest
 
-from speaky_agent.domain.onboarding import Stage
+from speaky_agent.domain.history import ToolCall, ToolExchange
+from speaky_agent.domain.onboarding import ProfileAnswer, Stage
 from speaky_agent.runtimes.livekit.onboarding import AppliedFacts, DialogueState, Facts
 
 from .onboarding import (
@@ -70,8 +71,10 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
     assert result["role"] == "tool" and json.loads(result["content"])["success"] is True
     assert GOAL in resumed["messages"][0]["content"]
     following = repeat["messages"]
-    assert following[-3:] == [
+    assert following[-5:] == [
         {"role": "user", "content": GOAL},
+        call,
+        result,
         {"role": "assistant", "content": LEVEL},
         {"role": "user", "content": "/start"},
     ]
@@ -112,15 +115,23 @@ def test_stale_step_stops_until_recovery(
     apply = DialogueState.apply
 
     async def interrupt(
-        tool: DialogueState, facts: Facts, call_id: str
+        tool: DialogueState, facts: Facts, call: ToolCall
     ) -> AppliedFacts:
-        result = await apply(tool, facts, call_id)
+        result = await apply(tool, facts, call)
         nonlocal stale_action_denied
         assert db.execute(
             "SELECT onboarding_version FROM agent.conversations"
         ).fetchone() == (1,)
         with pytest.raises(RuntimeError, match="Stale goal write"):
-            await tool.workflow.save("travel", "stale", "stale-call")
+            await tool.workflow.save(
+                "travel",
+                "stale",
+                ToolExchange(
+                    ToolCall("save_goal", "stale-call", '{"category":"travel"}'),
+                    result.output,
+                ),
+                ProfileAnswer({}, None),
+            )
         stale_action_denied = True
         return replace(result, stage=Stage.ASK_GOAL)
 
@@ -213,7 +224,14 @@ def test_correct_goal_and_resume(db: psycopg.Connection, category: str) -> None:
         correction,
         "/start",
     ]
-    assert all(m["role"] != "tool" for m in history)
+    assert history == [
+        dict(role="user", content=original),
+        *dialogue.requests[1]["messages"][-2:],
+        dict(role="user", content=correction),
+        *resumed["messages"][-2:],
+        dict(role="assistant", content=LEVEL),
+        dict(role="user", content="/start"),
+    ]
     assert db.execute(
         "SELECT count(DISTINCT goal_call_id) FROM agent.text_turns"
     ).fetchone() == (2,)

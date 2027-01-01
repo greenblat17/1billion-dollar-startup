@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt
 
+from speaky_agent.domain.history import ToolCall, ToolExchange, tool_output
 from speaky_agent.domain.onboarding import Category, ProfileAnswer, Stage
 from speaky_agent.domain.profile import (
     Assessment,
@@ -57,12 +58,7 @@ class Facts(Structured):
 @dataclass(frozen=True)
 class AppliedFacts:
     stage: Stage
-    goal: Category | None
-    profile: ProfileAnswer
-
-    @property
-    def saved(self) -> bool:
-        return bool(self.goal or self.profile.changes or self.profile.trial_decision)
+    output: str
 
 
 class DialogueState:
@@ -123,7 +119,6 @@ class DialogueState:
             remove_skills=data.remove_skills or [],
         )
         return ProfileAnswer(
-            data.model_dump_json(exclude_defaults=True),
             changes,
             self.context.trial_decision(data.trial),
         )
@@ -141,21 +136,26 @@ class DialogueState:
             return self.booking.resolve(facts.schedule)
         return None
 
-    async def apply(self, facts: Facts, call_id: str) -> AppliedFacts:
+    async def apply(self, facts: Facts, call: ToolCall) -> AppliedFacts:
         answer = self.answer(facts)
         category = facts.category
-        result = AppliedFacts(
-            Stage.GOAL_KNOWN if self.profile.goal or category else Stage.ASK_GOAL,
-            category,
-            answer,
+        saved = bool(category or answer.changes or answer.trial_decision)
+        trial = answer.trial_decision or self.trial
+        output = tool_output(
+            "SAVED" if saved else "NO_CHANGE",
+            goal=category,
+            profile_fields=list(answer.changes),
+            trial=trial,
         )
-        if result.saved:
-            await self.workflow.save(category, self.text, call_id, answer)
-            if category or answer.changes:
-                self.profile = await self.workflow.current_profile(
-                    require_goal=self.context.profile.goal is not None
-                    or category is not None
-                )
-            if answer.trial_decision is not None:
-                self.trial = answer.trial_decision
-        return result
+        await self.workflow.save(
+            category, self.text, ToolExchange(call, output), answer
+        )
+        if category or answer.changes:
+            self.profile = await self.workflow.current_profile(
+                require_goal=self.context.profile.goal is not None
+                or category is not None
+            )
+        self.trial = trial
+        return AppliedFacts(
+            Stage.GOAL_KNOWN if self.profile.goal else Stage.ASK_GOAL, output
+        )
