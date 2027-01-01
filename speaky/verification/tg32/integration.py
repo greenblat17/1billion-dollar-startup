@@ -62,24 +62,42 @@ class Bridge(httpx2.AsyncBaseTransport):
         if request.method != "POST":
             return httpx2.Response(200)
         data = json.loads(await request.aread())
-        assert not data.get("tools") and not data.get("tool_choice")
         system, *history = data["messages"]
         assert system["role"] == "system" and all(
-            m["role"] in ("assistant", "user") for m in history
+            m["role"] in ("assistant", "user", "tool") for m in history
         )
-        kind = "extraction" if data.get("response_format") else "reply"
-        if system["content"].startswith("Проверь извлечение"):
+        tools = data.get("tools", [])
+        names = {tool["function"]["name"] for tool in tools}
+        if names:
+            assert data["parallel_tool_calls"] is False
+            assert names in ({"save_goal", "record_profile"}, {"schedule_trial_lesson"})
+        kind = "extraction" if tools or data.get("response_format") else "reply"
+        if names == {"schedule_trial_lesson"}:
+            kind = "booking"
+        elif system["content"].startswith("Проверь извлечение"):
             kind = "verification"
         elif system["content"].startswith("Проверь текст ответа"):
             kind = "inspection"
-        # Codex CLI takes a single string as input instead of chat roles.
-        protocol = "\nНе используй инструменты. На входе JSON-история сообщений user и assistant."
-        if kind == "reply":
+        # The CLI has no OpenAI tool transport. Ask it for the wire command;
+        # only AgentSession can dispatch it to the application.
+        protocol = "\nНа входе история в JSON. Не запускай инструменты среды."
+        if tools:
+            protocol += (
+                ' Верни только JSON {"name":"имя функции","arguments":{...}}'
+                " с одним вызовом из списка. Если нет фактов, верни {}. Функции\n"
+                + json.dumps(tools, ensure_ascii=False)
+            )
+        elif kind == "reply":
             protocol += " Напиши следующую реплику Саши ученику, без метки роли."
         if self.replay and self.replay[0]["kind"] == kind:
-            recorded = self.replay.pop(0)
-
-            answer, usage = recorded["output"], {"replayed": True}
+            answer = self.replay.pop(0)["output"]
+            usage = {"replayed": True}
+            if tools and kind == "extraction":
+                # Recordings before SDK integration stored just the facts.
+                facts = json.loads(answer)
+                if facts and "name" not in facts:
+                    name = "save_goal" if facts.get("category") else "record_profile"
+                    answer = json.dumps(dict(name=name, arguments=facts), ensure_ascii=False)
         elif self.offline:
             raise AssertionError(f"Unexpected model call: {kind}")
         else:
@@ -88,8 +106,19 @@ class Bridge(httpx2.AsyncBaseTransport):
             )
         self.calls.append(dict(kind=kind, output=answer, usage=usage))
         print(kind, answer, flush=True)
+        delta, finish = {"role": "assistant", "content": answer}, "stop"
+        if tools and (command := json.loads(answer)):
+            assert set(command) == {"name", "arguments"} and command["name"] in names
+            assert isinstance(command["arguments"], dict)
+            call = dict(
+                index=0,
+                id=f"call-{len(self.calls)}",
+                type="function",
+                function=dict(name=command["name"], arguments=json.dumps(command["arguments"])),
+            )
+            delta, finish = {"role": "assistant", "tool_calls": [call]}, "tool_calls"
         chunks = []
-        for delta, reason in [({"role": "assistant", "content": answer}, None), ({}, "stop")]:
+        for delta, reason in [(delta, None), ({}, finish)]:
             chunk = dict(
                 id="chatcmpl-bridge",
                 object="chat.completion.chunk",

@@ -57,6 +57,19 @@ async def main():
                     rejected=[],
                 )
                 bridge.replay = [record("extraction", facts), record("verification", reading)]
+                if time == "confirm":
+                    bridge.replay.append(
+                        record(
+                            "booking",
+                            {
+                                "name": "schedule_trial_lesson",
+                                "arguments": {
+                                    "starts_at": START.isoformat(),
+                                    "timezone": "Europe/Moscow",
+                                },
+                            },
+                        )
+                    )
                 if reply:
                     check = dict(safe=True, topic=topic, quote=reply)
                     if topic == "confirm_time":
