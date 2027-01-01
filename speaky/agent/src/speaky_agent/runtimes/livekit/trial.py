@@ -2,13 +2,11 @@ from collections.abc import Callable
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt
 
 from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.trial import Schedule, resolve_schedule
-from speaky_agent.domain.turn import Reply
 
 
 class TimeIssue(StrEnum):
@@ -25,11 +23,6 @@ class TimeChoice(BaseModel):
     day: str | None = None
     day_turns_ago: NonNegativeInt = 0
     timezone: str | None = None
-
-
-def time_proposal(schedule: Schedule) -> Reply:
-    local = schedule.starts_at.astimezone(ZoneInfo(schedule.timezone))
-    return Reply(f"Подойдёт {local:%d.%m.%Y в %H:%M} ({schedule.timezone})?", schedule)
 
 
 class TrialTime:

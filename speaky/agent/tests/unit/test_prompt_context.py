@@ -124,9 +124,12 @@ def test_stage_replaced_and_student_data_never_cached(
     assert "Узнай, для чего ученику английский" in initial
     assert "Узнай, для чего ученику английский" not in level
     assert "Продолжи разговор с учётом уже сказанного" in level
-    assert corrected.endswith(state.snapshot())
-    assert json.loads(state.snapshot())["goal"] == "для работы"
-    assert level.rsplit("\n", 1)[0] == corrected.rsplit("\n", 1)[0]
+    original_instructions, original_data = level.rsplit("\n", 1)
+    instructions, data = corrected.rsplit("\n", 1)
+    assert instructions == original_instructions
+    original = json.loads(original_data)
+    assert original["goal"] == "для поездок"
+    assert json.loads(data) == original | {"goal": "для работы"}
     assert caplog.messages[-2] == caplog.messages[-1] != caplog.messages[0]
     assert state.instructions() == corrected
     state.trial = "consented"
@@ -159,7 +162,7 @@ def test_time_clarification_is_part_of_the_hash_and_replaced_by_a_proposal(
     assert "Обсуди только недостающие данные о времени" not in confirm
     assert "Запись не создана." not in confirm
     assert (
-        json.loads(state.snapshot())["proposal"]
+        json.loads(confirm.rsplit("\n", 1)[1])["proposal"]
         == "2030-01-01T18:00:00+03:00 Europe/Moscow"
     )
 

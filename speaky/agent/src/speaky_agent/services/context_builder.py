@@ -1,7 +1,6 @@
 import json
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
-from zoneinfo import ZoneInfo
 
 from speaky_agent.domain.profile import Profile, QuestionOutcomes, TrialState
 from speaky_agent.domain.trial import Schedule
@@ -27,8 +26,7 @@ class ContextInput:
         proposal = self.proposal
         local_time = None
         if proposal:
-            stamp = proposal.starts_at.astimezone(ZoneInfo(proposal.timezone))
-            local_time = f"{stamp.isoformat()} {proposal.timezone}"
+            local_time = f"{proposal.local_start.isoformat()} {proposal.timezone}"
         return json.dumps(
             asdict(self.profile)
             | {

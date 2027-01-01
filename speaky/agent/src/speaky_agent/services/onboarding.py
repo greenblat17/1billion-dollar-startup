@@ -2,7 +2,6 @@ import logging
 from dataclasses import dataclass
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 from speaky_agent.domain.history import ToolCall, ToolExchange, tool_output
 from speaky_agent.domain.ids import WorkflowID
@@ -18,11 +17,19 @@ from speaky_agent.domain.onboarding import (
 )
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.trial import Booking, Lesson, Rejection, Schedule, TrialWrite
-from speaky_agent.domain.turn import Claim
+from speaky_agent.domain.turn import Claim, Reply
 
 from .context import Core, Scope
 
 logger = logging.getLogger(__name__)
+
+
+def _format_trial_time(schedule: Schedule) -> str:
+    return f"{schedule.local_start:%d.%m.%Y в %H:%M} ({schedule.timezone})"
+
+
+def time_proposal(schedule: Schedule) -> Reply:
+    return Reply(f"Подойдёт {_format_trial_time(schedule)}?", schedule)
 
 
 @dataclass(frozen=True)
@@ -296,10 +303,7 @@ class Onboarding:
             )
         if current.status == "in_progress":
             return TrialResult("IN_PROGRESS", "Пробный урок уже идёт.")
-        local = current.schedule.starts_at.astimezone(
-            ZoneInfo(current.schedule.timezone)
-        )
-        when = f"{local:%d.%m.%Y в %H:%M} ({current.schedule.timezone})"
+        when = _format_trial_time(current.schedule)
         if booking.completed_at is not None:
             return TrialResult("CONFIRMED", f"Пробный урок запланирован на {when}.")
         if booking.final_message_id is not None:

@@ -21,8 +21,6 @@ LEVEL = "Как ты сейчас оцениваешь свой английск
 OFFER = "Хочешь на бесплатный пробный урок?"
 REPLY = "Можно не спешить."
 DECLINED = "Хорошо, отложим."
-HELP = "Очень жаль. Помочь подобрать слова для неё?"
-WORDING = "Можно написать «I’m here if you need me.»"
 
 
 class Dialogue(httpx2.AsyncBaseTransport):
@@ -133,6 +131,17 @@ class Dialogue(httpx2.AsyncBaseTransport):
         )
 
 
+def operation_error(status: int, code: str) -> httpx2.Response:
+    return httpx2.Response(
+        status,
+        json={
+            "request_id": "r",
+            "correlation_id": "trace",
+            "error": {"code": code, "message": "not found", "retryable": False},
+        },
+    )
+
+
 class StudentAPI:
     def __init__(self, fault: str = "", *, correction: str | None = None) -> None:
         self.correction = correction
@@ -167,22 +176,9 @@ class StudentAPI:
         if "/operations/" in path:
             self.calls.append("lookup")
             assert path.endswith(self.writes[0]["operation_id"])
-            return (
-                httpx2.Response(200, json=self.result)
-                if self.result
-                else httpx2.Response(
-                    404,
-                    json={
-                        "request_id": "r",
-                        "correlation_id": "trace",
-                        "error": {
-                            "code": "NOT_FOUND",
-                            "message": "not found",
-                            "retryable": False,
-                        },
-                    },
-                )
-            )
+            if self.result:
+                return httpx2.Response(200, json=self.result)
+            return operation_error(404, "NOT_FOUND")
         body = json.loads(request.content)
         ack = {
             "student_id": "A",
@@ -290,18 +286,7 @@ class ProfileAPI(StudentAPI):
                 return httpx2.Response(503)
             if self.saved:
                 return httpx2.Response(200, json=self.saved)
-            return httpx2.Response(
-                404,
-                json={
-                    "request_id": "r",
-                    "correlation_id": "trace",
-                    "error": {
-                        "code": "NOT_FOUND",
-                        "message": "not found",
-                        "retryable": False,
-                    },
-                },
-            )
+            return operation_error(404, "NOT_FOUND")
         if request.method != "PATCH":
             return super().__call__(request)
         assert request.url.path == "/internal/core/v1/students/A/profile"

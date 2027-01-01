@@ -115,19 +115,14 @@ class DialogueState:
             return "ask_goal"
         return "schedule_trial" if self.trial == "consented" else "intro"
 
-    def _context_input(self) -> ContextInput:
-        return ContextInput(
-            self.profile, self.trial, self.step, self.booking.proposal, self.outcomes
-        )
-
-    def snapshot(self) -> str:
-        return self._context_input().snapshot()
-
     def instructions(
         self, issue: TimeIssue | None = None, *, tools: bool = False
     ) -> str:
+        inputs = ContextInput(
+            self.profile, self.trial, self.step, self.booking.proposal, self.outcomes
+        )
         context = build_onboarding_context(
-            self._context_input(), issue.name if issue else None, tools=tools
+            inputs, issue.name if issue else None, tools=tools
         )
         logger.info(
             "Onboarding turn_id=%s prompt_hash=%s",

@@ -13,6 +13,10 @@ class Schedule:
     timezone: str
     duration_minutes: int = 20
 
+    @property
+    def local_start(self) -> datetime:
+        return self.starts_at.astimezone(ZoneInfo(self.timezone))
+
 
 @dataclass(frozen=True)
 class TrialWrite:

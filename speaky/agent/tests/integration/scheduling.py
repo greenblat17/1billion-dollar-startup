@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx2
 
-from .onboarding import Dialogue, ProfileAPI
+from .onboarding import Dialogue, ProfileAPI, operation_error
 
 REQUEST = "сразу на пробный"
 CHOICE = "завтра в 7"
@@ -80,11 +80,6 @@ class TrialAPI(ProfileAPI):
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
-        error: dict[str, Any] = {
-            "request_id": "r",
-            "correlation_id": "trace",
-            "error": {"code": "NOT_FOUND", "message": "not found", "retryable": False},
-        }
         if "/trial-operations/" in path:
             self.lookups.append(path.split("/")[-1])
             if self.loss == "before_unavailable" or (
@@ -92,7 +87,7 @@ class TrialAPI(ProfileAPI):
             ):
                 return httpx2.Response(503)
             if not self.saved:
-                return httpx2.Response(404, json=error)
+                return operation_error(404, "NOT_FOUND")
             return httpx2.Response(200, json=self.saved)
         if not path.endswith("/trial"):
             return super().__call__(request)
@@ -106,8 +101,7 @@ class TrialAPI(ProfileAPI):
         assert body.pop("execution") == self.grant
         self.commands.append(body)
         if self.loss == "after" and len(self.commands) == 1:
-            error["error"]["code"] = "LESSON_CONFLICT"
-            return httpx2.Response(409, json=error)
+            return operation_error(409, "LESSON_CONFLICT")
         if self.loss in ("before", "before_unavailable") and len(self.commands) == 1:
             raise httpx2.ReadError("before commit")
         self.saved = {

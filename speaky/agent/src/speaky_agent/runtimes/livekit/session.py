@@ -21,11 +21,10 @@ from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.trial import Schedule
 from speaky_agent.domain.turn import Batch, Reply, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter, TurnClient
-from speaky_agent.services.onboarding import Onboarding, TrialResult
+from speaky_agent.services.onboarding import Onboarding, TrialResult, time_proposal
 
 from .onboarding import DialogueState
 from .tools import OnboardingTools
-from .trial import time_proposal
 
 
 class TextSession(Protocol):
