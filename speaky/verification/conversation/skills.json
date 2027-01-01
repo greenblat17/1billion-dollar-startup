@@ -2,25 +2,25 @@
   {
     "id": "written-menu",
     "student": ["Для поездок.", "В отпуске пару раз заказывала еду. Уровень не знаю.", "В меню всё понятно. А поменять заказ вслух не могу."],
-    "category": "travel", "level": null, "trial": "offered", "offer_at": 3,
+    "category": "travel", "level": null, "trial": "open", "offer_at": 3,
     "skills": [["speaking", "weakness"]]
   },
   {
     "id": "written-notes",
     "student": ["Для работы, у меня B1.", "Письма читаю без труда, а устно объяснить задачу сложно."],
-    "category": "work", "level": "B1", "trial": "offered", "offer_at": 2,
+    "category": "work", "level": "B1", "trial": "open", "offer_at": 2,
     "skills": [["speaking", "weakness"]]
   },
   {
     "id": "phone-answers",
     "student": ["Для звонков с заказчиками, примерно A2.", "На слух понимаю хорошо, но отвечать вслух трудно."],
-    "category": "work", "level": "A2", "trial": "offered", "offer_at": 2,
+    "category": "work", "level": "A2", "trial": "open", "offer_at": 2,
     "skills": [["listening", "strength"], ["speaking", "weakness"]]
   },
   {
     "id": "spoken-everyday",
     "student": ["В жизни, я A2.", "понимаю, но трудно говорить"],
-    "category": "everyday", "level": "A2", "trial": "offered", "offer_at": 2,
+    "category": "everyday", "level": "A2", "trial": "open", "offer_at": 2,
     "skills": [["listening", "strength"], ["speaking", "weakness"]]
   }
 ]

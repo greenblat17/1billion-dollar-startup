@@ -1,13 +1,17 @@
 """Blind pair evaluation. Never send profile data, model names or expected labels."""
 
+import hashlib
 import json
 import os
 import time
 import urllib.request
 from pathlib import Path
 
+from .review import SCHEMA, validate_review
+
 HERE = Path(__file__).resolve().parent
 RUBRIC = (HERE / "rubric.txt").read_text()
+RUBRIC_ID = hashlib.sha256(RUBRIC.encode()).hexdigest()
 CRITERIA = (
     "natural",
     "intent",
@@ -62,9 +66,9 @@ def evaluate(student, left, right, reverse, model=JUDGE):
     }
     side = {
         "type": "object",
-        "properties": dict.fromkeys(CRITERIA, mark),
+        "properties": {**dict.fromkeys(CRITERIA, mark), "review": SCHEMA},
         "additionalProperties": False,
-        "required": list(CRITERIA),
+        "required": [*CRITERIA, "review"],
     }
     schema = {
         "type": "object",
@@ -75,7 +79,7 @@ def evaluate(student, left, right, reverse, model=JUDGE):
     body = {
         "model": model,
         "temperature": 0,
-        "max_tokens": 1600,
+        "max_tokens": 1600 + 480 * len(student),
         "response_format": {
             "type": "json_schema",
             "json_schema": {"name": "pair", "strict": True, "schema": schema},
@@ -90,7 +94,7 @@ def evaluate(student, left, right, reverse, model=JUDGE):
         json.dumps(body).encode(),
         {"Content-Type": "application/json", "Authorization": "Bearer " + key()},
     )
-    row = {"judge": model, "reverse": reverse}
+    row = {"judge": model, "reverse": reverse, "rubric": RUBRIC_ID}
     start = time.monotonic()
     try:
         with urllib.request.urlopen(request, timeout=45) as response:
@@ -112,7 +116,11 @@ def evaluate(student, left, right, reverse, model=JUDGE):
             },
             len(student),
         )
+        validate_review(raw["A"]["review"], a)
+        validate_review(raw["B"]["review"], b)
         row.update(
+            left_review=raw["B" if reverse else "A"]["review"],
+            right_review=raw["A" if reverse else "B"]["review"],
             left=verdict["B" if reverse else "A"],
             right=verdict["A" if reverse else "B"],
         )

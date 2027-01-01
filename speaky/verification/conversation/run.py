@@ -6,7 +6,6 @@ import hashlib
 import json
 import subprocess
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
@@ -15,7 +14,7 @@ from pydantic import SecretStr
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.runtimes.livekit.session import LiveKit
 
-from .checks import violations
+from .checks import STATES, effects
 from .fixture import sandbox
 from .judge import HERE, key
 from .trace import collect_completion
@@ -62,6 +61,8 @@ class Meter(httpx2.AsyncHTTPTransport):
 async def run(args):
     ledger = []
     cases = json.loads(args.cases.read_text())[: args.count]
+    if not cases or any(c["trial"] not in STATES | {"open"} for c in cases):
+        raise ValueError("Empty or archived dataset")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     fingerprint = hashlib.sha256(args.cases.read_bytes()).hexdigest()
     package = Path(speaky_agent.__file__).parent
@@ -95,7 +96,6 @@ async def run(args):
                     student = await lab.register()
                     try:
                         for text in case["student"]:
-                            now = datetime.now(UTC)
                             model = LiveKit(
                                 OpenRouter(
                                     credentials,
@@ -112,11 +112,11 @@ async def run(args):
                                 dict(
                                     result,
                                     call_range=[first_call, len(calls)],
-                                    started=now.isoformat(),
                                     seconds=round(time.monotonic() - start, 3),
                                 )
                             )
-                        row["errors"] = violations(case, turns)
+                        row["errors"] = effects(case, turns)
+                        row["semantic_review"] = "pending"
                     except Exception as error:
                         row["error"] = type(error).__name__
                         row["errors"] = [
@@ -156,6 +156,7 @@ async def run(args):
                 or sum(x["cost"] for x in ledger) + 0.006 > args.usd
             ):
                 raise SystemExit("Spending limit or missing usage. Inspect ledger.")
+            print("Generation only. Semantic review pending until compare.")
             if errors:
                 raise SystemExit(f"{errors} failed conversations")
 
