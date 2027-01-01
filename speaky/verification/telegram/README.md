@@ -136,3 +136,18 @@ uv run --no-project --python 3.12.10 python speaky/verification/telegram/live.py
 Для быстрых экспериментов с Agent остаётся [лаборатория TG-32](../tg32/integration.md).
 Для повторяемой проверки всей цепочки без внешних запросов используйте
 `run.py --case family` и вариант с `--fail-typing`.
+
+## Проверьте вызовы инструментов LiveKit
+
+После подключения инструментов Agent запустите строгую проверку.
+
+```sh
+uv run --no-project --python 3.12.10 python speaky/verification/telegram/run.py --case family --require-tools --fail-typing --out /tmp/telegram-sdk
+```
+
+В `tool_calls` ожидайте `save_goal`, три `record_profile` и `schedule_trial_lesson`.
+Стенд отвечает на запросы Agent через поток OpenRouter и проверяет связь
+между вызовом и результатом. Он сверяет созданный урок и финальный ACK с БД.
+Поле `ignored_private_updates=1` означает, что Core сохранил только квитанцию
+для чужого `/start` и не создал ход. Без `--require-tools` можно запустить
+тот же сценарий на версии Agent с извлечением фактов через JSON.

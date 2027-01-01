@@ -59,7 +59,10 @@ def answer(messages, extraction):
         turn = FAMILY[len(users) - 1]
         assert users == INPUTS[: len(users)]
         if len(users) == 4:
-            assert [m["content"] for m in messages if m["role"] == "assistant"] == [
+            assert [
+                m["content"] for m in messages
+                if m["role"] == "assistant" and not m.get("tool_calls")
+            ] == [
                 part for previous in FAMILY[:3] for part in previous["reply"].split("\n\n")
             ]
             if not extraction:
@@ -74,6 +77,44 @@ def answer(messages, extraction):
     if len(users) >= 2 and users[-2].startswith("My pet is named "):
         return "Your pet is named " + users[-2].removeprefix("My pet is named ")
     return "I don't know."
+
+
+def tool_call(name, arguments, index):
+    print(json.dumps({"tool_call": name}))
+    call = {
+        "index": 0,
+        "type": "function",
+        "id": f"call-{index}-{name}",
+        "function": {"name": name, "arguments": json.dumps(arguments)},
+    }
+    return {"role": "assistant", "tool_calls": [call]}, "tool_calls"
+
+
+def completion(data):
+    messages = data["messages"]
+    names = {tool["function"]["name"] for tool in data.get("tools", [])}
+    if names:
+        assert data["parallel_tool_calls"] is False
+    if messages[-1]["role"] == "tool":
+        call, result = messages[-2:]
+        assert result["tool_call_id"] == call["tool_calls"][0]["id"]
+        assert set(json.loads(result["content"])) == {"success", "code", "data"}
+    index = sum(m["role"] == "user" for m in messages)
+    if names == {"schedule_trial_lesson"}:
+        assert FAMILY and index == len(INPUTS) and data["tool_choice"] == "required"
+        args = json.loads(messages[0]["content"].splitlines()[-1])
+        assert set(args) == {"starts_at", "timezone"}
+        return tool_call("schedule_trial_lesson", args, index)
+    if names:
+        assert names == {"save_goal", "record_profile"}
+        facts = json.loads(answer(messages, True))
+        if facts:
+            return tool_call("save_goal" if "category" in facts else "record_profile", facts, index)
+        text = "{}"
+    else:
+        assert data.get("tool_choice") in (None, "none")
+        text = answer(messages, data.get("response_format") == {"type": "json_object"})
+    return {"role": "assistant", "content": text}, "stop"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -135,10 +176,9 @@ class Handler(BaseHTTPRequestHandler):
             print(json.dumps({"telegram": {**reply, "text": data["text"], "at": time.monotonic()}}))
             self.send(json.dumps({"ok": True, "result": reply}))
         elif self.path == "/api/v1/chat/completions":
-            assert not data.get("tools") and not data.get("tool_choice")
-            text = answer(data["messages"], data.get("response_format") == {"type": "json_object"})
+            output, finish = completion(data)
             chunks = []
-            for delta, reason in [({"role": "assistant", "content": text}, None), ({}, "stop")]:
+            for delta, reason in [(output, None), ({}, finish)]:
                 chunk = {
                     "id": "chatcmpl-test",
                     "object": "chat.completion.chunk",

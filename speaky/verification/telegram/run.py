@@ -101,6 +101,12 @@ def verify(compose, report):
     require(len(sends) == len(history) == len(positions), "Missing or duplicate Telegram delivery")
     report["chat_actions"] = [e["chat_action"] for e in captured if "chat_action" in e]
     verify_pacing(report, positions)
+    calls = report["tool_calls"] = [e["tool_call"] for e in captured if "tool_call" in e]
+    if calls or report["require_tools"]:
+        require(
+            family and calls == ["save_goal", *["record_profile"] * 3, "schedule_trial_lesson"],
+            "Unexpected onboarding tool calls",
+        )
     # The Agent confirms the booking from Core data without a model draft.
     expected_prompts = inputs[:-1] if family else inputs
     require(
@@ -266,15 +272,17 @@ def main():
     )
     parser.add_argument("--out", type=Path, default=Path("reports"))
     parser.add_argument("--fail-typing", action="store_true", help="Return 503 on sendChatAction")
+    parser.add_argument("--require-tools", action="store_true", help="Require LiveKit tool calls")
     args = parser.parse_args()
-    if args.fail_typing and args.case != "family":
-        parser.error("--fail-typing requires --case family")
+    if (args.fail_typing or args.require_tools) and args.case != "family":
+        parser.error("--fail-typing and --require-tools require --case family")
     args.out.mkdir(parents=True, exist_ok=True)
     project = "tg11-" + secrets.token_hex(8)
     path = args.out / (project + ".json")
     report = {
         "case": args.case,
         "fail_typing": args.fail_typing,
+        "require_tools": args.require_tools,
         "project": project,
         "status": "BLOCKED",
         "chat": secrets.randbelow(10**9) + 1,
