@@ -16,7 +16,7 @@
     ],
     "category": "exams",
     "level": "B1",
-    "trial": "offered",
+    "trial": "open",
     "offer_at": 1,
     "require_summary": true,
     "skills": [
@@ -53,7 +53,7 @@
     ],
     "category": "work",
     "level": "A2",
-    "trial": "offered",
+    "trial": "open",
     "offer_at": 1,
     "require_summary": true,
     "skills": [

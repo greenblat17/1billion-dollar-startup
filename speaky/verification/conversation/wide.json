@@ -17,7 +17,7 @@
     "student": ["/start", "Английский нужен для работы, у нас созвоны с поставщиками.", "Общаюсь с ними уже полгода. У меня B1.", "Понимаю их хорошо, но когда надо возразить по срокам, не могу подобрать слов."],
     "category": "work",
     "level": "B1",
-    "trial": "offered",
+    "trial": "open",
     "offer_at": 4,
     "skills": [["speaking", "weakness"], ["listening", "strength"]]
   },
@@ -26,7 +26,7 @@
     "student": ["Для поездок.", "В отпуске пару раз заказывала еду. Уровень не знаю.", "В меню всё понятно. А поменять заказ вслух не могу."],
     "category": "travel",
     "level": null,
-    "trial": "offered",
+    "trial": "open",
     "offer_at": 3,
     "skills": [["speaking", "weakness"]]
   },
@@ -55,7 +55,7 @@
     "student": ["Для университета, уровень A2.", "Нет, сейчас важнее для переезда, и уже B1.", "Объясняюсь в магазине, но не понимаю, что отвечает кассир."],
     "category": "relocation",
     "level": "B1",
-    "trial": "offered",
+    "trial": "open",
     "offer_at": 3,
     "skills": [["speaking", "strength"], ["listening", "weakness"]]
   },
@@ -64,7 +64,7 @@
     "student": ["Работаю с клиентами из разных стран. Английский нужен для звонков.", "Опыта мало, пока A1. Если на звонке забуду слово, можно сказать по-русски?", "Понимать пока проще. Отвечать без текста очень трудно."],
     "category": "work",
     "level": "A1",
-    "trial": "offered",
+    "trial": "open",
     "offer_at": 3,
     "skills": [["speaking", "weakness"], ["listening", "strength"]]
   }

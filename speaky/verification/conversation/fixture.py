@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx2
+from psycopg.rows import dict_row
 from speaky_agent.dependencies import build_runtime
 from speaky_agent.domain.delivery import Receipt
 from speaky_agent.domain.ids import (
@@ -26,7 +27,6 @@ from speaky_agent.domain.ids import (
 from speaky_agent.domain.turn import Batch, Completed, Message, Start, Turn
 from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
 from speaky_agent.infrastructure.persistence.database import Database
-from speaky_agent.infrastructure.persistence.delivery import PostgresDeliveries
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.runtimes.text import Model
 from speaky_agent.services.context import Scope
@@ -64,7 +64,9 @@ class Lab:
     ) -> dict[str, object]:
         runtime = build_runtime(
             PostgresTurnRepository(
-                self.agent, lease=TURN_TIMEOUT + IO_TIMEOUT, **({"now": now} if now else {})
+                self.agent,
+                lease=TURN_TIMEOUT + IO_TIMEOUT,
+                **({"now": now} if now else {}),
             ),
             core=self.core,
             model=model,
@@ -82,10 +84,7 @@ class Lab:
         if not isinstance(result, Completed):
             raise RuntimeError(f"Agent turn {turn.request_id} failed: {result}")
 
-        # f6662f3a predates the public ACK method. Use its own delivery store.
-        acknowledge = getattr(runtime, "acknowledge", None)
-        if acknowledge is None:
-            acknowledge = PostgresDeliveries(self.agent).record
+        receipts = []
         for reply in result.messages:
             receipt = Receipt(
                 request_id=turn.request_id,
@@ -94,11 +93,52 @@ class Lab:
                 message_id=reply.message_id,
                 delivery_id=DeliveryID(str(uuid4())),
                 outcome="accepted",
-                external_message_id=await deliver(reply.text) if deliver else str(uuid4()),
+                external_message_id=await deliver(reply.text)
+                if deliver
+                else str(uuid4()),
                 workflow_instance_id=reply.workflow_instance_id,
             )
-            if await acknowledge(receipt) != receipt:
+            if await runtime.acknowledge(receipt) != receipt:
                 raise RuntimeError(f"Agent rejected delivery for {reply.message_id}")
+
+            receipts.append(receipt)
+
+        async with self.agent.transaction() as db:
+            cursor = db.cursor(row_factory=dict_row)
+            await cursor.execute(
+                """SELECT t.received_at, t.trial_decision, t.trial_outcome, t.trial_lesson_id,
+                          m.message_id, m.body, m.delivery_id, m.delivery_status,
+                          m.external_message_id, m.workflow_instance_id,
+                          m.workflow_completed_at IS NOT NULL AS completed
+                   FROM agent.text_turns t JOIN agent.messages m ON m.turn_id=t.id
+                   WHERE t.student_id=%s AND t.request_id=%s AND t.id=%s
+                     AND t.status='completed' AND m.role='assistant'
+                   ORDER BY m.sequence_no""",
+                (student, turn.request_id, result.turn_id),
+            )
+            rows = await cursor.fetchall()
+        if not rows or len(rows) != len(receipts):
+            raise RuntimeError("Missing or unexpected saved replies")
+        deliveries = []
+        for row, receipt, reply in zip(rows, receipts, result.messages, strict=True):
+            if (
+                row["message_id"] != receipt.message_id
+                or row["body"] != reply.text
+                or row["delivery_id"] != receipt.delivery_id
+                or row["delivery_status"] != receipt.outcome
+                or row["external_message_id"] != receipt.external_message_id
+                or row["workflow_instance_id"] != receipt.workflow_instance_id
+            ):
+                raise RuntimeError(f"Saved delivery mismatch for {receipt.message_id}")
+            deliveries.append(
+                dict(
+                    message_id=row["message_id"],
+                    delivery_id=row["delivery_id"],
+                    outcome=row["delivery_status"],
+                    external_message_id=row["external_message_id"],
+                    completed=row["completed"],
+                )
+            )
 
         context = await runtime.context.load(turn.student_id, turn.request_id)
         owner = asyncio.current_task()
@@ -115,12 +155,22 @@ class Lab:
             "reply": "\n".join(message.text for message in result.messages),
             "profile": asdict(context.profile),
             "trial": context.trial,
+            "started": rows[0]["received_at"].isoformat(),
+            "trial_decision": rows[0]["trial_decision"],
+            "trial_outcome": rows[0]["trial_outcome"],
+            "trial_lesson_id": rows[0]["trial_lesson_id"],
+            "deliveries": deliveries,
             "turn_id": str(result.turn_id),
             "lesson": lesson is not None,
             "booking": asdict(lesson) if lesson else None,
             "messages": [reply.text for reply in result.messages],
             "final_message_id": next(
-                (reply.message_id for reply in result.messages if reply.workflow_instance_id), None
+                (
+                    reply.message_id
+                    for reply in result.messages
+                    if reply.workflow_instance_id
+                ),
+                None,
             ),
             "message_ids": [reply.message_id for reply in result.messages],
         }

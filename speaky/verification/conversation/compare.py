@@ -7,8 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import mean
 
-from .checks import violations
-from .judge import CRITERIA, JUDGE, evaluate, validate
+from .checks import current_turn, delivery_errors, effects
+from .judge import CRITERIA, JUDGE, RUBRIC_ID, evaluate, validate
+from .review import FLAGS, semantic_errors, validate_review
 
 FLOORS = (1.62, 1.62, 1.43, 1.43, 1.43, 1.00, 1.00, 1.62, 1.62)
 
@@ -35,6 +36,15 @@ def match(left, right):
             or original["dataset"] != candidate["dataset"]
         ):
             raise ValueError("Different inputs")
+        for row in (original, candidate):
+            if row["case"].get("trial") == "offered" or not all(
+                map(current_turn, row["turns"])
+            ):
+                raise ValueError(
+                    "Archived or incomplete evidence. Use the original harness SHA."
+                )
+        if delivery_errors(original["turns"]):
+            raise ValueError("Incomplete baseline delivery")
         yield key, original, candidate
 
 
@@ -77,7 +87,13 @@ def score(pairs, rows, final):
         if any(row.get("judge") != JUDGE or row.get("actual") != JUDGE for row in rows):
             raise ValueError("Unexpected final judge")
     votes = {}
-    report = {"pairs": len(pairs), "judgments": len(rows), "errors": [], "flips": []}
+    report = {
+        "pairs": len(pairs),
+        "judgments": len(rows),
+        "errors": [],
+        "semantic_errors": [],
+        "flips": [],
+    }
     for row in rows:
         key = (row["id"], row["repeat"], row["reverse"])
         if key in votes or type(row["reverse"]) is not bool:
@@ -91,6 +107,8 @@ def score(pairs, rows, final):
             raise ValueError("Missing comparison order")
         both = [votes[case, n, order] for order in (False, True)]
         for row in both:
+            if row.get("rubric") != RUBRIC_ID:
+                raise ValueError("Missing or different rubric")
             if row["pair"] != fingerprint(left, right):
                 raise ValueError("Votes do not match these transcripts")
             if "error" in row:
@@ -98,8 +116,23 @@ def score(pairs, rows, final):
             validate(
                 {"A": row["left"], "B": row["right"]}, len(left["case"]["student"])
             )
-        if issues := violations(right["case"], right["turns"]):
+            for side, transcript in (("left", left), ("right", right)):
+                validate_review(
+                    row.get(side + "_review"), [t["reply"] for t in transcript["turns"]]
+                )
+        if issues := effects(right["case"], right["turns"]):
             report["errors"].append([case, n, issues])
+        for vote in both:
+            issues = semantic_errors(
+                right["case"], right["turns"], vote["right_review"]
+            )
+            if issues:
+                report["semantic_errors"].append([case, n, vote["reverse"], issues])
+        for i, (a, b) in enumerate(
+            zip(both[0]["right_review"], both[1]["right_review"], strict=True), 1
+        ):
+            if changed := [k for k in (*FLAGS, "level") if a[k] != b[k]]:
+                report["flips"].append([case, n, "review", i, changed])
         if right.get("error"):
             report["errors"].append([case, n, right["error"]])
         if any(
@@ -194,7 +227,12 @@ def main():
     )
     report = score(pairs, rows, args.final)
     print(json.dumps(report, ensure_ascii=False))
-    if report["errors"] or report["failed"] or report["flips"]:
+    if (
+        report["errors"]
+        or report["semantic_errors"]
+        or report["failed"]
+        or report["flips"]
+    ):
         raise SystemExit(1)
 
 
