@@ -14,7 +14,7 @@ agent/.venv/bin/python -m verification.tg32.integration --out "$out/replay.jsonl
 
 Открой `$out/run.jsonl.trace/report.html` локально. Рядом лежит `events.jsonl`, который пополняется после каждого события. В stderr видны путь и номера сценария, хода и вызова. В отчёте раскрой изменения system, историю SDK, инструменты и контекст CLI. Сопоставь `tool.call` и `tool.result` по ID внутри хода, запросы и ответы Core по номеру, ответ модели с `outgoing` и синтетическим ACK. В replay контекст CLI реконструирован по текущему коду. Core выполняется заново, дата и состояние могут отличаться. Скрытый контекст провайдера неизвестен.
 
-Без `--replay-only` параметр `--replay-prefix` оставляет последний ход живым, а с `--follow-up "ещё вопрос"` воспроизводит весь сценарий перед новой репликой. Трасса включается только в `integration`. Проверка без Docker и модели — `agent/.venv/bin/python -m unittest verification.tg32.test_diagnostics`.
+Без `--replay-only` параметр `--replay-prefix` оставляет последний ход живым, а с `--follow-up "ещё вопрос"` воспроизводит весь сценарий перед новой репликой. Каждый воспроизводимый ход использует только свои вызовы в записанном порядке. При несовпадении типа, нехватке или избытке вызовов запуск останавливается до обращения к CLI. Сценарий и номер хода указаны в ошибке и событии `replay.error`. Трасса включается только в `integration`. Проверка без Docker и модели — `agent/.venv/bin/python -m unittest verification.tg32.test_diagnostics verification.tg32.test_private_bot`.
 
 ## Архив
 

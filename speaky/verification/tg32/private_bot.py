@@ -34,7 +34,7 @@ async def serve(lab, model, bridge, api, owner: int):
             if text == "/stop":
                 await api("getUpdates", offset=offset, timeout=0, limit=1)
                 return
-            if student is None or text in ("/start", "/new"):
+            if student is None or text == "/new":
                 student = await lab.register()
                 text = "/start"
             try:

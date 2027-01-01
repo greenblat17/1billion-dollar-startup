@@ -6,13 +6,13 @@ import json
 from pathlib import Path
 
 import httpx2
+from livekit.agents import APIConnectionError
 from pydantic import SecretStr
+from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
+from speaky_agent.runtimes.livekit.session import LiveKit
 from verification.conversation.fixture import sandbox
 from verification.tg32.diagnostics import recording
 from verification.tg32.run import cli_input, generate
-
-from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
-from speaky_agent.runtimes.livekit.session import LiveKit
 
 ROOT = Path(__file__).parent
 FAMILY = json.loads((ROOT / "contrast/family-trial.json").read_text())["messages"]
@@ -67,7 +67,15 @@ class Bridge(httpx2.AsyncBaseTransport):
         self.model = model
         self.calls = []
         self.replay = []
-        self.replay_miss = False
+        self.replay_error: ValueError | None = None
+
+    def replay_failure(self, detail: str) -> ValueError:
+        if self.replay_error is None:
+            if self.trace:
+                self.trace.emit("replay.error", error=detail)
+                detail = f"{self.trace.case}/{self.trace.turn}: {detail}"
+            self.replay_error = ValueError(detail)
+        return self.replay_error
 
     async def handle_async_request(self, request):
         if request.method != "POST":
@@ -116,10 +124,8 @@ class Bridge(httpx2.AsyncBaseTransport):
             answer = self.replay.pop(0)["output"]
             usage = {"replayed": True}
         elif self.offline:
-            self.replay_miss = True
-            if self.trace:
-                self.trace.emit("replay.error", error="missing " + kind)
-            raise AssertionError(f"Unexpected model call: {kind}")
+            expected = self.replay[0]["kind"] if self.replay else "end of turn"
+            raise self.replay_failure(f"recorded {expected}, SDK requested {kind}")
         else:
             try:
                 answer, usage = await asyncio.to_thread(
@@ -204,41 +210,53 @@ async def main():
         async with sandbox(observe=trace.emit, event_hooks=hooks) as lab:
             for name in args.cases:
                 student = await lab.register()
-                bridge = Bridge(args.model, offline=args.replay_only, trace=trace)
+                bridge = Bridge(args.model, trace=trace)
                 model = LiveKit(
                     OpenRouter(
                         SecretStr("local-bridge"), bridge.transport_model, 90, 0, bridge
                     )
                 )
                 inputs = ["/start", *CASES[name]]
+                prefix = []
                 if args.replay_prefix:
                     rows = [
                         json.loads(line)
                         for line in args.replay_prefix.read_text().splitlines()
                     ]
                     prefix = [row for row in rows if row["case"] == name]
-                    assert [row["input"] for row in prefix] == inputs
+                    if [row["input"] for row in prefix] != inputs:
+                        parser.error(f"Replay inputs do not match case {name}")
                     if args.follow_up:
                         inputs.append(args.follow_up)
                     elif not args.replay_only:
                         prefix = prefix[:-1]
-                    bridge.replay = [call for row in prefix for call in row["calls"]]
-                    if any(
-                        call["kind"] not in ("model", "reply") for call in bridge.replay
-                    ):
-                        parser.error("Replay requires a recording from the SDK loop")
                 for index, text in enumerate(inputs):
                     trace.begin(name, index + 1, text, student)
-                    if args.replay_only:
+                    bridge.offline = index < len(prefix)
+                    if bridge.offline:
                         bridge.replay = prefix[index]["calls"].copy()
-                    elif index == len(inputs) - 1:
-                        assert not bridge.replay
+                        if any(
+                            call["kind"] not in ("model", "reply")
+                            for call in bridge.replay
+                        ):
+                            raise bridge.replay_failure(
+                                "Replay requires SDK loop calls"
+                            )
                     print(name, text, flush=True)
                     bridge.calls.clear()
-                    result = await lab.turn(student, text, model)
-                    if args.replay_only and (bridge.replay or bridge.replay_miss):
-                        # Agent may recover from a failed final continuation.
-                        raise ValueError("Replay does not match SDK calls")
+                    try:
+                        result = await lab.turn(student, text, model)
+                    except (APIConnectionError, RuntimeError):
+                        if bridge.replay_error is None:
+                            raise
+                        raise bridge.replay_error from None
+                    # Agent may recover from a failed final continuation.
+                    if bridge.replay_error:
+                        raise bridge.replay_error
+                    if bridge.replay:
+                        raise bridge.replay_failure(
+                            f"unused recorded calls: {len(bridge.replay)}"
+                        )
                     trace.emit("turn.done", **result)
                     print(result["trial"], result["reply"], flush=True)
                     row = dict(
