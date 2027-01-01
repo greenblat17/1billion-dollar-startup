@@ -91,13 +91,7 @@ class PostgresOnboarding:
                 raise RuntimeError("Onboarding command already prepared")
             if not goal and not profile:
                 return execution, None
-            await db.execute(
-                "UPDATE agent.conversations SET execution_epoch=execution_epoch+1 WHERE student_id=%s",
-                (student,),
-            )
-            return Execution(
-                claim.turn_id, execution.epoch + 1, execution.expires_at
-            ), profile
+            return await _advance_execution(db, student, execution), profile
 
     async def renew(self, claim: Claim, expected: Stage) -> Execution:
         async with self.database.transaction() as db:
@@ -247,13 +241,7 @@ class PostgresOnboarding:
             if stage != Stage.GOAL_KNOWN:
                 raise RuntimeError("Missing confirmed goal")
             if register:
-                await db.execute(
-                    "UPDATE agent.conversations SET execution_epoch=execution_epoch+1 WHERE student_id=%s",
-                    (student,),
-                )
-                execution = Execution(
-                    claim.turn_id, execution.epoch + 1, execution.expires_at
-                )
+                execution = await _advance_execution(db, student, execution)
             pending = await db.execute(
                 """SELECT 1 FROM agent.text_turns
                    WHERE student_id=%s AND trial_operation_id=%s AND trial_outcome='pending'""",
@@ -291,3 +279,13 @@ class PostgresOnboarding:
             )
             if changed.rowcount != 1:
                 raise RuntimeError("Missing pending trial")
+
+
+async def _advance_execution(
+    db: psycopg.AsyncConnection, student: str, current: Execution
+) -> Execution:
+    await db.execute(
+        "UPDATE agent.conversations SET execution_epoch=execution_epoch+1 WHERE student_id=%s",
+        (student,),
+    )
+    return Execution(current.turn_id, current.epoch + 1, current.expires_at)

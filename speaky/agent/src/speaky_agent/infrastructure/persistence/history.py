@@ -51,38 +51,32 @@ class PostgresHistoryRepository:
                 proposed_zone,
                 position,
             ) in await rows.fetchall():
-                if role == "assistant":
-                    question = None
-                    if (
-                        topic in get_args(QuestionTopic)
-                        and digest == sha256(text.encode()).digest()
-                    ):
-                        proposal = (
-                            Schedule(proposed_at, proposed_zone)
-                            if proposed_at
-                            else None
-                        )
-                        candidate = Question(topic, proposal)
-                        if candidate.asked_topics == topics:
-                            question = candidate
-                            if topic in ("trial", "trial_practice") and trial in (
-                                "intro",
-                                "offered",
-                            ):
-                                trial = "offered"
-                            elif topic in (
-                                "experience",
-                                "level",
-                                "strength",
-                                "weakness",
-                            ):
-                                events.setdefault(topic, "asked")
-                    history.append(HistoryItem(role, text, question=question))
+                if role != "assistant":
+                    history.append(HistoryItem(role, text, received_at))
+                    if position == 1:
+                        events.update(outcomes)
+                        if decision is not None:
+                            trial = decision
                     continue
-                history.append(HistoryItem(role, text, received_at))
-                if position != 1:
+
+                question = None
+                if (
+                    topic in get_args(QuestionTopic)
+                    and digest == sha256(text.encode()).digest()
+                ):
+                    proposal = (
+                        Schedule(proposed_at, proposed_zone) if proposed_at else None
+                    )
+                    candidate = Question(topic, proposal)
+                    if candidate.asked_topics == topics:
+                        question = candidate
+                history.append(HistoryItem(role, text, question=question))
+                if question is None:
                     continue
-                events.update(outcomes)
-                if decision is not None:
-                    trial = decision
+                for asked in question.asked_topics:
+                    if asked in ("trial", "trial_practice"):
+                        if trial in ("intro", "offered"):
+                            trial = "offered"
+                    else:
+                        events.setdefault(asked, "asked")
             return history, events, trial
