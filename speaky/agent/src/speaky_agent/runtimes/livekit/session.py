@@ -2,7 +2,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from livekit.agents import (
     Agent,
@@ -33,17 +33,49 @@ class TextSession(Protocol):
     def generate_reply(self, *, user_input: str) -> SpeechHandle: ...
 
 
+class _Formatter(Protocol):
+    def to_provider_format(
+        self, format: str, **kwargs: Any
+    ) -> tuple[list[dict[str, Any]], Any]: ...
+
+
+class _ProviderHistory(llm.ChatContext):
+    def to_provider_format(
+        self, format: str, **kwargs: Any
+    ) -> tuple[list[dict[str, Any]], Any]:
+        # LiveKit 1.9.7 groups outputs by call_id across the whole request.
+        # Providers can reuse IDs. Serialize complete sequential pairs separately
+        # at collisions so both retain their original IDs on the wire.
+        def serialize(context: _Formatter) -> tuple[list[dict[str, Any]], Any]:
+            return context.to_provider_format(format, **kwargs)
+
+        if format != "openai":
+            return serialize(llm.ChatContext(self.items))
+        seen: set[str] = set()
+        messages: list[dict[str, Any]] = []
+        start = 0
+        for index, item in enumerate(self.items):
+            if item.type != "function_call":
+                continue
+            if item.call_id in seen:
+                messages.extend(serialize(llm.ChatContext(self.items[start:index]))[0])
+                start = index
+                seen.clear()
+            seen.add(item.call_id)
+        messages.extend(serialize(llm.ChatContext(self.items[start:]))[0])
+        return messages, None
+
+
 class _TextAgent(Agent):
     client: TurnClient
     actions: OnboardingTools
     invalid_call = False
 
     @classmethod
-    def create(
+    async def create(
         cls, client: TurnClient, actions: OnboardingTools, *, writable: bool
     ) -> "_TextAgent":
         agent = cls(
-            chat_ctx=restored_chat(actions.state.context),
             instructions=actions.state.instructions(tools=writable),
             tools=[
                 actions.save_goal,
@@ -52,6 +84,10 @@ class _TextAgent(Agent):
             ]
             if writable
             else [],
+        )
+        # A read-only /start still needs the history of previously enabled tools.
+        await agent.update_chat_ctx(
+            restored_chat(actions.state.context), exclude_invalid_function_calls=False
         )
         agent.client = client
         agent.actions = actions
@@ -73,7 +109,7 @@ class _TextAgent(Agent):
         chunks = [
             chunk
             async for chunk in Agent.default.llm_node(
-                self, chat_ctx, tools, model_settings
+                self, _ProviderHistory(chat_ctx.items), tools, model_settings
             )
         ]
         deltas = [
@@ -111,6 +147,22 @@ def restored_chat(context: StudentContext) -> llm.ChatContext:
     chat = llm.ChatContext()
     for item in context.history:
         chat.add_message(role=item.role, content=item.text)
+        for exchange in item.exchanges:
+            chat.items.extend(
+                [
+                    llm.FunctionCall(
+                        name=exchange.call.name,
+                        call_id=exchange.call.call_id,
+                        arguments=exchange.call.arguments,
+                    ),
+                    llm.FunctionCallOutput(
+                        name=exchange.call.name,
+                        call_id=exchange.call.call_id,
+                        output=exchange.output,
+                        is_error=False,
+                    ),
+                ]
+            )
     return chat
 
 
@@ -200,7 +252,7 @@ class LiveKit:
                 api_key=self.provider.key.get_secret_value(),
             )
             async with model:
-                agent = _TextAgent.create(
+                agent = await _TextAgent.create(
                     client,
                     OnboardingTools(state, applied),
                     writable=isinstance(incoming, Batch),

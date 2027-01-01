@@ -47,7 +47,6 @@ class ProfileWrite:
 
 @dataclass(frozen=True)
 class ProfileAnswer:
-    arguments: str | None
     changes: ProfileChanges
     trial_decision: TrialState | None
     question_updates: QuestionUpdates

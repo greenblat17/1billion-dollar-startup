@@ -147,7 +147,21 @@ def test_restore_goal_call(
         (key, "call-2", "work", "confirmed")
     ]
     messages: list[dict[str, Any]] = dialogue.requests[-1]["messages"]
-    assert all(m["role"] != "tool" and not m.get("tool_calls") for m in messages)
+    (call,) = [m for m in messages if m.get("tool_calls")]
+    (result,) = [m for m in messages if m["role"] == "tool"]
+    assert messages[3:6] == [dict(role="user", content=GOAL), call, result]
+    (function,) = call["tool_calls"]
+    assert function["id"] == result["tool_call_id"] == "call-2"
+    assert function["function"] == dict(
+        name="save_goal", arguments=json.dumps(dict(category="work"))
+    )
+    assert json.loads(result["content"]) == dict(
+        success=True,
+        code="SAVED",
+        data=dict(goal="work", profile_fields=[], trial="intro"),
+    )
+    if interruption == "none":
+        assert [call, result] == dialogue.requests[2]["messages"][-2:]
     assert (
         GOAL in messages[0]["content"]
         and '"goal_category": "work"' in messages[0]["content"]

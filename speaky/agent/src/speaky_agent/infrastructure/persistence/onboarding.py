@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
+from speaky_agent.domain.history import ToolCall, ToolExchange
 from speaky_agent.domain.ids import StudentID, WorkflowID
 from speaky_agent.domain.onboarding import (
     Execution,
@@ -49,8 +50,8 @@ class PostgresOnboarding:
         self,
         claim: Claim,
         goal: GoalWrite | None,
-        answer: ProfileAnswer | None,
-        call_id: str | None,
+        answer: ProfileAnswer,
+        exchange: ToolExchange,
         expected: Stage,
         *,
         register: bool,
@@ -63,7 +64,7 @@ class PostgresOnboarding:
                 raise RuntimeError("Stale goal write")
             profile = (
                 ProfileWrite(StudentID(student), uuid4(), answer.changes)
-                if answer and answer.changes
+                if answer.changes
                 else None
             )
             saved = await db.execute(
@@ -71,17 +72,20 @@ class PostgresOnboarding:
                        goal_call_id=%s, goal_outcome=%s,
                        profile_call_id=%s, profile_arguments=%s, trial_decision=%s,
                        question_outcomes=%s,
+                       facts_tool_name=%s, facts_output_on_confirmation=%s,
                        profile_operation_id=%s, profile_changes=%s, profile_outcome=%s
                    WHERE id=%s AND goal_category IS NULL AND profile_call_id IS NULL""",
                 (
                     goal.category if goal else None,
                     goal.text if goal else None,
-                    call_id if goal else None,
+                    exchange.call.call_id if goal else None,
                     "prepared" if goal else None,
-                    call_id if answer and answer.arguments is not None else None,
-                    answer.arguments if answer else None,
-                    answer.trial_decision if answer else None,
-                    Jsonb(answer.question_updates if answer else {}),
+                    exchange.call.call_id,
+                    exchange.call.arguments,
+                    answer.trial_decision,
+                    Jsonb(answer.question_updates),
+                    exchange.call.name,
+                    exchange.output,
                     profile.operation_id if profile else None,
                     Jsonb(profile.changes) if profile else None,
                     "prepared" if profile else None,
@@ -271,7 +275,7 @@ class PostgresOnboarding:
             )
 
     async def trial_execution(
-        self, claim: Claim, write: TrialWrite, *, register: bool
+        self, claim: Claim, write: TrialWrite, call: ToolCall, *, register: bool
     ) -> Execution:
         async with self.database.transaction() as db:
             student, stage, execution = await self._current(db, claim)
@@ -297,25 +301,55 @@ class PostgresOnboarding:
                         claim.turn_id,
                     ),
                 )
+            # A retry after confirmed absence can reuse an operation in an older turn.
+            await db.execute(
+                """UPDATE agent.text_turns SET trial_call_turn_id=%s, trial_call_id=%s, trial_arguments=%s
+                   WHERE student_id=%s AND trial_operation_id=%s AND trial_outcome='pending'""",
+                (
+                    claim.turn_id,
+                    call.call_id,
+                    call.arguments,
+                    student,
+                    write.operation_id,
+                ),
+            )
             return execution
 
     async def resolve_trial(
-        self, claim: Claim, write: TrialWrite, lesson_id: str | None
+        self,
+        claim: Claim,
+        write: TrialWrite,
+        lesson_id: str | None,
+        *,
+        rejection: str | None = None,
     ) -> None:
         async with self.database.transaction() as db:
             student, _, _ = await self._current(db, claim)
             changed = await db.execute(
-                """UPDATE agent.text_turns SET trial_lesson_id=%s, trial_outcome=%s
+                """UPDATE agent.text_turns SET trial_lesson_id=%s, trial_outcome=%s, trial_output=%s
                    WHERE student_id=%s AND trial_operation_id=%s AND trial_outcome='pending'""",
                 (
                     lesson_id,
                     "confirmed" if lesson_id else "rejected",
+                    rejection,
                     student,
                     write.operation_id,
                 ),
             )
             if changed.rowcount != 1:
                 raise RuntimeError("Missing pending trial")
+
+    async def record_trial_output(
+        self, claim: Claim, write: TrialWrite, output: str
+    ) -> None:
+        async with self.database.transaction() as db:
+            student, _, _ = await self._current(db, claim)
+            await db.execute(
+                """UPDATE agent.text_turns SET trial_output=%s
+                   WHERE student_id=%s AND trial_operation_id=%s AND trial_outcome='confirmed'
+                     AND trial_call_id IS NOT NULL AND trial_output IS NULL""",
+                (output, student, write.operation_id),
+            )
 
 
 async def _advance_execution(

@@ -6,6 +6,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt, model_validator
 
+from speaky_agent.domain.history import ToolCall, ToolExchange, tool_output
 from speaky_agent.domain.onboarding import Category, ProfileAnswer, Stage, WriteFailed
 from speaky_agent.domain.profile import (
     Assessment,
@@ -87,17 +88,7 @@ class Facts(Structured):
 @dataclass(frozen=True)
 class AppliedFacts:
     stage: Stage
-    goal: Category | None
-    profile: ProfileAnswer
-
-    @property
-    def saved(self) -> bool:
-        return bool(
-            self.goal
-            or self.profile.changes
-            or self.profile.trial_decision
-            or self.profile.question_updates
-        )
+    output: str
 
 
 class DialogueState:
@@ -161,7 +152,6 @@ class DialogueState:
             remove_skills=data.remove_skills or [],
         )
         return ProfileAnswer(
-            data.model_dump_json(exclude_defaults=True),
             changes,
             self.context.trial_decision(data.trial),
             data.question_updates(self.outcomes),
@@ -180,30 +170,40 @@ class DialogueState:
             return self.booking.resolve(facts.schedule)
         return None
 
-    async def apply(self, facts: Facts, call_id: str) -> AppliedFacts:
+    async def apply(self, facts: Facts, call: ToolCall) -> AppliedFacts:
         answer = self.answer(facts)
         category = facts.category
-        result = AppliedFacts(
-            Stage.GOAL_KNOWN if self.profile.goal or category else Stage.ASK_GOAL,
-            category,
-            answer,
+        saved = bool(
+            category
+            or answer.changes
+            or answer.trial_decision
+            or answer.question_updates
         )
-        if result.saved:
-            try:
-                await self.workflow.save(category, self.text, call_id, answer)
-            except WriteFailed:
-                self.outcomes = apply_question_updates(
-                    self.outcomes, answer.question_updates, confirmed=not answer.changes
-                )
-                raise
-            if category or answer.changes:
-                self.profile = await self.workflow.current_profile(
-                    require_goal=self.context.profile.goal is not None
-                    or category is not None
-                )
-            self.outcomes = apply_question_updates(
-                self.outcomes, answer.question_updates, confirmed=True
+        trial = answer.trial_decision or self.trial
+        output = tool_output(
+            "SAVED" if saved else "NO_CHANGE",
+            goal=category,
+            profile_fields=list(answer.changes),
+            trial=trial,
+        )
+        try:
+            await self.workflow.save(
+                category, self.text, ToolExchange(call, output), answer
             )
-            if answer.trial_decision is not None:
-                self.trial = answer.trial_decision
-        return result
+        except WriteFailed:
+            self.outcomes = apply_question_updates(
+                self.outcomes, answer.question_updates, confirmed=not answer.changes
+            )
+            raise
+        self.outcomes = apply_question_updates(
+            self.outcomes, answer.question_updates, confirmed=True
+        )
+        if category or answer.changes:
+            self.profile = await self.workflow.current_profile(
+                require_goal=self.context.profile.goal is not None
+                or category is not None
+            )
+        self.trial = trial
+        return AppliedFacts(
+            Stage.GOAL_KNOWN if self.profile.goal else Stage.ASK_GOAL, output
+        )

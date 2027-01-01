@@ -212,10 +212,18 @@ def test_tomorrow_survives_midnight_and_restart() -> None:
         assert send(api, "3", CHOICE) == "Семь — это утро или вечер?"
         assert not core.commands
 
+    first_pair = dialogue.requests[1]["messages"][-2:]
     dialogue = Scheduling()
     dialogue.now = datetime(2030, 1, 1, 21, 1, tzinfo=UTC)
     with application(core, dialogue) as api:
         reply = send(api, "4", EVENING)
+    # The fresh provider reused call-1. Both calls keep their own results.
+    messages = dialogue.requests[1]["messages"]
+    assert messages[2:4] == first_pair
+    call, result = messages[-2:]
+    assert result["tool_call_id"] == first_pair[1]["tool_call_id"] == "call-1"
+    assert call["tool_calls"][0]["function"]["name"] == "record_profile"
+    assert result["content"] != first_pair[1]["content"]
     (command,) = core.commands
     assert command["starts_at"] == "2030-01-02T16:00:00Z"
     assert command["timezone"] == "Europe/Moscow"

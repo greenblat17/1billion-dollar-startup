@@ -42,7 +42,18 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
         "SELECT goal_outcome,profile_outcome,id<>profile_operation_id FROM agent.text_turns WHERE request_id='2'"
     ).fetchone() == ("confirmed", "confirmed", True)
     history = dialogue.requests[-1]["messages"]
-    assert all(m["role"] != "tool" and not m.get("tool_calls") for m in history)
+    first = dialogue.requests[1]["messages"][-2:]
+    second = dialogue.requests[3]["messages"][-2:]
+    assert dialogue.requests[2]["messages"][2:4] == first
+    assert [m for m in history if m["role"] == "tool" or m.get("tool_calls")] == [
+        *first,
+        *second,
+    ]
+    for call, output in (first, second):
+        assert call["tool_calls"][0]["function"]["name"] == "save_goal"
+        assert json.loads(output["content"])["data"]["profile_fields"] == [
+            "self_reported_cefr"
+        ]
     assert [m["content"] for m in history if m["role"] == "user"] == [
         initial,
         change,

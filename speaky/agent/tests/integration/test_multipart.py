@@ -52,7 +52,12 @@ def test_accept_only_the_delivered_invitation_after_restart(
                 assert api.post(ACK, json=question).status_code == 200
         send(api, "2", "да")
         history = dialogue.requests[2]["messages"]
-        assert [m["content"] for m in history if m["role"] == "assistant"] == [
+        assert history[2:4] == dialogue.requests[1]["messages"][-2:]
+        assert [
+            m["content"]
+            for m in history
+            if m["role"] == "assistant" and not m.get("tool_calls")
+        ] == [
             part
             for i, part in enumerate(parts)
             if (delivered if i == 1 else event != "question_only")

@@ -1,10 +1,10 @@
 import asyncio
-import json
 from typing import Literal
 
 from livekit.agents import RunContext, function_tool
 from pydantic import AwareDatetime, ValidationError
 
+from speaky_agent.domain.history import ToolCall, tool_output
 from speaky_agent.domain.onboarding import Stage, WriteFailed
 from speaky_agent.domain.trial import Schedule
 from speaky_agent.prompts.onboarding import BOOK_TRIAL
@@ -33,11 +33,6 @@ def _facts_schema(name: Literal["save_goal", "record_profile"]) -> dict[str, obj
     return dict(name=name, description=description, parameters=parameters)
 
 
-def _result(code: str, **data: object) -> str:
-    success = code in ("SAVED", "CONFIRMED")
-    return json.dumps(dict(success=success, code=code, data=data), ensure_ascii=False)
-
-
 class OnboardingTools:
     def __init__(
         self,
@@ -63,7 +58,7 @@ class OnboardingTools:
 
     def _reject(self, code: str) -> str:
         self.failed = True
-        return _result(code)
+        return tool_output(code)
 
     @function_tool(raw_schema=_facts_schema("save_goal"))
     async def save_goal(
@@ -98,7 +93,9 @@ class OnboardingTools:
                 return self._reject("INVALID_ARGUMENTS")
             await self.state.workflow.guard(self.applied)
             try:
-                result = await self.state.apply(facts, call.call_id)
+                result = await self.state.apply(
+                    facts, ToolCall(call.name, call.call_id, call.arguments)
+                )
             except WriteFailed:
                 if self.state.outcomes != self.state.context.question_outcomes:
                     await context.session.current_agent.update_instructions(
@@ -108,12 +105,7 @@ class OnboardingTools:
             self.applied = result.stage
             self.recorded = True
             await self._apply_stage(context, facts)
-            return _result(
-                "SAVED" if result.saved else "NO_CHANGE",
-                goal=result.goal,
-                profile_fields=list(result.profile.changes),
-                trial=self.state.trial,
-            )
+            return result.output
         finally:
             self.active = None
 
@@ -160,7 +152,10 @@ class OnboardingTools:
         self.active = asyncio.current_task()
         try:
             await self.state.workflow.guard(Stage.GOAL_KNOWN)
-            self.booking = await self.state.workflow.schedule_trial(agreed)
-            return _result(self.booking.code, message=self.booking.message)
+            call = context.function_call
+            self.booking = await self.state.workflow.schedule_trial(
+                agreed, ToolCall(call.name, call.call_id, call.arguments)
+            )
+            return self.booking.output
         finally:
             self.active = None

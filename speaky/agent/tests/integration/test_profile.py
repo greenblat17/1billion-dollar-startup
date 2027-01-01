@@ -1,3 +1,5 @@
+import json
+
 import psycopg
 import pytest
 
@@ -112,7 +114,16 @@ def test_lookup_after_restart_uses_fresh_profile() -> None:
         send(api, "3", "/start")
     assert len(core.patches) == 1
     assert facts(dialogue)["self_reported_cefr"] == "C2"
-    assert all(m["role"] != "tool" for m in dialogue.requests[-1]["messages"])
+    history = dialogue.requests[-1]["messages"]
+    (call,) = [m for m in history if m.get("tool_calls")]
+    (result,) = [m for m in history if m["role"] == "tool"]
+    assert call == dialogue.requests[1]["messages"][-2]
+    assert call["tool_calls"][0]["id"] == result["tool_call_id"] == "call-1"
+    assert json.loads(result["content"]) == dict(
+        success=True,
+        code="SAVED",
+        data=dict(goal=None, profile_fields=["self_reported_cefr"], trial="intro"),
+    )
     assert [m.get("content") for m in dialogue.requests[-1]["messages"]].count(
         "у меня A2"
     ) == 1
