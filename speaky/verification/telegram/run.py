@@ -98,6 +98,7 @@ def verify(compose, report):
     )
     positions = expected_positions(report["case"])
     require(len(sends) == len(history) == len(positions), "Missing or duplicate Telegram delivery")
+    # The Agent confirms the booking from Core data without a model draft.
     expected_prompts = inputs[:-1] if family else inputs
     require(
         prompts == [inputs[:i] for i in range(1, len(expected_prompts) + 1)],
@@ -130,75 +131,81 @@ def verify(compose, report):
             require(turn["agent_" + field] == turn[field], "Agent receipt mismatch: " + field)
     require(report["delivery_ack_404"] == 0, "Agent rejected a delivery receipt")
     if family:
-        require(
-            [s["text"] for s in sends[:-1]]
-            == [part for t in family[:-1] for part in t["reply"].split("\n\n")],
-            "Edited or reordered reply",
-        )
-        require(
-            history[2]["question_topic"] is None and history[3]["asked_topics"] == ["trial"]
-            and history[3]["question_topic"] == "trial"
-            and family[2]["quote"] in history[3]["assistant"],
-            "Invitation receipt on wrong message",
-        )
-        require(history[4]["trial_decision"] == "consented", "Lost short acceptance")
-        require(
-            history[-1]["workflow_instance_id"]
-            and history[-1]["workflow_instance_id"] == history[-1]["workflow_id"]
-            and not any(t["workflow_instance_id"] or t["workflow_id"] for t in history[:-1]),
-            "Workflow must match only the final message",
-        )
-        require(
-            history[-1]["workflow_completed_at"] and history[-1]["trial_outcome"] == "confirmed",
-            "Missing final ACK",
-        )
-        lessons = compose(
-            "exec",
-            "-T",
-            "postgres",
-            "psql",
-            "-XAtq",
-            "-U",
-            "postgres",
-            "-d",
-            "speaky",
-            "-c",
-            """SELECT json_agg(row_to_json(l)) FROM core.lessons l JOIN core.trial_operations o ON l.id=o.lesson_id;""",
-        )
-        report["lessons"] = json.loads(lessons)
-        require(report["lessons"] and len(report["lessons"]) == 1, "Expected one trial operation")
-        lesson = report["lessons"][0]
-        require(
-            lesson["lesson_type"] == "trial" and lesson["status"] == "scheduled",
-            "Expected scheduled trial",
-        )
-        zone = ZoneInfo("Europe/Moscow")
-        received = datetime.fromisoformat(history[-1]["received_at"]).astimezone(zone)
-        expected = (received + timedelta(days=1)).replace(
-            hour=19, minute=0, second=0, microsecond=0
-        )
-        require(datetime.fromisoformat(lesson["starts_at"]) == expected, "Wrong start time")
-        require(
-            expected.strftime("%d.%m.%Y в %H:%M") in sends[-1]["text"], "Wrong day in confirmation"
-        )
-        require(
-            not any(t["trial_outcome"] or t["workflow_completed_at"] for t in history[:-1]),
-            "Premature booking",
-        )
-        require(
-            lesson["student_id"] == history[0]["student_id"]
-            and lesson["id"] == history[-1]["trial_lesson_id"],
-            "Wrong lesson",
-        )
-        require(
-            lesson["duration_minutes"] == 20
-            and lesson["timezone"] == "Europe/Moscow"
-            and "19:00 (Europe/Moscow)" in sends[-1]["text"],
-            "Wrong confirmation",
-        )
+        verify_family(compose, report, family)
         return
     expected = "wrong" if report["case"] == "wrong-expectation" else fact
     require(sends[-1]["text"] == "Your pet is named " + expected, f"Expected pet name {expected}")
+
+
+def verify_family(compose, report, family):
+    history = report["history"]
+    sends = report["telegram"]
+    require(
+        [s["text"] for s in sends[:-1]]
+        == [part for t in family[:-1] for part in t["reply"].split("\n\n")],
+        "Edited or reordered reply",
+    )
+    require(
+        history[2]["question_topic"] is None and history[3]["asked_topics"] == ["trial"]
+        and history[3]["question_topic"] == "trial"
+        and family[2]["quote"] in history[3]["assistant"],
+        "Invitation receipt on wrong message",
+    )
+    require(history[4]["trial_decision"] == "consented", "Lost short acceptance")
+    require(
+        history[-1]["workflow_instance_id"]
+        and history[-1]["workflow_instance_id"] == history[-1]["workflow_id"]
+        and not any(t["workflow_instance_id"] or t["workflow_id"] for t in history[:-1]),
+        "Workflow must match only the final message",
+    )
+    require(
+        history[-1]["workflow_completed_at"] and history[-1]["trial_outcome"] == "confirmed",
+        "Missing final ACK",
+    )
+    lessons = compose(
+        "exec",
+        "-T",
+        "postgres",
+        "psql",
+        "-XAtq",
+        "-U",
+        "postgres",
+        "-d",
+        "speaky",
+        "-c",
+        """SELECT json_agg(row_to_json(l)) FROM core.lessons l JOIN core.trial_operations o ON l.id=o.lesson_id;""",
+    )
+    report["lessons"] = json.loads(lessons)
+    require(report["lessons"] and len(report["lessons"]) == 1, "Expected one trial operation")
+    lesson = report["lessons"][0]
+    require(
+        lesson["lesson_type"] == "trial" and lesson["status"] == "scheduled",
+        "Expected scheduled trial",
+    )
+    zone = ZoneInfo("Europe/Moscow")
+    received = datetime.fromisoformat(history[-1]["received_at"]).astimezone(zone)
+    expected = (received + timedelta(days=1)).replace(
+        hour=19, minute=0, second=0, microsecond=0
+    )
+    require(datetime.fromisoformat(lesson["starts_at"]) == expected, "Wrong start time")
+    require(
+        expected.strftime("%d.%m.%Y в %H:%M") in sends[-1]["text"], "Wrong day in confirmation"
+    )
+    require(
+        not any(t["trial_outcome"] or t["workflow_completed_at"] for t in history[:-1]),
+        "Premature booking",
+    )
+    require(
+        lesson["student_id"] == history[0]["student_id"]
+        and lesson["id"] == history[-1]["trial_lesson_id"],
+        "Wrong lesson",
+    )
+    require(
+        lesson["duration_minutes"] == 20
+        and lesson["timezone"] == "Europe/Moscow"
+        and "19:00 (Europe/Moscow)" in sends[-1]["text"],
+        "Wrong confirmation",
+    )
 
 
 def build_tags(project):

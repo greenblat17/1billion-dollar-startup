@@ -36,11 +36,10 @@ def answer(messages, extraction):
     if prompt.startswith("Проверь текст ответа"):
         draft = users.pop()
         assert extraction and not users
-        topic = "none"
-        if FAMILY:
-            (turn,) = [item for item in FAMILY if item.get("reply") == draft]
-            topic = turn["topic"]
-        return json.dumps(dict(safe=True, topic=topic, quote=turn.get("quote", draft) if FAMILY else None))
+        if not FAMILY:
+            return json.dumps(dict(safe=True, topic="none", quote=None))
+        (turn,) = [item for item in FAMILY if item.get("reply") == draft]
+        return json.dumps(dict(safe=True, topic=turn["topic"], quote=turn.get("quote", draft)))
     if prompt.startswith("Проверь извлечение"):
         assert extraction and users == INPUTS[: len(users)]
         facts = FAMILY[len(users) - 1]["facts"] if FAMILY else {}
