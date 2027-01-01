@@ -31,6 +31,7 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
         assert not core.calls
         assert send(api, "3", GOAL) == LEVEL
         assert send(api, "3", GOAL) == LEVEL
+        dialogue.replies["/start"] = EXPERIENCE
         assert send(api, "4", "/start") == EXPERIENCE
     expected = ["register", "write", "lookup"]
     if fault == "before":
@@ -59,7 +60,7 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
         "save_goal",
         "record_profile",
     }
-    assert "goal_quote" in clear["messages"][0]["content"]
+    assert "save_goal" in clear["messages"][0]["content"]
     assert set(
         Facts.model_json_schema()["properties"]["category"]["anyOf"][0]["enum"]
     ) == {"work", "study", "travel", "exams", "relocation", "everyday", "other"}

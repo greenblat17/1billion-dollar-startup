@@ -8,9 +8,8 @@ from .onboarding import Dialogue, ProfileAPI, application, facts, send
 pytestmark = pytest.mark.usefixtures("text_env", "db")
 
 
-@pytest.mark.parametrize("method", ["full_quote", "short_quote", "prefix"])
 def test_goal_correction_retains_the_explicit_level_after_restart(
-    db: psycopg.Connection, method: str
+    db: psycopg.Connection,
 ) -> None:
     initial = "Для учёбы, у меня A2."
     change = "На самом деле для работы, я B1."
@@ -18,19 +17,11 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
     core.correction = change
     dialogue = Dialogue(
         {change: "work"},
-        reports={
-            initial: {"category": "study", "level": "A2", "goal_quote": "Для учёбы"}
-        },
+        reports={initial: {"category": "study", "level": "A2"}},
     )
     dialogue.reports[change] = {
         "category": "work",
-        "goal_quote": {
-            "full_quote": change,
-            "short_quote": "для работы",
-            "prefix": "На самом деле для работы",
-        }[method],
         "level": "B1",
-        "level_quote": "B1",
     }
     with application(core, dialogue) as api:
         send(api, "1", initial)
@@ -64,26 +55,24 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
     assert json.loads(rows[-1][0]) == dialogue.reports[change]
 
 
-@pytest.mark.parametrize(
-    ("text", "quote"), [("b1.", "b1"), ("B1.", "B1"), ("в1!", "в1")]
-)
+@pytest.mark.parametrize("text", ["b1.", "B1.", "в1!", "примерно би один"])
 @pytest.mark.parametrize("after_experience", [True, False])
 def test_standalone_level_after_either_question_requires_extraction(
     text: str,
-    quote: str,
     after_experience: bool,
 ) -> None:
     core = ProfileAPI()
     dialogue = Dialogue(
         {"Для работы.": "work"},
-        reports={text: {"level": "B1", "level_quote": quote}},
+        reports={text: {"level": "B1"}},
     )
     with application(core, dialogue) as api:
         send(api, "1", "Для работы.")
-        assert facts(dialogue)["step"] == "level"
+        assert facts(dialogue)["step"] == "intro"
         if after_experience:
             send(api, "1b", "/start")
-            assert facts(dialogue)["step"] == "experience"
+            assert facts(dialogue)["step"] == "intro"
+        dialogue.replies[text] = "Что пока сложно?"
         assert send(api, "2", text) == "Что пока сложно?"
         request, response = dialogue.requests[-2:]
         assert {t["function"]["name"] for t in request["tools"]} == {
@@ -92,7 +81,7 @@ def test_standalone_level_after_either_question_requires_extraction(
         }
         assert not response.get("tools") and not response.get("tool_choice")
         assert facts(dialogue)["self_reported_cefr"] == "B1"
-        assert facts(dialogue)["step"] == "weakness"
+        assert facts(dialogue)["step"] == "intro"
     assert [patch["changes"] for patch in core.patches] == [
         {"self_reported_cefr": "B1"}
     ]
@@ -121,5 +110,5 @@ def test_direct_reply_without_a_level_call_cannot_advance() -> None:
         assert send(api, "2", "B1.") == "Можно не спешить."
         assert len(dialogue.requests) == 3
         send(api, "3", "/start")
-        assert facts(dialogue)["questions"] == {"level": "asked"}
+        assert facts(dialogue)["self_reported_cefr"] is None
     assert core.patches == []

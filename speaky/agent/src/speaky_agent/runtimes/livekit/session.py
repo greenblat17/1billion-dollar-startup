@@ -15,17 +15,16 @@ from livekit.agents import (
 )
 from livekit.agents.voice import SpeechHandle
 from livekit.plugins.openai import LLM
-from pydantic import ValidationError
 
-from speaky_agent.domain.history import Question
-from speaky_agent.domain.profile import NextStep, StudentContext
+from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.trial import Schedule
 from speaky_agent.domain.turn import Batch, Reply, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter, TurnClient
 from speaky_agent.services.onboarding import Onboarding, TrialResult
 
-from .onboarding import DialogueState, Draft
+from .onboarding import DialogueState
 from .tools import OnboardingTools
+from .trial import time_proposal
 
 
 class TextSession(Protocol):
@@ -134,24 +133,14 @@ async def respond(session: TextSession, agent: _TextAgent) -> list[Reply]:
         return [Reply(actions.booking.message)]
     if isinstance(actions.booking, Schedule):
         return [Reply(INVALID_BOOKING)]
-    if (
-        agent.invalid_call
-        or actions.failed
-        or (actions.retry_skills and not actions.recorded)
-    ):
+    if agent.invalid_call or actions.failed:
         return [Reply(INVALID_WRITE)]
     if agent.client.finish_reason != "stop":
         raise RuntimeError("Model did not confirm a complete response")
-    try:
-        draft = Draft.model_validate_json(_text(items))
-    except ValidationError:
-        return [Reply(INVALID_REPLY)]
-    return prepare_reply(
-        draft,
-        state.step,
-        answer_only=state.action in ("support", "wording"),
-        proposal=state.booking.proposal,
-    )
+    text = _text(items)
+    if state.booking.proposal:
+        return [time_proposal(state.booking.proposal)]
+    return telegram_messages(text)
 
 
 def _text(items: list[llm.ChatItem]) -> str:
@@ -219,9 +208,6 @@ class LiveKit:
                     return await respond(session, agent)
 
 
-INVALID_REPLY = "Не получилось сформулировать ответ. Попробуем ещё раз."
-
-
 def telegram_messages(draft: str) -> list[Reply]:
     replies: list[Reply] = []
     lines: list[str] = []
@@ -233,50 +219,4 @@ def telegram_messages(draft: str) -> list[Reply]:
             lines.clear()
     if lines:
         replies.append(Reply("\n".join(lines).strip()))
-    return replies
-
-
-def prepare_reply(
-    draft: Draft,
-    step: NextStep,
-    *,
-    answer_only: bool,
-    proposal: Schedule | None = None,
-) -> list[Reply]:
-    topic = draft.topic
-    if step in ("declined", "stopped") and topic != "none":
-        return [Reply("Хорошо, остановимся здесь.")]
-    replies = telegram_messages(draft.text)
-    if not replies:
-        return [Reply(INVALID_REPLY)]
-    if topic == "continuation" and step != "offered":
-        return replies
-    if topic == "none":
-        return replies
-    quote = draft.quote
-    if not quote or not quote.strip():
-        return [Reply(INVALID_REPLY)]
-    matches = [i for i, reply in enumerate(replies) if quote in reply.text]
-    if len(matches) != 1:
-        return [Reply(INVALID_REPLY)]
-    if topic == "confirm_time":
-        if (
-            step != "schedule_trial"
-            or proposal is None
-            or draft.proposed_at != proposal.starts_at
-            or draft.proposed_zone != proposal.timezone
-        ):
-            return [Reply(INVALID_REPLY)]
-    if topic in ("trial", "trial_practice"):
-        if answer_only or not (
-            isinstance(step, tuple) or step in ("offer_trial", "offered")
-        ):
-            return [Reply(INVALID_REPLY)]
-    if topic == "schedule" and step != "schedule_trial":
-        return [Reply(INVALID_REPLY)]
-    if answer_only and topic != "wording":
-        return replies
-    index = matches[0]
-    question = Question(topic, proposal if topic == "confirm_time" else None)
-    replies[index] = Reply(replies[index].text, question)
     return replies

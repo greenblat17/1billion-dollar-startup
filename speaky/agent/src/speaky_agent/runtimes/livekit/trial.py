@@ -2,11 +2,13 @@ from collections.abc import Callable
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, NonNegativeInt
 
-from speaky_agent.domain.profile import StudentContext, source_quote
+from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.trial import Schedule, resolve_schedule
+from speaky_agent.domain.turn import Reply
 
 
 class TimeIssue(StrEnum):
@@ -19,13 +21,15 @@ class TimeIssue(StrEnum):
 class TimeChoice(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     clock: str
-    clock_quote: str
     period: Literal["am", "pm", "24h", "ambiguous"]
-    period_quote: str | None = None
     day: str | None = None
-    day_quote: str | None = None
+    day_turns_ago: NonNegativeInt = 0
     timezone: str | None = None
-    zone_quote: str | None = None
+
+
+def time_proposal(schedule: Schedule) -> Reply:
+    local = schedule.starts_at.astimezone(ZoneInfo(schedule.timezone))
+    return Reply(f"Подойдёт {local:%d.%m.%Y в %H:%M} ({schedule.timezone})?", schedule)
 
 
 class TrialTime:
@@ -33,62 +37,36 @@ class TrialTime:
         self,
         now: Callable[[], datetime],
         context: StudentContext,
-        text: str,
         *,
         received_at: datetime,
     ) -> None:
         self.now = now
-        self.text = text
-        self.received_at = received_at
-        self.student = [
-            (item.text, item.received_at)
-            for item in context.history
-            if item.role == "user"
-        ] + [(text, received_at)]
+        self.dates = [
+            received_at,
+            *(
+                item.received_at
+                for item in reversed(context.history)
+                if item.role == "user"
+            ),
+        ]
         self.proposal: Schedule | None = None
-        previous = context.last_question
-        self.previous = previous.proposal if previous else None
+        self.previous = context.last_reply.proposal if context.last_reply else None
 
-    def sources(self, quote: str | None) -> tuple[datetime | None, ...]:
-        if not quote:
-            return ()
-        return tuple(stamp for text, stamp in self.student if source_quote(text, quote))
-
-    def confirm(self, quote: str) -> Schedule | TimeIssue:
-        if (
-            self.previous
-            and source_quote(self.text, quote)
-            and self.previous.starts_at > self.now()
-        ):
+    def confirm(self) -> Schedule | TimeIssue:
+        if self.previous and self.previous.starts_at > self.now():
             return self.previous
         return TimeIssue.INVALID
 
     def resolve(self, choice: TimeChoice) -> Schedule | TimeIssue:
-        if not self.sources(choice.clock_quote):
-            return TimeIssue.INVALID
         if choice.period == "ambiguous":
             return TimeIssue.PERIOD
-        period = choice.period if choice.period in ("am", "pm") else None
-        if period and (
-            not self.sources(choice.period_quote)
-            or choice.period_quote
-            in (choice.clock_quote, choice.zone_quote, choice.day_quote)
-        ):
-            return TimeIssue.PERIOD
-        if not choice.timezone or not self.sources(choice.zone_quote):
+        if not choice.timezone:
             return TimeIssue.ZONE
-        if not any(
-            source_quote(self.text, q)
-            for q in (
-                choice.day_quote,
-                choice.clock_quote,
-                choice.zone_quote,
-                choice.period_quote if period else None,
-            )
-        ):
-            return TimeIssue.INVALID
+        period = choice.period if choice.period in ("am", "pm") else None
         now = self.now()
-        if choice.day is None and choice.day_quote is None:
+        if choice.day_turns_ago >= len(self.dates):
+            return TimeIssue.INVALID
+        if choice.day is None:
             for day in ("today", "tomorrow"):
                 self.proposal = resolve_schedule(
                     now,
@@ -96,13 +74,10 @@ class TrialTime:
                     choice.clock,
                     choice.timezone,
                     period,
-                    quoted_at=(self.received_at,),
+                    received_at=(self.dates[0],),
                 )
                 if self.proposal:
                     break
-            return TimeIssue.INVALID
-        sources = self.sources(choice.day_quote)
-        if not sources or not choice.day:
             return TimeIssue.INVALID
         return (
             resolve_schedule(
@@ -111,7 +86,7 @@ class TrialTime:
                 choice.clock,
                 choice.timezone,
                 period,
-                quoted_at=sources,
+                received_at=(self.dates[choice.day_turns_ago],),
             )
             or TimeIssue.INVALID
         )

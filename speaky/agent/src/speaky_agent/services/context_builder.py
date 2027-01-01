@@ -1,11 +1,9 @@
 import json
-from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from zoneinfo import ZoneInfo
 
-from speaky_agent.domain.history import QuestionTopic, Topic
-from speaky_agent.domain.profile import Profile, QuestionStatus, TrialState
+from speaky_agent.domain.profile import Profile, TrialState
 from speaky_agent.domain.trial import Schedule
 from speaky_agent.prompts.onboarding import (
     NO_CONSENT,
@@ -20,10 +18,8 @@ from speaky_agent.prompts.onboarding import (
 @dataclass(frozen=True)
 class ContextInput:
     profile: Profile
-    questions: Mapping[Topic, QuestionStatus]
     trial: TrialState
     step: str
-    last_question: QuestionTopic | None
     proposal: Schedule | None
 
     def snapshot(self) -> str:
@@ -35,10 +31,8 @@ class ContextInput:
         return json.dumps(
             asdict(self.profile)
             | {
-                "questions": dict(self.questions),
                 "trial": self.trial,
                 "step": self.step,
-                "last_question": self.last_question,
                 "proposal": local_time,
             },
             ensure_ascii=False,
@@ -61,7 +55,7 @@ def build_onboarding_context(
 ) -> BuiltContext:
     stage = "confirm_time" if context.proposal else context.step
     parts = [SASHA, STAGES[stage]]
-    if context.trial in ("intro", "offered"):
+    if context.trial == "intro":
         parts.append(NO_CONSENT)
     if issue and not context.proposal:
         parts.append(TIME_ISSUES[issue])

@@ -6,7 +6,6 @@ import pytest
 from .helpers import ACK, URL, accepted
 from .onboarding import GOAL, application, send
 from .scheduling import (
-    AGREED,
     CHOICE,
     COMBINED,
     EVENING,
@@ -98,7 +97,7 @@ def test_missing_trial_honours_pause_after_restart(
     decision: str,
 ) -> None:
     core, dialogue = lost_booking
-    dialogue.reports[text] = {"trial_intent": intent, "trial_quote": text}
+    dialogue.reports[text] = {"trial": intent}
     with application(core, dialogue) as api:
         reply = send(api, "5", text)
         assert len(core.commands) == 1
@@ -224,53 +223,6 @@ def test_tomorrow_survives_midnight_and_restart() -> None:
 
 
 @pytest.mark.parametrize(
-    ("clock", "period", "quote", "expected"),
-    [
-        ("7", "pm", "7", None),
-        ("7", "pm", "Москве", None),
-        ("07:00", "pm", "07:00", None),
-        ("19:00", "am", "19:00", None),
-        ("19:00", "pm", "19:00", "19:00"),
-        ("19:30", "pm", "19:30", "19:30"),
-        ("07:00", None, None, "07:00"),
-    ],
-)
-def test_inferred_period_cannot_shift_a_quoted_clock(
-    clock: str, period: str | None, quote: str | None, expected: str | None
-) -> None:
-    core, dialogue = TrialAPI(), Scheduling()
-    text = f"завтра в {clock} по Москве"
-    dialogue.choices[text] = {
-        **AGREED,
-        "clock": "07:00" if clock == "7" else clock,
-        "clock_quote": clock,
-        "period": "24h"
-        if period is None or (period == "pm" and clock in ("19:00", "19:30"))
-        else period,
-        "period_quote": quote,
-    }
-    with application(core, dialogue) as api:
-        send(api, "1", GOAL)
-        send(api, "2", REQUEST)
-        reply = send(api, "3", text, acknowledge=False)
-        final_id = api.get(URL + "/3").json()["final_message_id"]
-    if expected is None:
-        assert "?" in reply and not final_id
-        assert not core.commands
-    else:
-        assert final_id and f"{expected} (Europe/Moscow)" in reply
-        (command,) = core.commands
-        assert (
-            command["starts_at"]
-            == {
-                "07:00": "2030-01-03T04:00:00Z",
-                "19:00": "2030-01-03T16:00:00Z",
-                "19:30": "2030-01-03T16:30:00Z",
-            }[expected]
-        )
-
-
-@pytest.mark.parametrize(
     "event",
     ["accepted", "unknown", "no_ack", "expired", "changed", "legacy", "refused"],
 )
@@ -280,7 +232,7 @@ def test_only_confirm_the_exact_delivered_time_after_restart(
     from . import onboarding
 
     invitation = "Тогда не обязательно искать слабое место заранее) Давай попробуем пообщаться на пробном уроке?"
-    proposal = "Подойдёт 2 января в 18:00 по Москве?"
+    proposal = "Подойдёт 02.01.2030 в 18:00 (Europe/Moscow)?"
     core, dialogue = TrialAPI(), Scheduling()
     core.profile.update(
         self_reported_cefr="A2",
@@ -289,31 +241,25 @@ def test_only_confirm_the_exact_delivered_time_after_restart(
         ],
     )
     monkeypatch.setattr(onboarding, "OFFER", invitation)
-    dialogue.proposals[proposal] = dict(
-        proposed_at="2030-01-02T18:00:00+03:00", proposed_zone="Europe/Moscow"
-    )
-    dialogue.topics.update({invitation: "trial", proposal: "confirm_time"})
+    dialogue.replies[GOAL] = invitation
     dialogue.reports.update(
         {
-            "да давай": {"trial_intent": "accept", "trial_quote": "да давай"},
+            "да давай": {"trial": "accept"},
             "18 00 мск": {
                 "schedule": dict(
                     clock="18:00",
-                    clock_quote="18 00",
                     period="24h",
                     timezone="Europe/Moscow",
-                    zone_quote="мск",
                 )
             },
-            "да": {"confirm_time_quote": "да"},
+            "да": {"confirm_time": True},
             "не надо": {
-                "trial_intent": "decline",
-                "trial_quote": "не надо",
-                "confirm_time_quote": "не надо",
+                "trial": "decline",
+                "confirm_time": True,
             },
         }
     )
-    dialogue.reports["можно сейчас?"] = {"act": "now"}
+    dialogue.reports["можно сейчас?"] = {"start_now": True}
     with application(core, dialogue) as api:
         assert send(api, "1", GOAL) == invitation
         assert "часовом поясе" in send(api, "2", "да давай")
@@ -321,7 +267,7 @@ def test_only_confirm_the_exact_delivered_time_after_restart(
             send(api, "3", "можно сейчас?")
             == "Сейчас из чата начать нельзя. Когда удобно позже?"
         )
-        dialogue.replies["18 00 мск"] = proposal
+        dialogue.replies["18 00 мск"] = "Подойдёт выдуманная дата?"
         assert (
             send(api, "4", "18 00 мск", acknowledge=event not in ("unknown", "no_ack"))
             == proposal

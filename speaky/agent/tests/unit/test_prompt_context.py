@@ -53,7 +53,7 @@ def test_only_onboarding_includes_the_approved_examples_and_boundaries() -> None
     assert "пустой строкой" in text and "пустой строкой" not in voice
     assert "save_goal" in TOOLS and "record_profile" in TOOLS
     assert "Верни один JSON" not in TOOLS
-    assert "Верни один JSON" in REPLY or "верни один JSON" in REPLY
+    assert "обычным текстом" in REPLY
     assert "schedule_trial_lesson" in BOOK_TRIAL
     for instruction in (TOOLS, BOOK_TRIAL, REPLY):
         assert "### 1." not in instruction
@@ -123,7 +123,7 @@ def test_stage_replaced_and_student_data_never_cached(
     assert initial != level
     assert "Узнай, для чего ученику английский" in initial
     assert "Узнай, для чего ученику английский" not in level
-    assert "Узнай, как ученик сам оценивает свой английский" in level
+    assert "Продолжи разговор с учётом уже сказанного" in level
     assert corrected.endswith(state.snapshot())
     assert json.loads(state.snapshot())["goal"] == "для работы"
     assert level.rsplit("\n", 1)[0] == corrected.rsplit("\n", 1)[0]
@@ -131,7 +131,7 @@ def test_stage_replaced_and_student_data_never_cached(
     assert state.instructions() == corrected
     state.trial = "consented"
     schedule = state.instructions()
-    assert "Узнай, как ученик сам оценивает свой английский" not in schedule
+    assert "Продолжи разговор с учётом уже сказанного" not in schedule
     assert "Согласие на пробный урок не получено" in level
     assert "Согласие на пробный урок не получено" not in schedule
     assert "Обсуди только недостающие данные о времени" in schedule
@@ -195,7 +195,7 @@ assert TOOLS and REPLY
 Path(sys.argv[1]).rename("moved.whl")
 assert channel_prompt("voice") == voice
 assert SASHA.startswith(channel_prompt("text"))
-context = ContextInput(Profile(None, None), {}, "intro", "ask_goal", None, None)
+context = ContextInput(Profile(None, None), "intro", "ask_goal", None)
 assert "### 15." in build_onboarding_context(context).instructions
 print(SASHA, end="")
 """

@@ -62,9 +62,7 @@ def test_invalid_command_has_no_effect(fault: str, db: psycopg.Connection) -> No
                     delta = dict(role="assistant", content=function["arguments"])
                     reason = "stop"
                 elif fault == "invalid_category":
-                    function["arguments"] = json.dumps(
-                        dict(category="invalid", goal_quote=GOAL)
-                    )
+                    function["arguments"] = json.dumps(dict(category="invalid"))
                 elif fault == "identity":
                     function["arguments"] = json.dumps(
                         dict(
@@ -78,7 +76,9 @@ def test_invalid_command_has_no_effect(fault: str, db: psycopg.Connection) -> No
     dialogue, core = InvalidProvider(), ProfileAPI()
     with application(core, dialogue) as api:
         assert send(api, "1", GOAL) == (
-            session.INVALID_REPLY if fault == "text" else session.INVALID_WRITE
+            json.dumps(dict(category="work"), ensure_ascii=False)
+            if fault == "text"
+            else session.INVALID_WRITE
         )
     assert not core.calls and not core.writes and not core.patches
     assert db.execute(
@@ -203,9 +203,7 @@ def test_sdk_pause_revokes_consent_across_restart(
 ) -> None:
     core, dialogue = TrialAPI(), Scheduling()
     text = "Остановись." if intent == "stop" else "Не хочу урок."
-    dialogue.reports.setdefault(text, {}).update(
-        {"trial_intent": intent, "trial_quote": text}
-    )
+    dialogue.reports.setdefault(text, {}).update({"trial": intent})
     with application(core, dialogue) as api:
         send(api, "1", GOAL)
         send(api, "2", REQUEST)

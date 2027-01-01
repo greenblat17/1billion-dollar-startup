@@ -116,12 +116,9 @@ class PostgresTurnRepository:
 
     async def complete(self, claim: Claim, result: Completed) -> None:
         async with self.database.transaction() as db:
-            topics: list[str] = []
             for output in result.messages:
-                question = output.question
-                proposal = question.proposal if question else None
-                if question:
-                    topics.extend(question.asked_topics)
+                proposal = output.proposal
+                # Migration 0008 requires this storage discriminator for a schedule.
                 await db.execute(
                     """INSERT INTO agent.messages (turn_id,role,message_id,body,workflow_instance_id,
                           question_topic,question_digest,proposed_at,proposed_zone)
@@ -131,16 +128,16 @@ class PostgresTurnRepository:
                         output.message_id,
                         output.text,
                         output.workflow_instance_id,
-                        question.topic if question else None,
-                        sha256(output.text.encode()).digest() if question else None,
+                        "confirm_time" if proposal else None,
+                        sha256(output.text.encode()).digest() if proposal else None,
                         proposal.starts_at if proposal else None,
                         proposal.timezone if proposal else None,
                     ),
                 )
             updated = await db.execute(
-                """UPDATE agent.text_turns SET status='completed',owner=NULL,asked_topics=%s
+                """UPDATE agent.text_turns SET status='completed',owner=NULL
                    WHERE id=%s AND owner=%s AND status='running' AND expires_at > clock_timestamp()""",
-                (topics, claim.turn_id, claim.owner),
+                (claim.turn_id, claim.owner),
             )
             if updated.rowcount != 1:
                 raise RuntimeError("Turn ownership expired")

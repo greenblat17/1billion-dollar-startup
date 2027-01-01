@@ -22,13 +22,15 @@ def _facts_schema(name: Literal["save_goal", "record_profile"]) -> dict[str, obj
     parameters = Facts.model_json_schema()
     properties = parameters["properties"]
     if name == "save_goal":
-        description = "Сохрани новую или уточнённую цель и все сопутствующие факты этой реплики. Приведи точную цитату цели."
-        parameters["required"] = ["category", "goal_quote"]
+        description = (
+            "Сохрани новую или уточнённую цель и сопутствующие факты этой реплики."
+        )
+        parameters["required"] = ["category"]
         for key in parameters["required"]:
             properties[key] = properties[key]["anyOf"][0]
     else:
-        description = "Учти факты профиля, пропуски, решение о пробном и выбор времени без изменения цели. Не создаёт запись."
-        del properties["category"], properties["goal_quote"]
+        description = "Учти факты профиля, решение о пробном и выбор времени без изменения цели. Не создаёт запись."
+        del properties["category"]
     return dict(name=name, description=description, parameters=parameters)
 
 
@@ -47,7 +49,6 @@ class OnboardingTools:
         self.applied = applied
         self.recorded = False
         self.failed = False
-        self.retry_skills: list[tuple[str, str]] | None = None
         self.booking: Schedule | TrialResult | None = None
         self.active: asyncio.Task[object] | None = None
 
@@ -59,8 +60,6 @@ class OnboardingTools:
             return {"schedule_trial_lesson"}
         if self.recorded:
             return set()
-        if self.retry_skills is not None:
-            return {"record_profile"}
         return {"save_goal", "record_profile"}
 
     def _reject(self, code: str) -> str:
@@ -71,7 +70,7 @@ class OnboardingTools:
     async def save_goal(
         self, context: RunContext[None], raw_arguments: dict[str, object]
     ) -> str:
-        if not raw_arguments.get("category") or not raw_arguments.get("goal_quote"):
+        if not raw_arguments.get("category"):
             return self._reject("INVALID_GOAL")
         return await self._record(context)
 
@@ -79,7 +78,7 @@ class OnboardingTools:
     async def record_profile(
         self, context: RunContext[None], raw_arguments: dict[str, object]
     ) -> str:
-        if "category" in raw_arguments or "goal_quote" in raw_arguments:
+        if "category" in raw_arguments:
             return self._reject("INVALID_PROFILE")
         return await self._record(context)
 
@@ -93,18 +92,11 @@ class OnboardingTools:
                 facts = Facts.model_validate_json(call.arguments)
             except ValidationError:
                 return self._reject("INVALID_ARGUMENTS")
-            if self.retry_skills is not None and (
-                not facts.only_skills() or facts.skill_labels != self.retry_skills
+            if any(
+                index >= len(self.state.profile.self_reported_skills)
+                for index in facts.remove_skills or []
             ):
-                return self._reject("INVALID_EVIDENCE")
-            if self.state.needs_quotes(facts):
-                if self.retry_skills is not None:
-                    return self._reject("INVALID_EVIDENCE")
-                self.retry_skills = facts.skill_labels
-                return _result(
-                    "INVALID_EVIDENCE",
-                    message="Повтори только те же навыки с дословными цитатами.",
-                )
+                return self._reject("INVALID_ARGUMENTS")
             await self.state.workflow.guard(self.applied)
             try:
                 result = await self.state.apply(facts, call.call_id)
@@ -123,7 +115,6 @@ class OnboardingTools:
                 code,
                 goal=result.goal,
                 profile_fields=list(result.profile.changes),
-                questions=result.profile.outcomes,
                 trial=self.state.trial,
             )
         finally:

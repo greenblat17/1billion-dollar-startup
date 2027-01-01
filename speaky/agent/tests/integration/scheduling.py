@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx2
 
-from .onboarding import Dialogue, StudentAPI
+from .onboarding import Dialogue, ProfileAPI
 
 REQUEST = "сразу на пробный"
 CHOICE = "завтра в 7"
@@ -13,37 +13,32 @@ NEW_TIME = "тогда в 20:30"
 COMBINED = f"Для работы, {REQUEST}, {CHOICE} {EVENING}"
 AGREED = dict(
     day="tomorrow",
-    day_quote="завтра",
     clock="07:00",
-    clock_quote="7",
     period="pm",
-    period_quote="вечером",
-    zone_quote="Москве",
     timezone="Europe/Moscow",
 )
 
 
 class Scheduling(Dialogue):
     def __init__(self) -> None:
-        self.choices: dict[str, dict[str, str | None]] = {
+        self.choices: dict[str, dict[str, Any]] = {
             text: dict(AGREED) for text in (CHOICE, EVENING, COMBINED, "вечером")
         }
         self.choices[NEW_TIME] = {
             **AGREED,
             "clock": "20:30",
             "period": "24h",
-            "clock_quote": "20:30",
-            "period_quote": None,
         }
+        self.choices[CHOICE] = dict(clock="07:00", period="ambiguous", day="tomorrow")
+        self.choices["вечером"] = dict(clock="07:00", period="pm", day="tomorrow")
+        self.choices[EVENING] = dict(AGREED, day_turns_ago=1)
         self.now = datetime(2030, 1, 1, 22, 30, tzinfo=UTC)
         super().__init__(
             reports={
-                REQUEST: {"trial_intent": "request", "trial_quote": REQUEST},
+                REQUEST: {"trial": "request"},
                 COMBINED: {
                     "category": "work",
-                    "goal_quote": "Для работы",
-                    "trial_intent": "request",
-                    "trial_quote": REQUEST,
+                    "trial": "request",
                 },
             }
         )
@@ -75,7 +70,7 @@ class Scheduling(Dialogue):
         return await super().handle_async_request(request)
 
 
-class TrialAPI(StudentAPI):
+class TrialAPI(ProfileAPI):
     def __init__(self, fault: str = "") -> None:
         super().__init__()
         self.loss = fault

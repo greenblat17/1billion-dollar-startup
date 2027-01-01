@@ -1,14 +1,9 @@
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import get_args
 
-from speaky_agent.domain.history import (
-    HistoryItem,
-    Question,
-    QuestionTopic,
-)
+from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import StudentID
-from speaky_agent.domain.profile import QuestionStatus, Topic, TrialState
+from speaky_agent.domain.profile import TrialState
 from speaky_agent.domain.trial import Schedule
 
 from .database import Database
@@ -20,12 +15,14 @@ class PostgresHistoryRepository:
 
     async def history(
         self, student_id: StudentID
-    ) -> tuple[list[HistoryItem], dict[Topic, QuestionStatus], TrialState]:
+    ) -> tuple[list[HistoryItem], TrialState]:
         async with self.database.transaction() as db:
             rows = await db.execute(
-                """SELECT m.role, m.body, t.received_at, t.question_outcomes, t.asked_topics, t.trial_decision,
-                          m.question_topic,m.question_digest,m.proposed_at,m.proposed_zone,
-                          row_number() OVER (PARTITION BY t.id, m.role ORDER BY m.sequence_no DESC)
+                """SELECT m.role, m.body, t.received_at, t.trial_decision,
+                          m.question_digest,m.proposed_at,m.proposed_zone,
+                          NOT EXISTS (SELECT 1 FROM agent.messages part
+                                      WHERE part.turn_id=t.id AND part.role='assistant'
+                                      AND part.delivery_status IS DISTINCT FROM 'accepted')
                    FROM agent.messages m JOIN agent.text_turns t ON t.id=m.turn_id
                    WHERE t.student_id=%s AND (m.role='user' OR m.delivery_status='accepted')
                      AND (t.status='completed'
@@ -36,47 +33,28 @@ class PostgresHistoryRepository:
                 (student_id,),
             )
             history: list[HistoryItem] = []
-            events: dict[Topic, QuestionStatus] = {}
             trial: TrialState = "intro"
             for (
                 role,
                 text,
                 received_at,
-                outcomes,
-                topics,
                 decision,
-                topic,
                 digest,
-                proposed_at,
-                proposed_zone,
-                position,
+                start,
+                zone,
+                complete,
             ) in await rows.fetchall():
-                if role != "assistant":
+                if role == "user":
                     history.append(HistoryItem(role, text, received_at))
-                    if position == 1:
-                        events.update(outcomes)
-                        if decision is not None:
-                            trial = decision
+                    if decision is not None:
+                        trial = decision
                     continue
-
-                question = None
-                if (
-                    topic in get_args(QuestionTopic)
-                    and digest == sha256(text.encode()).digest()
-                ):
-                    proposal = (
-                        Schedule(proposed_at, proposed_zone) if proposed_at else None
+                proposal = None
+                if start and zone and digest == sha256(text.encode()).digest():
+                    proposal = Schedule(start, zone)
+                history.append(
+                    HistoryItem(
+                        role, text, proposal=proposal, delivery_complete=complete
                     )
-                    candidate = Question(topic, proposal)
-                    if candidate.asked_topics == topics:
-                        question = candidate
-                history.append(HistoryItem(role, text, question=question))
-                if question is None:
-                    continue
-                for asked in question.asked_topics:
-                    if asked in ("trial", "trial_practice"):
-                        if trial in ("intro", "offered"):
-                            trial = "offered"
-                    else:
-                        events.setdefault(asked, "asked")
-            return history, events, trial
+                )
+            return history, trial

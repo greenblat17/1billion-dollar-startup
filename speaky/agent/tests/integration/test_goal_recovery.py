@@ -134,6 +134,7 @@ def test_restore_goal_call(
     core.unavailable = False
     with application(core, dialogue) as restarted:
         expected = EXPERIENCE if interruption == "none" else LEVEL
+        dialogue.replies["/start"] = expected
         assert send(restarted, "3", "/start") == expected
     assert len(core.writes) == 1
     assert core.calls.count("lookup") == int(interruption != "none")

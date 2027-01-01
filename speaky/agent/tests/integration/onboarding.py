@@ -36,30 +36,12 @@ class Dialogue(httpx2.AsyncBaseTransport):
         self.replies: dict[str, str] = {}
         self.goals = goals or {GOAL: "work"}
         self.requests: list[dict[str, Any]] = []
-        self.quotes: dict[str, str] = {}
-        self.proposals: dict[str, dict[str, str]] = {}
-        self.topics: dict[str, str] = {
-            LEVEL: "level",
-            EXPERIENCE: "experience",
-            OFFER: "trial",
-            HELP: "wording",
-            "Что уже получается?": "strength",
-            "Что пока сложно?": "weakness",
-            "Когда удобно и в каком часовом поясе?": "schedule",
-        }
 
     def clock(self) -> datetime:
         return datetime.now(UTC)
 
     def reply(self, text: str) -> httpx2.Response:
-        topic = self.topics.get(text, "none")
-        draft = dict(
-            text=text,
-            topic=topic,
-            quote=None if topic == "none" else self.quotes.get(text, text),
-            **self.proposals.get(text, {}),
-        )
-        return self.stream({"role": "assistant", "content": json.dumps(draft)}, "stop")
+        return self.stream({"role": "assistant", "content": text}, "stop")
 
     def call(self, name: str, arguments: dict[str, Any]) -> httpx2.Response:
         call = dict(
@@ -103,26 +85,10 @@ class Dialogue(httpx2.AsyncBaseTransport):
                 "schedule_trial_lesson", json.loads(prompt.splitlines()[-1])
             )
         if names:
-            assert names in ({"save_goal", "record_profile"}, {"record_profile"})
+            assert names == {"save_goal", "record_profile"}
             report = dict(self.reports.get(text, {}))
             if text in self.goals and text not in self.reports:
                 report["category"] = self.goals[text]
-            if report.get("category"):
-                report.setdefault("goal_quote", text)
-            if report.get("level"):
-                report.setdefault("level_quote", report["level"])
-            if report.get("trial_intent") == "accept":
-                invitation = next(
-                    (
-                        m["content"]
-                        for m in reversed(messages)
-                        if m["role"] == "assistant" and m.get("content") != REPLY
-                    ),
-                    None,
-                )
-                report.setdefault("invitation_quote", invitation)
-            if report.get("trial_intent") == "request":
-                report.setdefault("requested_lesson_quote", "пробный")
             if report:
                 return self.call(
                     "save_goal" if report.get("category") else "record_profile", report
@@ -130,15 +96,7 @@ class Dialogue(httpx2.AsyncBaseTransport):
         assert "### 15." in prompt and "Не проводи тест" in prompt
         step = json.loads(prompt.splitlines()[-1])["step"]
         content = {
-            "experience": EXPERIENCE,
-            "level": LEVEL,
-            "strength": "Что уже получается?",
-            "weakness": "Что пока сложно?",
-            "support": HELP,
-            "wording": WORDING,
-            "reply": REPLY,
-            "offer_trial": OFFER,
-            "offered": "Можно не спешить.",
+            "intro": LEVEL,
             "schedule_trial": "Когда удобно и в каком часовом поясе?",
             "declined": DECLINED,
             "stopped": "Хорошо, остановимся здесь.",

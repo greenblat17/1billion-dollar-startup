@@ -13,7 +13,7 @@ class Provider(httpx2.AsyncBaseTransport):
         if request.method != "POST":
             return httpx2.Response(200)
         self.requests.append((await request.aread()).decode())
-        content = json.dumps({"text": "new reply"})
+        content = "new reply"
         events = [
             {
                 "id": "chatcmpl-test",

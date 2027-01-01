@@ -17,19 +17,11 @@ STAGES = MappingProxyType(
         name: _load(name)
         for name in (
             "ask_goal",
-            "level",
-            "experience",
-            "strength",
-            "weakness",
-            "offer_trial",
-            "offered",
+            "intro",
             "schedule_trial",
             "confirm_time",
             "declined",
             "stopped",
-            "reply",
-            "support",
-            "wording",
         )
     }
 )

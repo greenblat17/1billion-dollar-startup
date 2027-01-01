@@ -33,16 +33,16 @@ class TurnService:
         *,
         final_workflow_id: WorkflowID | None = None,
     ) -> Completed:
-        questions = sum(reply.question is not None for reply in replies)
-        if questions > 1 or (questions and final_workflow_id is not None):
-            raise ValueError("Only a non-final turn can ask one question")
+        proposals = sum(reply.proposal is not None for reply in replies)
+        if proposals > 1 or (proposals and final_workflow_id is not None):
+            raise ValueError("Only a non-final turn can propose a time")
         result = Completed(
             turn_id=claim.turn_id,
             messages=tuple(
                 Output(
                     message_id=MessageID(str(uuid4())),
                     text=reply.text,
-                    question=reply.question,
+                    proposal=reply.proposal,
                     workflow_instance_id=final_workflow_id
                     if index == len(replies) - 1
                     else None,

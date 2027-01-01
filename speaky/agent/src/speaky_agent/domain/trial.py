@@ -46,13 +46,13 @@ def resolve_schedule(
     timezone: str,
     period: str | None,
     *,
-    quoted_at: tuple[datetime | None, ...],
+    received_at: tuple[datetime | None, ...],
 ) -> Schedule | None:
     try:
         zone = ZoneInfo(timezone)
         if day in ("today", "tomorrow"):
             dates: set[date] = set()
-            for source in quoted_at:
+            for source in received_at:
                 if source is None or source.utcoffset() is None or source > now:
                     return None
                 dates.add(source.astimezone(zone).date())
