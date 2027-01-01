@@ -174,9 +174,9 @@ func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
 			return err
 		}
 		d, err = s.prepare(ctx, t, true)
-	}
-	if err != nil {
-		return err
+		if err != nil {
+			return err
+		}
 	}
 	if d.Outcome == "" {
 		sendCtx, cancel := context.WithDeadline(ctx, d.ReservedUntil)
@@ -223,10 +223,9 @@ func (s *Dispatcher) pause(ctx context.Context, d entity.Delivery) error {
 	delay := 800*time.Millisecond + time.Duration(utf8.RuneCountInString(d.Text))*time.Second/65
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
 	case <-time.After(min(3*time.Second, delay)):
-		return ctx.Err()
 	}
+	return ctx.Err()
 }
 
 func (s *Dispatcher) prepare(ctx context.Context, t entity.Task, paced bool) (entity.Delivery, error) {
@@ -247,26 +246,25 @@ func (s *Dispatcher) prepare(ctx context.Context, t entity.Task, paced bool) (en
 			return s.repo.FinishReceipt(ctx, t, entity.Cancelled)
 		}
 		if d.Outcome == "" {
-			if d.Blocked {
+			switch {
+			case d.Blocked:
 				return errBlocked
-			}
-			if d.ReservedUntil.IsZero() {
-				if d.BotID != s.bot.BotID() {
-					terminal = errors.New("telegram bot mismatch")
-					return s.repo.FinishReceipt(ctx, t, entity.Cancelled)
+			case !d.ReservedUntil.IsZero():
+				if time.Now().Before(d.ReservedUntil) {
+					return errBlocked
 				}
-				if d.PositionIndex > 0 && !paced {
-					return nil
+				d.Result = entity.Result{Outcome: entity.Unknown}
+				if err := s.repo.Record(ctx, t.Dispatch, d.Result); err != nil {
+					return err
 				}
+			case d.BotID != s.bot.BotID():
+				terminal = errors.New("telegram bot mismatch")
+				return s.repo.FinishReceipt(ctx, t, entity.Cancelled)
+			case d.PositionIndex > 0 && !paced:
+				return nil
+			default:
 				d.ReservedUntil = time.Now().Add(s.sendTimeout)
 				return s.repo.Reserve(ctx, t.DeliveryID, d.ReservedUntil)
-			}
-			if time.Now().Before(d.ReservedUntil) {
-				return errBlocked
-			}
-			d.Result = entity.Result{Outcome: entity.Unknown}
-			if err := s.repo.Record(ctx, t.Dispatch, d.Result); err != nil {
-				return err
 			}
 		}
 		if d.IsNotice() {
