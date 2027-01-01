@@ -137,7 +137,6 @@ class DialogueState:
         self.profile = context.profile
         self.trial: TrialState = context.trial
         self.events = dict(context.question_events)
-        self.require_goal = self.profile.goal is not None
         self._obstacle = False
         self.context = context
         self.reading: Reading | None = None
@@ -337,7 +336,8 @@ class DialogueState:
             )
             if category or answer.changes:
                 self.profile = await self.workflow.current_profile(
-                    require_goal=self.require_goal or category is not None
+                    require_goal=self.context.profile.goal is not None
+                    or category is not None
                 )
             self.events.update(answer.outcomes)
             if answer.trial_decision is not None:

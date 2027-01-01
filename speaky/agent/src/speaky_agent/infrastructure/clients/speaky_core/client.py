@@ -155,10 +155,7 @@ class CoreClient:
                     else "operations"
                 )
                 response = await self._lookup(scope, resource, key, response)
-                if response.status_code == 404:
-                    absent = NotFound.model_validate_json(response.content)
-                    if absent.correlation_id != scope.correlation_id:
-                        raise WriteFailed
+                if _missing(scope, response):
                     return False
             if response.status_code != 200:
                 raise WriteFailed
