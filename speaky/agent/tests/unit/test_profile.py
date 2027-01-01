@@ -73,6 +73,10 @@ def test_only_changed_values_are_sent_to_core() -> None:
     "raw",
     [
         '{"level":"B3"}',
+        '{"unknown":["trial"]}',
+        '{"declined":["goal"]}',
+        '{"unknown":["level"],"declined":["level"]}',
+        '{"unknown":["level"],"level":"B1"}',
         '{"level":true}',
         '{"trial":"maybe"}',
         '{"experience":"  "}',
