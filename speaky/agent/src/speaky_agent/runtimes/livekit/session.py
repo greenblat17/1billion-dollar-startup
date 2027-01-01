@@ -240,6 +240,10 @@ class _ModelTurn:
             ):
                 raise WriteFailed
             facts = await self.verify(Facts())
+            _, answer = state.answer(facts)
+            if answer.trial_decision in ("declined", "stopped"):
+                await state.workflow.pause(answer.trial_decision, tools.applied)
+                state.trial = answer.trial_decision
             history = restored_chat(state.context)
             history.add_message(role="user", content=state.text)
 
