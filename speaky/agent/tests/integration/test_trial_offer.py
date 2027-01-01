@@ -1,10 +1,8 @@
-from typing import Any
-
-import httpx2
 import psycopg
 import pytest
 
 from . import test_onboarding
+from .helpers import ACK, URL, accepted
 from .test_onboarding import Dialogue, application, send
 from .test_profile import ProfileAPI, facts
 from .test_trial import Scheduling, TrialAPI, app
@@ -49,6 +47,7 @@ def test_summary_uses_current_profile_then_hands_off_consent(
             "Да": {"trial_intent": "accept", "trial_quote": "Да"},
         },
     )
+    dialogue.inspections[test_onboarding.REPLY] = "continuation"
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", text)
@@ -93,6 +92,7 @@ def test_accept_needs_delivered_offer_and_current_quote() -> None:
             "Понятно": {"trial_intent": "accept", "trial_quote": "Да"},
         },
     )
+    dialogue.inspections[test_onboarding.REPLY] = "continuation"
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", "/start", acknowledge=False)
@@ -141,9 +141,7 @@ def test_short_path_requires_goal_and_honours_pause_across_restart() -> None:
     assert core.calls == ["register", "write", "release"]
 
 
-def test_return_to_scheduling_keeps_one_question(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_return_to_scheduling_keeps_one_question() -> None:
     core = ProfileAPI()
     dialogue = Dialogue(
         {"для поездок": "travel"},
@@ -157,12 +155,15 @@ def test_return_to_scheduling_keeps_one_question(
     with application(core, dialogue) as api:
         send(api, "1", "для поездок")
         send(api, "2", "сразу на пробный")
-    summary = (
-        "Ты учишь английский для поездок. Пробный урок хочешь прямо сейчас или позже?"
-    )
-    monkeypatch.setattr(test_onboarding, "EXPERIENCE", summary + " Когда тебе удобно?")
     with application(core, dialogue) as api:
-        assert send(api, "3", "/start") == summary
+        question = send(api, "3", "/start")
+        assert (
+            "Когда" in question
+            and "часовом поясе" in question
+            and question.count("?") == 1
+        )
+        assert facts(dialogue)["trial"] == "consented"
+        assert not dialogue.requests[-1].get("tools")
 
 
 @pytest.mark.parametrize(
@@ -188,7 +189,10 @@ def test_request_after_level_question(
         "trial_intent": "request",
         "trial_quote": quote,
     }
+    if not consented:
+        dialogue.readings[reply] = {"trial_intent": None}
     with app(core, dialogue) as api:
+        dialogue.inspections["Какой у тебя уровень?"] = "level"
         monkeypatch.setattr(test_onboarding, "LEVEL", "Какой у тебя уровень?")
         assert send(api, "1", test_onboarding.GOAL) == "Какой у тебя уровень?"
         assert facts(dialogue)["step"] == "level"
@@ -199,9 +203,7 @@ def test_request_after_level_question(
         assert facts(dialogue)["step"] == (
             "schedule_trial" if consented else "experience"
         )
-        assert [
-            t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
-        ] == (["schedule_trial_lesson"] if consented else [])
+        assert not dialogue.requests[-1].get("tools")
         assert not core.commands
 
 
@@ -243,15 +245,24 @@ def test_time_with_offer_reply(
         day="tomorrow",
         day_quote="завтра",
         clock="19:00",
+        clock_quote="19:00",
+        period="24h",
         zone_quote="Москве",
         timezone="Europe/Moscow",
     )
+    if reply in ("Да?", "Да, но не сейчас", "Да\nнет, позже"):
+        dialogue.readings[reply] = {
+            "act": "question" if reply == "Да?" else "ordinary",
+            "trial_intent": None,
+            "time": "invalid",
+        }
     with app(core, dialogue) as api:
         invite = "Хочешь попробовать бесплатный пробный урок?"
+        dialogue.inspections[invite] = "trial"
         monkeypatch.setattr(
             test_onboarding,
             "OFFER",
-            "Какие трудности в английском чувствуешь сейчас? " + invite,
+            invite,
         )
         offer = send(api, "1", test_onboarding.GOAL, acknowledge=delivered)
         assert facts(dialogue)["step"] == "offer_trial"
@@ -260,16 +271,20 @@ def test_time_with_offer_reply(
         assert db.execute(
             "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
         ).fetchone() == ("consented" if consented else None,)
-        assert facts(dialogue)["trial"] == (
-            "consented" if consented else "offered" if delivered else "intro"
-        )
-        expected = "offered" if delivered else "offer_trial"
-        if reply.endswith("?"):
-            expected = "reply"
-        assert facts(dialogue)["step"] == ("schedule_trial" if consented else expected)
-        assert [
-            t["function"]["name"] for t in dialogue.requests[-1].get("tools", [])
-        ] == (["schedule_trial_lesson"] if consented else [])
+        if not consented:
+            assert facts(dialogue)["trial"] == ("offered" if delivered else "intro")
+            expected = "offered" if delivered else "offer_trial"
+            if reply.endswith("?"):
+                expected = "reply"
+            assert facts(dialogue)["step"] == expected
+        else:
+            assert dialogue.requests[-1 if booked else -2]["response_format"] == {
+                "type": "json_object"
+            }
+            assert db.execute(
+                "SELECT onboarding_version FROM agent.conversations"
+            ).fetchone() == (1,)
+        assert not dialogue.requests[-1].get("tools")
         assert offer == invite
         if booked:
             assert "03.01.2030 в 19:00 (Europe/Moscow)" in answer
@@ -311,13 +326,12 @@ def test_explicit_defer_after_offer_requires_a_durable_pause(
 ) -> None:
     core = profile_ready_for_trial()
     dialogue = Dialogue({"для работы": "work"}, reports={text: reported})
+    dialogue.readings[text] = {"trial_intent": "decline", "trial_quote": text}
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         assert facts(dialogue)["step"] == "offer_trial"
         pause = send(api, "2", text)
-        assert (
-            dialogue.requests[-1]["tool_choice"]["function"]["name"] == "record_profile"
-        )
+        assert dialogue.requests[-2]["response_format"] == {"type": "json_object"}
         assert "?" not in pause
     with application(core, dialogue) as api:
         assert send(api, "3", "/start") == pause
@@ -335,6 +349,7 @@ def test_formal_invitation_can_be_declined_without_switching_to_informal(
         reports={refusal: {"trial_intent": "decline", "trial_quote": refusal}},
     )
     invitation = "Хотите на бесплатный пробный урок?"
+    dialogue.inspections[invitation] = "trial"
     monkeypatch.setattr(test_onboarding, "OFFER", invitation)
     with application(core, dialogue) as api:
         assert send(api, "1", goal) == invitation
@@ -355,6 +370,7 @@ def test_detail_after_invitation_keeps_the_offer_open_until_consent(
             "Да": {"trial_intent": "accept", "trial_quote": "Да"},
         },
     )
+    dialogue.inspections[test_onboarding.REPLY] = "continuation"
     with application(core, dialogue) as api:
         assert send(api, "1", "для работы") == test_onboarding.OFFER
         assert "?" not in send(api, "2", detail)
@@ -395,7 +411,7 @@ def test_no_standalone_pause_if_invitation_was_not_the_previous_reply() -> None:
         assert facts(dialogue)["trial"] == "offered"
 
 
-def test_explicit_trial_request_requires_real_tool_and_supporting_quote() -> None:
+def test_explicit_trial_request_requires_extraction_and_supporting_quote() -> None:
     core = ProfileAPI()
     request = "Сразу на пробный"
     dialogue = Dialogue(
@@ -405,9 +421,7 @@ def test_explicit_trial_request_requires_real_tool_and_supporting_quote() -> Non
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         send(api, "2", request)
-        assert (
-            dialogue.requests[-2]["tool_choice"]["function"]["name"] == "record_profile"
-        )
+        assert dialogue.requests[-2]["response_format"] == {"type": "json_object"}
         assert facts(dialogue)["trial"] == "intro"
         dialogue.reports[request] = {"trial_intent": "request", "trial_quote": request}
         send(api, "3", request)
@@ -418,6 +432,10 @@ def test_explicit_trial_request_requires_real_tool_and_supporting_quote() -> Non
 def test_direct_request_cannot_be_ignored_or_fabricate_consent() -> None:
     core = ProfileAPI()
     dialogue = Dialogue({"для работы": "work"})
+    dialogue.readings["Сразу на пробный"] = {
+        "trial_intent": "request",
+        "trial_quote": "Сразу на пробный",
+    }
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         assert "Не удалось подтвердить" in send(api, "2", "Сразу на пробный")
@@ -429,7 +447,7 @@ def test_direct_request_cannot_be_ignored_or_fabricate_consent() -> None:
 @pytest.mark.parametrize(
     "text", ["Сразу на пробный?", "Не хочу на пробный", "Если захочу на пробный", "Да"]
 )
-def test_a_non_request_before_an_offer_does_not_force_the_tool(text: str) -> None:
+def test_a_non_request_before_an_offer_does_not_authorize_scheduling(text: str) -> None:
     core = ProfileAPI()
     dialogue = Dialogue({"для работы": "work"})
     with application(core, dialogue) as api:
@@ -456,6 +474,9 @@ def test_acknowledging_an_explanation_is_not_accepting_an_earlier_offer(
         {"для работы": "work"},
         reports={text: {"trial_intent": intent, "trial_quote": text}},
     )
+    dialogue.readings["А я с человеком разговариваю или с ИИ?"] = {"act": "question"}
+    if text == "Хочу на пробный":
+        dialogue.readings[text] = {"trial_intent": "request"}
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
         assert facts(dialogue)["step"] == "offer_trial"
@@ -567,6 +588,7 @@ def test_short_acceptance_depends_on_delivered_practice_invitation(
         reports={"Да": {"trial_intent": "accept", "trial_quote": "Да"}},
     )
     with monkeypatch.context() as patch:
+        dialogue.inspections[question] = "trial_practice" if expected else "other"
         patch.setattr(test_onboarding, "OFFER", question)
         with application(core, dialogue) as api:
             assert send(api, "1", "для работы") == question
@@ -598,6 +620,7 @@ def test_practice_invitation_requires_matching_receipt_and_action(
         },
     )
     with monkeypatch.context() as patch:
+        dialogue.inspections[PRACTICE_INVITATIONS[0]] = "trial_practice"
         patch.setattr(test_onboarding, "OFFER", PRACTICE_INVITATIONS[0])
         with application(core, dialogue) as api:
             send(api, "1", "для работы", acknowledge=event != "no_ack")
@@ -645,7 +668,7 @@ def test_refusal_during_a_pause_keeps_the_pause_and_has_a_short_reply(
         pause = send(api, "2", "Нет, позже")
     with application(core, dialogue) as api:
         with monkeypatch.context() as response:
-            response.setattr(test_onboarding, "CLARIFY", "Поняла. посторонний")
+            response.setattr(test_onboarding, "DECLINED", "Хорошо, не будем.")
             assert (
                 send(api, "3", "Не хочу начинать репетицию в чате.")
                 == "Хорошо, не будем."
@@ -703,6 +726,11 @@ def test_level_correction_respects_an_explicit_stop(
     )
     with application(core, dialogue) as api:
         send(api, "1", "для работы")
+        dialogue.readings[text] = {
+            "trial_intent": "stop" if stop else None,
+            "trial_quote": text if stop else None,
+            "level_quote": "А2" if "А2" in text else "A2",
+        }
         reply = send(api, "2", text)
         assert core.profile["self_reported_cefr"] == "A2"
         assert db.execute(
@@ -750,21 +778,28 @@ def test_decline_can_include_a_request_for_phrases(
             }
         },
     )
-    phrases = "Можно ответить «Good one!» или «You got me!»."
-    monkeypatch.setattr(test_onboarding, "REPLY", phrases + " Хочешь на пробный урок?")
+    phrases = "Можно ответить «Good one!» или «You got me!». Хочешь на пробный урок?"
+    dialogue.inspections[phrases] = "trial"
+    dialogue.readings[text] = {
+        "trial_intent": "stop" if suffix else "decline",
+        "trial_quote": suffix or refusal,
+    }
+    monkeypatch.setattr(test_onboarding, "DECLINED", phrases)
     with application(core, dialogue) as api:
         send(api, "1", "для общения")
         answer = send(api, "2", text)
-        assert answer == (
-            phrases if decision == "declined" else "Хорошо, остановимся здесь."
+        assert (
+            "пробный" not in answer and "?" not in answer and "Good one" not in answer
         )
         assert db.execute(
             "SELECT asked_topics,trial_decision FROM agent.text_turns WHERE request_id='2'"
         ).fetchone() == ([], decision)
+    monkeypatch.setattr(test_onboarding, "DECLINED", "Хорошо, отложим.")
     with application(core, dialogue) as api:
         previous_calls = len(dialogue.requests)
         pause = send(api, "3", "/start")
-        assert len(dialogue.requests) == previous_calls
+        assert len(dialogue.requests) == previous_calls + 1
+        assert not dialogue.requests[-1].get("response_format")
         assert pause == (
             "Хорошо, остановимся здесь."
             if decision == "stopped"
@@ -773,52 +808,46 @@ def test_decline_can_include_a_request_for_phrases(
 
 
 @pytest.mark.parametrize(
-    "draft",
+    ("draft", "acknowledged", "consent"),
     [
-        "Сравним *May I call?* с просьбой перезвонить. Хотите на пробный урок?",
-        "Я сыграю клиента, вы уточните дату звонка. Хотите на бесплатный пробный урок?",
-    ],
-)
-@pytest.mark.parametrize(
-    ("replacement", "acknowledged", "consent"),
-    [
+        (
+            "Сравним *May I call?* с просьбой перезвонить. Хотите на пробный урок?",
+            True,
+            False,
+        ),
+        (
+            "Какие трудности в английском чувствуешь сейчас? Хочешь попробовать бесплатный пробный урок?",
+            True,
+            False,
+        ),
         ("Потренируем звонок на A2. Хотите на бесплатный пробный урок?", True, True),
         ("Потренируем звонок на A2. Хотите на бесплатный пробный урок?", False, False),
         ("Хотите узнать, как проходит бесплатный пробный урок?", True, False),
-        (None, True, False),
+        ("Фраза «May I call?» подойдёт. Хотите на пробный урок?", True, False),
     ],
 )
 def test_example_and_offer_need_a_single_clear_question(
     db: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
     draft: str,
-    replacement: str | None,
     acknowledged: bool,
     consent: bool,
 ) -> None:
     core = profile_ready_for_trial()
-
-    class DraftOffer(Dialogue):
-        @staticmethod
-        def stream(delta: dict[str, Any], reason: str) -> httpx2.Response:
-            if delta.get("content") == test_onboarding.OFFER:
-                delta["content"] = (
-                    draft
-                    if len(dialogue.requests) == 2
-                    else replacement
-                    or "Фраза «May I call?» подойдёт. Хотите на пробный урок?"
-                )
-            return Dialogue.stream(delta, reason)
-
-    dialogue = DraftOffer(
+    monkeypatch.setattr(test_onboarding, "OFFER", draft)
+    dialogue = Dialogue(
         {"для работы": "work"},
         reports={"Да": {"trial_intent": "accept", "trial_quote": "Да"}},
     )
     with application(core, dialogue) as api:
-        answer = send(api, "1", "для работы", acknowledge=acknowledged)
-        assert answer == (
-            replacement or "Не получилось сформулировать ответ. Попробуем ещё раз."
+        dialogue.inspections[draft] = (
+            "trial"
+            if draft == "Потренируем звонок на A2. Хотите на бесплатный пробный урок?"
+            else "other"
         )
-        assert len(dialogue.requests) == 3
+        answer = send(api, "1", "для работы", acknowledge=acknowledged)
+        assert answer == draft
+        assert len(dialogue.requests) == 2
         assert len(core.writes) == 1
         assert not dialogue.requests[-1].get("tools")
     with application(core, dialogue) as api:
@@ -829,3 +858,123 @@ def test_example_and_offer_need_a_single_clear_question(
         assert db.execute(
             "SELECT trial_decision FROM agent.text_turns WHERE request_id='2'"
         ).fetchone() == ("consented" if consent else None,)
+
+
+@pytest.mark.parametrize(
+    "event", ["accepted", "unknown", "different_question", "no_ack", "declined"]
+)
+def test_family_invitation_after_restart(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    core = profile_ready_for_trial()
+    invitation = (
+        "Давай попробуем на пробном уроке? Минут 20 пообщаемся голосом на английском."
+    )
+    correction = "Могу не перебивать на пробном уроке и рассказать об ошибках в конце. Вам так удобнее?"
+    dialogue = Dialogue(
+        {"для семьи": "everyday"},
+        reports={
+            "да": {"trial_intent": "accept", "trial_quote": "да"},
+            "нет, позже": {"trial_intent": "decline", "trial_quote": "нет, позже"},
+        },
+    )
+    dialogue.inspections[invitation] = "trial"
+    monkeypatch.setattr(test_onboarding, "OFFER", invitation)
+    dialogue.inspections[correction] = "other"
+    dialogue.readings["А вы будете меня поправлять?"] = {"act": "question"}
+    monkeypatch.setattr(test_onboarding, "REPLY", correction)
+    with application(core, dialogue) as api:
+        assert (
+            send(api, "1", "для семьи", acknowledge=event not in ("unknown", "no_ack"))
+            == invitation
+        )
+        if event == "unknown":
+            receipt = accepted(api.get(URL + "/1").json())
+            assert (
+                api.post(
+                    ACK,
+                    json=receipt | {"outcome": "unknown", "external_message_id": None},
+                ).status_code
+                == 200
+            )
+        if event == "different_question":
+            assert send(api, "2", "А вы будете меня поправлять?") == correction
+        if event == "declined":
+            assert "?" not in send(api, "2", "нет, позже")
+    with application(core, dialogue) as api:
+        reply = send(api, "3", "да")
+        count = len(dialogue.requests)
+        assert send(api, "3", "да") == reply
+        assert len(dialogue.requests) == count
+        assert ("часовом поясе" in reply) == (event == "accepted")
+        prompt = dialogue.requests[-1]["messages"][0]["content"]
+        assert ("Согласие на пробный урок не получено" in prompt) == (
+            event in ("different_question", "unknown", "no_ack")
+        )
+        assert db.execute(
+            "SELECT trial_decision,trial_operation_id FROM agent.text_turns WHERE request_id='3'"
+        ).fetchone() == ("consented" if event == "accepted" else None, None)
+    assert len(core.writes) == 1 and not core.patches
+
+
+def test_trial_format_question_cannot_replace_the_goal() -> None:
+    question = "А могу прислать свои макеты и потренировать презентацию на пробном?"
+    quote = "потренировать презентацию на пробном"
+    dialogue = Dialogue(
+        {"для учёбы": "study"},
+        reports={
+            question: {
+                "category": "study",
+                "goal_quote": quote,
+                "desired_result": quote,
+            }
+        },
+    )
+    core = ProfileAPI()
+    dialogue.readings[question] = {
+        "act": "question",
+        "rejected": ["goal", "desired_result"],
+    }
+    with application(core, dialogue) as api:
+        send(api, "1", "для учёбы")
+        send(api, "2", question)
+    assert len(core.writes) == 1 and not core.patches
+    assert facts(dialogue)["goal"] == "для учёбы"
+
+
+def test_goal_in_a_request_for_a_trial_is_still_a_goal() -> None:
+    text = "Мне для работы, можно на пробный?"
+    dialogue = Dialogue(
+        reports={text: {"category": "work", "goal_quote": "для работы"}}
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        send(api, "1", text)
+    assert len(core.writes) == 1
+    assert facts(dialogue)["goal_category"] == "work"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"trial_decision": "consented"},
+        {"trial_intent": "booked"},
+        {"schedule": {"clock": 7}},
+        {"level": 2},
+    ],
+)
+def test_invalid_extraction_cannot_commit_even_a_valid_goal(
+    db: psycopg.Connection, extra: dict[str, object]
+) -> None:
+    text = "Мне для работы"
+    dialogue = Dialogue(
+        reports={text: {"category": "work", "goal_quote": text, **extra}}
+    )
+    core = ProfileAPI()
+    with application(core, dialogue) as api:
+        assert "Не удалось подтвердить" in send(api, "1", text)
+    assert len(dialogue.requests) == 1
+    assert not core.writes and not core.patches
+    assert db.execute(
+        "SELECT trial_decision, trial_operation_id FROM agent.text_turns WHERE request_id='1'"
+    ).fetchone() == (None, None)

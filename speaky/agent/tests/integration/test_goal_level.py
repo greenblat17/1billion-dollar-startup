@@ -9,7 +9,7 @@ from .test_profile import ProfileAPI, facts
 pytestmark = pytest.mark.usefixtures("text_env", "db")
 
 
-@pytest.mark.parametrize("method", ["save_goal", "record_goal_only", "record_both"])
+@pytest.mark.parametrize("method", ["full_quote", "record_goal_only", "record_both"])
 def test_goal_correction_retains_the_explicit_level_after_restart(
     db: psycopg.Connection, method: str
 ) -> None:
@@ -23,10 +23,11 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
             initial: {"category": "study", "level": "A2", "goal_quote": "Для учёбы"}
         },
     )
-    if method != "save_goal":
+    if method != "full_quote":
         dialogue.reports[change] = {"category": "work", "goal_quote": "для работы"}
         if method == "record_both":
             dialogue.reports[change]["level"] = "B1"
+    dialogue.readings[change] = {"level": "B1", "level_quote": "B1"}
     with application(core, dialogue) as api:
         send(api, "1", initial)
         assert facts(dialogue)["self_reported_cefr"] == "A2"
@@ -45,24 +46,27 @@ def test_goal_correction_retains_the_explicit_level_after_restart(
     assert db.execute(
         "SELECT goal_outcome,profile_outcome,id<>profile_operation_id FROM agent.text_turns WHERE request_id='2'"
     ).fetchone() == ("confirmed", "confirmed", True)
-    calls = [
-        call["function"]
-        for message in dialogue.requests[-1]["messages"]
-        for call in message.get("tool_calls", [])
+    history = dialogue.requests[-1]["messages"]
+    assert all(m["role"] != "tool" and not m.get("tool_calls") for m in history)
+    assert [m["content"] for m in history if m["role"] == "user"] == [
+        initial,
+        change,
+        "/start",
     ]
-    assert len(calls) == 2
-    assert calls[-1]["name"] == (
-        "save_goal" if method == "save_goal" else "record_profile"
+    rows = db.execute(
+        "SELECT profile_arguments FROM agent.text_turns WHERE profile_call_id IS NOT NULL ORDER BY request_id"
+    ).fetchall()
+    assert len(rows) == 2
+    assert json.loads(rows[-1][0]) == dialogue.reports.get(
+        change, {"category": "work", "goal_quote": change}
     )
-    arguments = json.loads(calls[-1]["arguments"])
-    assert arguments == dialogue.reports.get(change, {"category": "work"})
 
 
 @pytest.mark.parametrize(
     ("text", "level"), [("B1.", None), ("B1.", "B1"), ("в1!", None)]
 )
 @pytest.mark.parametrize("after_experience", [True, False])
-def test_standalone_level_after_either_question_requires_profile_tool(
+def test_standalone_level_after_either_question_requires_extraction(
     text: str,
     level: str | None,
     after_experience: bool,
@@ -72,6 +76,7 @@ def test_standalone_level_after_either_question_requires_profile_tool(
         {"Для работы.": "work"},
         reports={text: {"level": level}},
     )
+    dialogue.readings[text] = {"level": "B1", "level_quote": text[:2]}
     with application(core, dialogue) as api:
         send(api, "1", "Для работы.")
         assert facts(dialogue)["step"] == "level"
@@ -80,10 +85,8 @@ def test_standalone_level_after_either_question_requires_profile_tool(
             assert facts(dialogue)["step"] == "experience"
         assert send(api, "2", text) == "Что пока сложно?"
         request, response = dialogue.requests[-2:]
-        assert request.get("tool_choice") == {
-            "type": "function",
-            "function": {"name": "record_profile"},
-        }
+        assert request["response_format"] == {"type": "json_object"}
+        assert not request.get("tools")
         assert not response.get("tools") and not response.get("tool_choice")
         assert facts(dialogue)["self_reported_cefr"] == "B1"
         assert facts(dialogue)["step"] == "weakness"
@@ -96,7 +99,7 @@ def test_standalone_level_after_either_question_requires_profile_tool(
     "text",
     ["B1?", "Хочу B1", "B1 или A2", "Не B1", "A2 в июне", "Хочу С1", "У друга В1"],
 )
-def test_do_not_force_a_level_tool_for_an_uncertain_answer(text: str) -> None:
+def test_do_not_store_a_level_for_an_uncertain_answer(text: str) -> None:
     core = ProfileAPI()
     dialogue = Dialogue({"Для работы.": "work"})
     with application(core, dialogue) as api:
@@ -109,6 +112,7 @@ def test_do_not_force_a_level_tool_for_an_uncertain_answer(text: str) -> None:
 def test_provider_ignoring_the_required_level_call_cannot_advance() -> None:
     core = ProfileAPI()
     dialogue = Dialogue({"Для работы.": "work"})
+    dialogue.readings["B1."] = {"level": "B1", "level_quote": "B1"}
     with application(core, dialogue) as api:
         send(api, "1", "Для работы.")
         assert "Не удалось подтвердить" in send(api, "2", "B1.")

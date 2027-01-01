@@ -1,0 +1,65 @@
+{
+  "model": "gpt-6.2-sol",
+  "messages": [
+    {
+      "role": "assistant",
+      "content": "Привет! Я Саша, твой AI-репетитор по английскому 😊 Давай немного познакомимся. Для чего тебе английский? Для работы, эмиграции, путешествий или просто для себя?"
+    },
+    {
+      "role": "user",
+      "content": "Хочу нормально общаться с командой в онлайн-играх. Вроде А2, команды понимаю, сам сказать ничего не успеваю."
+    },
+    {
+      "role": "assistant",
+      "content": "А если не надо отвечать быстро, получается сказать по-английски то, что хочется? Или всё равно сложно подобрать слова?"
+    },
+    {
+      "role": "user",
+      "content": "Я сейчас в метро, давай позже"
+    },
+    {
+      "role": "assistant",
+      "content": "Конечно, напиши, когда будет удобно 😊"
+    },
+    {
+      "role": "user",
+      "content": "Я вернулся. Давай попробуем, завтра вечером удобно."
+    },
+    {
+      "role": "assistant",
+      "content": "С возвращением 😊 Пробный займёт около 20 минут, общаться будем голосом. Во сколько завтра вечером тебе удобно и по какому часовому поясу?"
+    }
+  ],
+  "metrics": [
+    {
+      "seconds": 44.823,
+      "usage": {
+        "input_tokens": 16963,
+        "cached_input_tokens": 15616,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 31,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "seconds": 4.43,
+      "usage": {
+        "input_tokens": 17023,
+        "cached_input_tokens": 3072,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 14,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "seconds": 4.684,
+      "usage": {
+        "input_tokens": 17070,
+        "cached_input_tokens": 15616,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 39,
+        "reasoning_output_tokens": 0
+      }
+    }
+  ]
+}

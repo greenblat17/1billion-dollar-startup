@@ -3,6 +3,7 @@ from datetime import datetime
 from enum import Enum, auto
 from uuid import UUID, uuid4
 
+from .history import Question
 from .ids import MessageID, RequestID, StudentID, UpdateID, WorkflowID
 
 
@@ -48,10 +49,17 @@ class Turn:
 
 
 @dataclass(frozen=True)
+class Reply:
+    text: str
+    question: Question | None = None
+
+
+@dataclass(frozen=True)
 class Output:
     message_id: MessageID
     text: str
     workflow_instance_id: WorkflowID | None = None
+    question: Question | None = None
 
     def __post_init__(self) -> None:
         if not self.message_id or not self.text:

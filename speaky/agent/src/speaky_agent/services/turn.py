@@ -3,7 +3,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from speaky_agent.domain.ids import MessageID, RequestID, StudentID, WorkflowID
-from speaky_agent.domain.turn import Claim, Completed, Output, Result, Turn
+from speaky_agent.domain.turn import Claim, Completed, Output, Reply, Result, Turn
 
 
 class TurnRepository(Protocol):
@@ -29,21 +29,25 @@ class TurnService:
     async def complete(
         self,
         claim: Claim,
-        texts: Sequence[str],
+        replies: Sequence[Reply],
         *,
         final_workflow_id: WorkflowID | None = None,
     ) -> Completed:
+        questions = sum(reply.question is not None for reply in replies)
+        if questions > 1 or (questions and final_workflow_id is not None):
+            raise ValueError("Only a non-final turn can ask one question")
         result = Completed(
             turn_id=claim.turn_id,
             messages=tuple(
                 Output(
                     message_id=MessageID(str(uuid4())),
-                    text=text,
+                    text=reply.text,
+                    question=reply.question,
                     workflow_instance_id=final_workflow_id
-                    if index == len(texts) - 1
+                    if index == len(replies) - 1
                     else None,
                 )
-                for index, text in enumerate(texts)
+                for index, reply in enumerate(replies)
             ),
         )
         await self.repository.complete(claim, result)

@@ -13,6 +13,21 @@ class Provider(httpx2.AsyncBaseTransport):
         if request.method != "POST":
             return httpx2.Response(200)
         self.requests.append((await request.aread()).decode())
+        extraction = json.loads(self.requests[-1]).get("response_format")
+        prompt = json.loads(self.requests[-1])["messages"][0]["content"]
+        content = "{}" if extraction else "new reply"
+        if prompt.startswith("Проверь извлечение"):
+            content = json.dumps(
+                dict(
+                    act="ordinary",
+                    trial_intent=None,
+                    trial_quote=None,
+                    time="none",
+                    rejected=[],
+                )
+            )
+        if prompt.startswith("Проверь текст ответа"):
+            content = json.dumps(dict(safe=True, topic="none", quote=None))
         events = [
             {
                 "id": "chatcmpl-test",
@@ -22,16 +37,22 @@ class Provider(httpx2.AsyncBaseTransport):
                 "choices": [{"index": 0, "delta": delta, "finish_reason": reason}],
             }
             for delta, reason in [
-                ({"role": "assistant", "content": "new reply"}, None),
-                ({}, self.ending),
+                (
+                    {
+                        "role": "assistant",
+                        "content": content,
+                    },
+                    None,
+                ),
+                ({}, "stop" if extraction else self.ending),
             ]
         ]
         data = f"data: {json.dumps(events[0])}\n\n"
-        if self.ending == "provider_error":
+        if not extraction and self.ending == "provider_error":
             data += 'data: {"error":{"message":"provider failed","code":500}}\n\n'
-        elif self.ending != "eof":
+        elif extraction or self.ending != "eof":
             data += f"data: {json.dumps(events[1])}\n\n"
-        if self.ending != "eof":
+        if extraction or self.ending != "eof":
             data += "data: [DONE]\n\n"
         return httpx2.Response(
             200,

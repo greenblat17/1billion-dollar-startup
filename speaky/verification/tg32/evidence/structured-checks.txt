@@ -1,0 +1,60 @@
+TG-32 / 2026-12-31 / local, synthetic data only
+Base 8c9c5d1e3b991e983c6c53cc329cfd68f28dd202 plus uncommitted changes
+macOS 26.6.2, Docker 24.0.6, Compose 2.22.0-desktop.2, uv 0.7.8, Python 3.12.10
+Selected output, not raw logs. Logs on this host: /tmp/tg32-agent.iifX7cOx
+
+make -C speaky verify (snapshot before additional proposed instant/zone checks and 4 unit cases)
+Ran 18 tests in 0.054s
+[core] $ go test -mod=readonly -count=1 -json ./...
+[agent] $ uv run --no-sync pytest -q
+400 passed in 66.74s (0:01:06)
+[agent] $ uv run --no-sync pytest -v tests/integration
+======================= 275 passed in 487.03s (0:08:07) ========================
+[speaky] $ python -u infra/smoke.py
+PASS Python: 64 exchanges, turn replay, goal ordering and receipts
+[go] $ go test -mod=readonly -count=1 -v ./...
+PASS verify
+
+make -C speaky verify-agent (final Agent)
+All checks passed!
+0 errors, 0 warnings, 0 informations
+404 passed in 81.50s (0:01:21)
+PASS verify-agent
+
+Final Agent / uv run --locked pytest tests/unit tests/integration -q --tb=short
+679 passed in 450.60s (0:07:30)
+
+AST scan of agent/src
+46 Python files, no re/regex imports
+
+Live gpt-6.2-sol via Codex CLI + local SSE, isolated Core/Agent/PostgreSQL
+clock: 6 turns, 20 model calls, last trial=consented, lesson=True
+format: 4 turns, 14 model calls, last trial=offered, lesson=False
+refusal: 4 turns, 12 model calls, last trial=declined, lesson=False
+direct: 4 turns, 12 model calls, last trial=consented, lesson=True
+
+Pinned Agent clock 2030-01-01T22:30:00Z
+structured-clock.txt
+PASS one Core lesson, one operation, six accepted messages, one completion ('ba5c5db9-6f03-46d1-835b-ffbe1a81e30e', datetime.datetime(2030, 1, 2, 15, 0, tzinfo=zoneinfo.ZoneInfo(key='Etc/UTC')), 'Europe/Moscow', 20, 1)
+structured-pinned-sol.txt
+PASS one Core lesson, one operation, six accepted messages, one completion ('302f43a0-be02-40a3-b173-b099320288d0', datetime.datetime(2030, 1, 2, 15, 0, tzinfo=zoneinfo.ZoneInfo(key='Etc/UTC')), 'Europe/Moscow', 20, 1)
+
+Live gpt-6.2-sol semantic probes, then offline replay
+reading: 7/7 PASS, offline replay identical
+inspection: 7/7 PASS, offline replay identical
+
+Telegram boundary (mocked Telegram Bot API and OpenRouter, private Docker projects)
+tg11-08f213878fc65e86 wrong-expectation FAIL cleanup=verified (expected exit 1) Expected pet name wrong
+tg11-8f8c98d49d6dd0ce dialogue PASS cleanup=verified
+tg11-b6ff322a3e64d71b unreadable FAIL cleanup=verified (expected exit 1) getUpdates decode failed
+COMPOSE_COMPATIBILITY=1 tg11-b9aa208d9c17f0db dialogue PASS cleanup=verified
+tg11-c9734ea5665b4e21 disconnect FAIL cleanup=verified (expected exit 1) getUpdates transport failed
+tg11-f33440af5bbc5097 family PASS cleanup=verified
+COMPOSE_COMPATIBILITY=1 tg11-ff862d6eb7b9b226 family PASS cleanup=verified
+
+Offline regression.py exit 0, cached trial-v2 conversations
+Offline check_integration.py
+Approved text, five receipts and one matching scheduled lesson verified
+Two family bookings, direct request, profile correction, two distinct yeses, pause and limits verified
+Approved text, five receipts and one matching scheduled lesson verified
+Structured questions, confirmed dates, negative controls and repeated confirmation verified

@@ -25,7 +25,8 @@ COMBINED = f"Для работы, {REQUEST}, {CHOICE} {EVENING}"
 AGREED = dict(
     day="tomorrow",
     day_quote="завтра",
-    clock="7",
+    clock="07:00",
+    clock_quote="7",
     period="pm",
     period_quote="вечером",
     zone_quote="Москве",
@@ -41,7 +42,8 @@ class Scheduling(Dialogue):
         self.choices[NEW_TIME] = {
             **AGREED,
             "clock": "20:30",
-            "period": None,
+            "period": "24h",
+            "clock_quote": "20:30",
             "period_quote": None,
         }
         self.now = datetime(2030, 1, 1, 22, 30, tzinfo=UTC)
@@ -60,29 +62,25 @@ class Scheduling(Dialogue):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         if request.method == "POST":
             body = json.loads(await request.aread())
-            tools = [t["function"]["name"] for t in body.get("tools", [])]
-            if "schedule_trial_lesson" in tools:
+            if body["messages"][0]["content"].startswith("Проверь"):
+                return await super().handle_async_request(request)
+            if body.get("response_format"):
                 assert self.now.isoformat() in body["messages"][0]["content"]
-                text = next(
-                    m["content"]
-                    for m in reversed(body["messages"])
-                    if m["role"] == "user"
-                )
+                text = body["messages"][-1]["content"]
                 if text in self.choices:
-                    self.requests.append(body)
-                    args = self.choices[text]
-                    call = {
-                        "index": 0,
-                        "id": "call_trial",
-                        "type": "function",
-                        "function": {
-                            "name": "schedule_trial_lesson",
-                            "arguments": json.dumps(args),
-                        },
-                    }
-                    return self.stream(
-                        {"role": "assistant", "tool_calls": [call]}, "tool_calls"
-                    )
+                    self.reports.setdefault(text, {})["schedule"] = self.choices[text]
+            elif "Запись не создана." in body["messages"][0]["content"]:
+                self.requests.append(body)
+                assert not body.get("tools")
+                if "Неизвестно, утро или вечер" in body["messages"][0]["content"]:
+                    reply = "Семь — это утро или вечер?"
+                elif "Неизвестен часовой пояс" in body["messages"][0]["content"]:
+                    reply = "А в каком часовом поясе?"
+                elif "Сейчас начать звонок нельзя" in body["messages"][0]["content"]:
+                    reply = "Сейчас из чата начать нельзя. Когда удобно позже?"
+                else:
+                    reply = "Уточни, пожалуйста, дату, время и часовой пояс?"
+                return self.stream({"role": "assistant", "content": reply}, "stop")
         return await super().handle_async_request(request)
 
 
@@ -170,10 +168,9 @@ def test_only_the_original_final_ack_completes_onboarding(
             for t in req.get("tools", [])
         )
         send(api, "2", GOAL)
-        assert [t["function"]["name"] for t in dialogue.requests[-1]["tools"]] == [
-            "schedule_trial_lesson"
-        ]
-        assert "утро или вечер" in send(api, "3", CHOICE)
+        assert not dialogue.requests[-1].get("tools")
+        assert '"trial": "consented"' in dialogue.requests[-1]["messages"][0]["content"]
+        assert send(api, "3", CHOICE) == "Семь — это утро или вечер?"
         assert "часовом поясе" in send(api, "zone", "вечером")
         assert not core.commands
         text = send(api, "4", EVENING, acknowledge=False)
@@ -349,7 +346,7 @@ def test_tomorrow_survives_midnight_and_restart() -> None:
     with app(core, dialogue) as api:
         send(api, "1", GOAL)
         send(api, "2", REQUEST)
-        assert "утро или вечер" in send(api, "3", CHOICE)
+        assert send(api, "3", CHOICE) == "Семь — это утро или вечер?"
         assert not core.commands
 
     dialogue = Scheduling()
@@ -381,8 +378,11 @@ def test_inferred_period_cannot_shift_a_quoted_clock(
     text = f"завтра в {clock} по Москве"
     dialogue.choices[text] = {
         **AGREED,
-        "clock": clock,
-        "period": period,
+        "clock": "07:00" if clock == "7" else clock,
+        "clock_quote": clock,
+        "period": "24h"
+        if period is None or (period == "pm" and clock in ("19:00", "19:30"))
+        else period,
         "period_quote": quote,
     }
     with app(core, dialogue) as api:
@@ -404,3 +404,106 @@ def test_inferred_period_cannot_shift_a_quoted_clock(
                 "19:30": "2030-01-03T16:30:00Z",
             }[expected]
         )
+
+
+@pytest.mark.parametrize(
+    "event",
+    ["accepted", "unknown", "no_ack", "expired", "changed", "legacy", "refused"],
+)
+def test_only_confirm_the_exact_delivered_time_after_restart(
+    db: psycopg.Connection, event: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from . import test_onboarding
+
+    invitation = "Тогда не обязательно искать слабое место заранее) Давай попробуем пообщаться на пробном уроке?"
+    proposal = "Подойдёт 2 января в 18:00 по Москве?"
+    core, dialogue = TrialAPI(), Scheduling()
+    core.profile.update(
+        self_reported_cefr="A2",
+        self_reported_skills=[
+            dict(skill="speaking", assessment="weakness", description="говорить трудно")
+        ],
+    )
+    monkeypatch.setattr(test_onboarding, "OFFER", invitation)
+    dialogue.proposals[proposal] = dict(
+        proposed_at="2030-01-02T18:00:00+03:00", proposed_zone="Europe/Moscow"
+    )
+    dialogue.inspections.update({invitation: "trial", proposal: "confirm_time"})
+    dialogue.reports.update(
+        {
+            "да давай": {"trial_intent": "accept", "trial_quote": "да давай"},
+            "18 00 мск": {
+                "schedule": dict(
+                    clock="18:00",
+                    clock_quote="18 00",
+                    period="24h",
+                    timezone="Europe/Moscow",
+                    zone_quote="мск",
+                )
+            },
+            "да": {"confirm_time_quote": "да"},
+            "не надо": {
+                "trial_intent": "decline",
+                "trial_quote": "не надо",
+                "confirm_time_quote": "не надо",
+            },
+        }
+    )
+    dialogue.readings.update(
+        {
+            "можно сейчас?": {"act": "now"},
+            "да": {"time": "confirm"},
+            "не надо": {"time": "confirm"},
+        }
+    )
+    with app(core, dialogue) as api:
+        assert send(api, "1", GOAL) == invitation
+        assert "часовом поясе" in send(api, "2", "да давай")
+        assert (
+            send(api, "3", "можно сейчас?")
+            == "Сейчас из чата начать нельзя. Когда удобно позже?"
+        )
+        dialogue.replies["18 00 мск"] = proposal
+        assert (
+            send(api, "4", "18 00 мск", acknowledge=event not in ("unknown", "no_ack"))
+            == proposal
+        )
+        assert not core.commands
+        assert db.execute("""SELECT question_topic,proposed_at,proposed_zone FROM agent.messages
+            WHERE question_topic='confirm_time'""").fetchall() == [
+            ("confirm_time", datetime(2030, 1, 2, 15, tzinfo=UTC), "Europe/Moscow")
+        ]
+        if event == "unknown":
+            receipt = accepted(api.get(URL + "/4").json())
+            assert (
+                api.post(
+                    ACK,
+                    json=receipt | {"outcome": "unknown", "external_message_id": None},
+                ).status_code
+                == 200
+            )
+        elif event == "expired":
+            dialogue.now = datetime(2030, 1, 2, 15, tzinfo=UTC)
+        elif event == "changed":
+            db.execute(
+                "UPDATE agent.messages SET body='Удобен такой формат?' WHERE question_topic='confirm_time'"
+            )
+        elif event == "legacy":
+            db.execute(
+                "UPDATE agent.messages SET question_topic=NULL,question_digest=NULL,proposed_at=NULL,proposed_zone=NULL WHERE question_topic='confirm_time'"
+            )
+    with app(core, dialogue) as api:
+        answer = "не надо" if event == "refused" else "да"
+        reply = send(api, "5", answer)
+        calls = len(dialogue.checks)
+        assert send(api, "5", answer) == reply and len(dialogue.checks) == calls
+        if event == "accepted":
+            assert "02.01.2030 в 18:00 (Europe/Moscow)" in reply
+            assert api.get(URL + "/5").json()["final_message_id"]
+            send(api, "6", "да")
+            (command,) = core.commands
+            assert command["starts_at"] == "2030-01-02T15:00:00Z"
+        else:
+            assert (
+                not core.commands and not api.get(URL + "/5").json()["final_message_id"]
+            )

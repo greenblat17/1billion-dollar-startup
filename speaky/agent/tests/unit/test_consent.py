@@ -91,7 +91,10 @@ def test_information_and_refusal_do_not_grant_consent(
     ],
 )
 def test_direct_requests_can_be_questions(text: str, quote: str) -> None:
-    assert trial_decision("intro", text, "request", quote) == "consented"
+    assert (
+        trial_decision("intro", text, "request", quote, verified="request")
+        == "consented"
+    )
 
 
 @pytest.mark.parametrize(
@@ -111,10 +114,12 @@ def test_direct_requests_can_be_questions(text: str, quote: str) -> None:
     ],
 )
 def test_accept_needs_a_delivered_offer(text: str) -> None:
-    assert trial_decision("intro", text, "accept", text) is None
-    assert trial_decision("offered", text, "accept", text) is None
+    assert trial_decision("intro", text, "accept", text, verified="accept") is None
+    assert trial_decision("offered", text, "accept", text, verified="accept") is None
     assert (
-        trial_decision("offered", text, "accept", text, reply_to_offer=True)
+        trial_decision(
+            "offered", text, "accept", text, reply_to_offer=True, verified="accept"
+        )
         == "consented"
     )
 
@@ -150,7 +155,10 @@ def test_request_needs_a_trial_and_an_action(text: str) -> None:
     ],
 )
 def test_optional_topic_refusal_allows_separate_request(reply: str) -> None:
-    assert trial_decision("intro", reply, "request", reply) == "consented"
+    assert (
+        trial_decision("intro", reply, "request", reply, verified="request")
+        == "consented"
+    )
 
 
 @pytest.mark.parametrize(
@@ -194,7 +202,14 @@ def test_zoned_acceptance_requires_offer(reply: str) -> None:
     for quote in (reply, reply.split(",")[0]):
         assert trial_decision("intro", reply, "accept", quote) is None
         assert (
-            trial_decision("offered", reply, "accept", quote, reply_to_offer=True)
+            trial_decision(
+                "offered",
+                reply,
+                "accept",
+                quote,
+                reply_to_offer=True,
+                verified="accept",
+            )
             == "consented"
         )
 
@@ -238,7 +253,9 @@ def test_zoned_acceptance_requires_offer(reply: str) -> None:
 def test_stitched_quote_requires_an_exact_final_stop_sentence(
     text: str, quote: str, stop: bool
 ) -> None:
-    assert trial_decision("intro", text, "stop", quote) == ("stopped" if stop else None)
+    assert trial_decision("intro", text, "stop", quote) is None
+    if stop:
+        assert trial_decision("intro", text, "stop", text) == "stopped"
     for intent in ("request", "accept", "resume"):
         assert (
             trial_decision("offered", text, intent, quote, reply_to_offer=True) is None
@@ -262,4 +279,24 @@ def test_stitched_quote_requires_an_exact_final_stop_sentence(
 def test_explicit_trial_refusal_overrides_exercise_label(
     text: str, quote: str, expected: str | None
 ) -> None:
-    assert trial_decision("offered", text, "decline_exercise", quote) == expected
+    checked: TrialIntent = "decline_exercise"
+    if text == "Пробный урок не хочу, спасибо. Дай фразу.":
+        checked = "decline"
+    elif text == "Не хочу на пробный. Остановись.":
+        checked = "stop"
+    assert (
+        trial_decision("offered", text, checked, quote, verified="decline_exercise")
+        == expected
+    )
+
+
+@pytest.mark.parametrize("intent", ["accept", "request"])
+def test_two_consistent_classifications_still_require_a_real_quote(
+    intent: TrialIntent,
+) -> None:
+    assert (
+        trial_decision(
+            "offered", "Я уточню", intent, "да", verified=intent, reply_to_offer=True
+        )
+        is None
+    )

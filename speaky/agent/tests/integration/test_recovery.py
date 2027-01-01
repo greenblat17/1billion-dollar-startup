@@ -11,7 +11,7 @@ from starlette.types import Receive, Scope, Send
 
 from speaky_agent.domain.ids import MessageID
 from speaky_agent.domain.profile import StudentContext
-from speaky_agent.domain.turn import Batch, Claim, Completed, Output, Start
+from speaky_agent.domain.turn import Batch, Claim, Completed, Output, Reply, Start
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
@@ -37,7 +37,7 @@ def interrupted_request(database: str, stage: str, pipe: Connection) -> None:
             context: StudentContext,
             incoming: Start | Batch,
             onboarding: Onboarding,
-        ) -> list[str]:
+        ) -> list[Reply]:
             pipe.send("model")
             if stage == "running":
                 await asyncio.Event().wait()

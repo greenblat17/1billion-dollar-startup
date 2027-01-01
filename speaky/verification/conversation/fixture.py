@@ -6,9 +6,10 @@ import secrets
 import ssl
 import sys
 import tempfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -52,9 +53,19 @@ class Lab:
                 raise RuntimeError("Missing synthetic student")
             return row[0]
 
-    async def turn(self, student: str, text: str, model: Model) -> dict[str, object]:
+    async def turn(
+        self,
+        student: str,
+        text: str,
+        model: Model,
+        *,
+        now: Callable[[], datetime] | None = None,
+        deliver: Callable[[str], Awaitable[str]] | None = None,
+    ) -> dict[str, object]:
         runtime = build_runtime(
-            PostgresTurnRepository(self.agent, lease=TURN_TIMEOUT + IO_TIMEOUT),
+            PostgresTurnRepository(
+                self.agent, lease=TURN_TIMEOUT + IO_TIMEOUT, **({"now": now} if now else {})
+            ),
             core=self.core,
             model=model,
             timeout=TURN_TIMEOUT,
@@ -83,7 +94,7 @@ class Lab:
                 message_id=reply.message_id,
                 delivery_id=DeliveryID(str(uuid4())),
                 outcome="accepted",
-                external_message_id=str(uuid4()),
+                external_message_id=await deliver(reply.text) if deliver else str(uuid4()),
                 workflow_instance_id=reply.workflow_instance_id,
             )
             if await acknowledge(receipt) != receipt:
@@ -117,6 +128,13 @@ class Lab:
             "turn_id": str(result.turn_id),
             "lesson": lesson is not None,
             "booking": asdict(lesson) if lesson else None,
+            "messages": [reply.text for reply in result.messages],
+            "question_topics": [
+                getattr(getattr(reply, "question", None), "topic", None) for reply in result.messages
+            ],
+            "final_message_id": next(
+                (reply.message_id for reply in result.messages if reply.workflow_instance_id), None
+            ),
             "message_ids": [reply.message_id for reply in result.messages],
         }
 

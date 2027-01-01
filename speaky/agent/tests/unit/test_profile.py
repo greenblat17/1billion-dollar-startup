@@ -2,16 +2,17 @@ from dataclasses import asdict
 
 import pytest
 
-from speaky_agent.domain.history import HistoryItem
+from speaky_agent.domain.history import HistoryItem, Question
 from speaky_agent.domain.profile import (
     Observation,
     Profile,
     SelfAssessment,
     StudentContext,
-    explicit_level_skip,
     profile_changes,
-    standalone_skill_refusal,
 )
+from speaky_agent.runtimes.livekit.onboarding import Facts, ReportedSkill
+
+from .dialogue import state_for
 
 
 @pytest.mark.parametrize(
@@ -40,6 +41,16 @@ def test_level_requires_an_explicit_report(
         Profile(None, None),
         text,
         level=level,
+        level_quote={
+            "У меня английский с нуля": "с нуля",
+            "Мой уровень c2": "c2",
+            "Закончила курс, сейчас примерно а2": "а2",
+            "У меня В1, хочу B2": "В1",
+            "У сестры А2, у меня B1": "B1",
+            "Сейчас С1": "С1",
+            "Группа А12": "А12",
+            "У меня В1": "В1",
+        }.get(text),
         experience=None,
         skills=[],
         corrections=[],
@@ -55,6 +66,7 @@ def test_self_assessment_keeps_the_experience_quote_and_computed_level() -> None
         profile,
         text,
         level="A2",
+        level_quote="А2",
         experience="Занималась в группе А2",
         skills=[],
         corrections=[],
@@ -103,7 +115,23 @@ def test_skill_correction_keeps_other_observations_and_rejects_invented_quotes()
     ],
 )
 def test_level_skip_requires_a_scoped_answer(text: str, expected: str | None) -> None:
-    assert explicit_level_skip(text) == expected
+    reading = {
+        "Уровень не знаю. Можно без этого?": {
+            "unknown": ["level"],
+            "skip_quote": "Уровень не знаю",
+        },
+        "Не хочу оценивать свой уровень.": {
+            "declined": ["level"],
+            "skip_quote": "Не хочу оценивать свой уровень",
+        },
+        "I won't guess my level.": {
+            "declined": ["level"],
+            "skip_quote": "I won't guess my level",
+        },
+    }
+    state = state_for(text, **reading.get(text, {}))
+    _, answer = state.answer(Facts())
+    assert answer.outcomes.get("level") == expected
 
 
 @pytest.mark.parametrize(
@@ -123,19 +151,25 @@ def test_skill_may_quote_verbatim_words_but_may_not_invent_them(
     expected: str | None,
 ) -> None:
     text = "В меню всё понятно. А поменять заказ вслух не могу."
-    changes = profile_changes(
-        Profile(None, "для поездок"),
-        text,
-        level=None,
-        experience=None,
-        skills=[Observation("speaking", "weakness", reported)],
-        corrections=[],
-        outcomes={},
-    )
-    if expected is None:
-        assert not changes
-    else:
-        assert changes == {
+    state = state_for(text)
+
+    def report(description: str) -> Facts:
+        return Facts(
+            skills=[
+                ReportedSkill(
+                    skill="speaking", assessment="weakness", description=description
+                )
+            ]
+        )
+
+    candidate = report(reported)
+    assert state.needs_quotes(candidate)
+    assert not state.answer(candidate)[1].changes
+    if expected is not None:
+        repaired = report("Поменять заказ вслух не могу")
+        assert repaired.skill_labels == candidate.skill_labels
+        assert not state.needs_quotes(repaired)
+        assert state.answer(repaired)[1].changes == {
             "self_reported_skills": [
                 asdict(Observation("speaking", "weakness", expected))
             ]
@@ -182,16 +216,17 @@ def test_skill_may_quote_verbatim_words_but_may_not_invent_them(
 def test_listening_evidence_distinguishes_spoken_and_written_context(
     text: str, reported: str, supported: bool
 ) -> None:
-    changes = profile_changes(
-        Profile(None, "для поездок"),
-        text,
-        level=None,
-        experience=None,
-        skills=[Observation("listening", "strength", reported)],
-        corrections=[],
-        outcomes={},
+    state = state_for(text, rejected_skills=[] if supported else [0])
+    _, answer = state.answer(
+        Facts(
+            skills=[
+                ReportedSkill(
+                    skill="listening", assessment="strength", description=reported
+                )
+            ]
+        )
     )
-    assert bool(changes) is supported
+    assert bool(answer.changes) is supported
 
 
 @pytest.mark.parametrize(
@@ -207,14 +242,16 @@ def test_listening_evidence_distinguishes_spoken_and_written_context(
 def test_missing_quote_does_not_turn_other_answers_into_skill_refusal(
     reply: str,
 ) -> None:
-    assert not standalone_skill_refusal(reply, {"weakness": "asked"})
+    _, answer = state_for(reply).answer(Facts(declined=["weakness"]))
+    assert not answer.outcomes
 
 
 def test_declining_skills_preserves_reported_strength_and_other_topics() -> None:
-    assert standalone_skill_refusal(
-        "Я не хочу обсуждать свои навыки!",
-        {"weakness": "asked", "strength": "answered", "experience": "asked"},
-    ) == {"weakness": "declined"}
+    text = "Я не хочу обсуждать свои навыки!"
+    state = state_for(text, declined=["weakness"], skip_quote=text)
+    state.events.update({"strength": "answered", "experience": "asked"})
+    _, answer = state.answer(Facts())
+    assert answer.outcomes == {"weakness": "declined"}
 
 
 @pytest.mark.parametrize(
@@ -230,11 +267,12 @@ def test_declining_skills_preserves_reported_strength_and_other_topics() -> None
 def test_acknowledgement_does_not_hide_new_facts_or_answers(
     answer: str, reply: str, acknowledgement: bool
 ) -> None:
-    context = StudentContext(
-        Profile(None, "для работы"),
-        (HistoryItem("user", "Ты ИИ?"), HistoryItem("assistant", answer)),
+    state = state_for(reply, act="acknowledgement" if acknowledgement else "ordinary")
+    state.events["weakness"] = "asked"
+    state.context = StudentContext(
+        state.profile, (HistoryItem("user", "Ты ИИ?"), HistoryItem("assistant", answer))
     )
-    assert context.acknowledges_answer(reply) is acknowledgement
+    assert state.step == (("weakness",) if acknowledgement else ("strength",))
 
 
 @pytest.mark.parametrize(
@@ -311,15 +349,24 @@ def test_word_retrieval_while_speaking_is_not_two_separate_observations(
 def test_a_learning_goal_is_not_a_skill_assessment(
     text: str, quote: str, expected: str | None
 ) -> None:
-    changes = profile_changes(
-        Profile(None, "для учёбы"),
-        text,
-        level=None,
-        experience=None,
-        skills=[Observation("listening", "weakness", quote)],
-        corrections=[],
-        outcomes={},
-    )
+    candidates = [
+        ReportedSkill(skill="listening", assessment="weakness", description=quote)
+    ]
+    # Only the independently grounded difficulty survives a rejected goal quotation.
+    rejected = [0]
+    if text == "Хочу подтянуть аудирование, потому что теряю нить лекции":
+        candidates.append(
+            ReportedSkill(
+                skill="listening",
+                assessment="weakness",
+                description="теряю нить лекции",
+            )
+        )
+    elif text == "Хочу улучшить речь. Не понимаю собеседника на слух":
+        rejected = []
+    state = state_for(text, rejected_skills=rejected)
+    _, answer = state.answer(Facts(skills=candidates))
+    changes = answer.changes
     if expected is None:
         assert not changes
     else:
@@ -331,26 +378,30 @@ def test_a_learning_goal_is_not_a_skill_assessment(
 
 
 def test_wanting_to_improve_is_not_evidence_of_strength_either() -> None:
-    assert not profile_changes(
-        Profile(None, "для учёбы"),
-        "Хочу подтянуть аудирование",
-        level=None,
-        experience=None,
-        skills=[Observation("listening", "strength", "аудирование")],
-        corrections=[],
-        outcomes={},
+    state = state_for("Хочу подтянуть аудирование", rejected_skills=[0])
+    _, answer = state.answer(
+        Facts(
+            skills=[
+                ReportedSkill(
+                    skill="listening", assessment="strength", description="аудирование"
+                )
+            ]
+        )
     )
+    assert not answer.changes
 
 
 def test_a_loss_interrupts_an_old_invitation_even_without_a_new_question() -> None:
     context = StudentContext(
         Profile(None, "для общения"),
         (
-            HistoryItem("assistant", "Хочешь на пробный урок?", invited_to_trial=True),
+            HistoryItem(
+                "assistant", "Хочешь на пробный урок?", question=Question("trial")
+            ),
             HistoryItem("user", "Мама моей подруги скончалась."),
             HistoryItem("assistant", "Мне очень жаль."),
         ),
         trial="offered",
     )
     assert not context.can_accept_short_reply
-    assert context.support_after_loss("Запиши меня на пробный урок") is None
+    assert context.last_question is None

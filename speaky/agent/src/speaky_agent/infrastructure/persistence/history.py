@@ -1,14 +1,15 @@
-import json
 from dataclasses import dataclass
+from hashlib import sha256
+from typing import get_args
 
 from speaky_agent.domain.history import (
-    ConversationItem,
     HistoryItem,
-    ToolExchange,
-    invitation_topic,
+    Question,
+    QuestionTopic,
 )
 from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.profile import QuestionStatus, Topic, TrialState
+from speaky_agent.domain.trial import Schedule
 
 from .database import Database
 
@@ -19,12 +20,11 @@ class PostgresHistoryRepository:
 
     async def history(
         self, student_id: StudentID
-    ) -> tuple[list[ConversationItem], dict[Topic, QuestionStatus], TrialState]:
+    ) -> tuple[list[HistoryItem], dict[Topic, QuestionStatus], TrialState]:
         async with self.database.transaction() as db:
             rows = await db.execute(
-                """SELECT m.role, m.body, t.received_at, t.id, t.goal_call_id, t.goal_category, t.goal_outcome,
-                          t.profile_call_id, t.profile_arguments, t.profile_outcome,
-                          t.profile_operation_id, t.question_outcomes, t.asked_topics, t.trial_decision,
+                """SELECT m.role, m.body, t.received_at, t.question_outcomes, t.asked_topics, t.trial_decision,
+                          m.question_topic,m.question_digest,m.proposed_at,m.proposed_zone,
                           row_number() OVER (PARTITION BY t.id, m.role ORDER BY m.sequence_no DESC)
                    FROM agent.messages m JOIN agent.text_turns t ON t.id=m.turn_id
                    WHERE t.student_id=%s AND (m.role='user' OR m.delivery_status='accepted')
@@ -35,48 +35,49 @@ class PostgresHistoryRepository:
                    ORDER BY m.sequence_no""",
                 (student_id,),
             )
-            history: list[ConversationItem] = []
+            history: list[HistoryItem] = []
             events: dict[Topic, QuestionStatus] = {}
             trial: TrialState = "intro"
             for (
                 role,
                 text,
                 received_at,
-                key,
-                call_id,
-                category,
-                outcome,
-                profile_call,
-                arguments,
-                profile_outcome,
-                profile_id,
                 outcomes,
                 topics,
                 decision,
+                topic,
+                digest,
+                proposed_at,
+                proposed_zone,
                 position,
             ) in await rows.fetchall():
                 if role == "assistant":
-                    # Legacy turns stored planned topics. Never promote one to
-                    # the newer practice invitation just because its text fits.
-                    invitation = invitation_topic(text)
-                    invited = invitation is not None and topics == [invitation]
                     question = None
-                    if invited:
-                        trial = "offered"
-                    elif "?" in text:
-                        for topic in topics:
-                            if topic not in ("trial", "trial_practice"):
-                                events.setdefault(topic, "asked")
-                                if len(topics) == 1:
-                                    question = topic
-                    history.append(
-                        HistoryItem(
-                            role,
-                            text,
-                            invited_to_trial=invited,
-                            profile_question=question,
+                    if (
+                        topic in get_args(QuestionTopic)
+                        and digest == sha256(text.encode()).digest()
+                    ):
+                        proposal = (
+                            Schedule(proposed_at, proposed_zone)
+                            if proposed_at
+                            else None
                         )
-                    )
+                        candidate = Question(topic, proposal)
+                        if candidate.asked_topics == topics:
+                            question = candidate
+                            if topic in ("trial", "trial_practice") and trial in (
+                                "intro",
+                                "offered",
+                            ):
+                                trial = "offered"
+                            elif topic in (
+                                "experience",
+                                "level",
+                                "strength",
+                                "weakness",
+                            ):
+                                events.setdefault(topic, "asked")
+                    history.append(HistoryItem(role, text, question=question))
                     continue
                 history.append(HistoryItem(role, text, received_at))
                 if position != 1:
@@ -84,25 +85,4 @@ class PostgresHistoryRepository:
                 events.update(outcomes)
                 if decision is not None:
                     trial = decision
-                if profile_call:
-                    history.append(
-                        ToolExchange(
-                            profile_call,
-                            profile_id or key,
-                            "record_profile",
-                            arguments,
-                            outcome in (None, "confirmed")
-                            and profile_outcome in (None, "confirmed"),
-                        )
-                    )
-                elif call_id:
-                    history.append(
-                        ToolExchange(
-                            call_id,
-                            key,
-                            "save_goal",
-                            json.dumps({"category": category}),
-                            outcome == "confirmed",
-                        )
-                    )
             return history, events, trial

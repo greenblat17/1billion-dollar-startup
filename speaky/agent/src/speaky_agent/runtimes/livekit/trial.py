@@ -1,18 +1,34 @@
-import re
 from collections.abc import Callable
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal
 
-from livekit.agents import function_tool
+from pydantic import BaseModel, ConfigDict
 
-from speaky_agent.domain.history import HistoryItem
-from speaky_agent.domain.profile import StudentContext
+from speaky_agent.domain.profile import StudentContext, source_quote
 from speaky_agent.domain.trial import Schedule, resolve_schedule
 
-CLARIFY_TIME = "Можно уточнить дату, время в 24-часовом формате и часовой пояс?"
+
+class TimeIssue(StrEnum):
+    INVALID = "Дата, время или часовой пояс не подтверждены"
+    PERIOD = "Неизвестно, утро или вечер"
+    ZONE = "Неизвестен часовой пояс"
+    NOW = "Сейчас начать звонок нельзя. Попроси выбрать будущее время и указать часовой пояс. Нет данных о занятости или свободных слотах"
 
 
-class TrialTool:
+class TimeChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    clock: str
+    clock_quote: str
+    period: Literal["am", "pm", "24h", "ambiguous"]
+    period_quote: str | None = None
+    day: str | None = None
+    day_quote: str | None = None
+    timezone: str | None = None
+    zone_quote: str | None = None
+
+
+class TrialTime:
     def __init__(
         self,
         now: Callable[[], datetime],
@@ -22,115 +38,81 @@ class TrialTool:
         received_at: datetime,
     ) -> None:
         self.now = now
-        self.text = text.casefold()
+        self.text = text
+        self.received_at = received_at
         self.student = [
-            (item.text.casefold(), item.received_at)
+            (item.text, item.received_at)
             for item in context.history
-            if isinstance(item, HistoryItem) and item.role == "user"
-        ] + [(self.text, received_at)]
-        self.choice: Schedule | str | None = None
-
-    def _quoted(self, quote: str) -> bool:
-        return bool(quote.strip()) and any(
-            quote.casefold() in text for text, _ in self.student
+            if item.role == "user"
+        ] + [(text, received_at)]
+        self.proposal: Schedule | None = None
+        self.previous = (
+            context.last_question.proposal if context.last_question else None
         )
 
-    def _period_matches(self, period: Literal["am", "pm"], quote: str) -> bool:
-        # A quoted number or city proves nothing about the choice of half-day.
-        fragment = quote.strip().casefold()
-        if not fragment:
-            return False
-        marker = re.compile(
-            r"(?<![a-zа-яё])(?:(?P<am>утр(?:о|а|ом)|ночи|ночью|morning|a\.?m\.?)"
-            r"|(?P<pm>вечер(?:а|ом)?|дн[её]м|дня|afternoon|evening|p\.?m\.?))(?!\w)"
-        )
-        quoted = re.compile(rf"(?<![a-zа-яё]){re.escape(fragment)}(?!\w)")
-        # Check the whole latest answer so a partial quote cannot select
-        # one of two alternatives or revive a superseded choice.
-        for text, _ in reversed(self.student):
-            markers = list(marker.finditer(text))
-            if not markers:
-                continue
-            if len(markers) != 1 or markers[0].lastgroup != period:
-                return False
-            token = markers[0]
-            if re.search(r"\b(?:не|not|i)\s+$", text[: token.start()]):
-                return False
-            return any(
-                match.start() <= token.start() and token.end() <= match.end()
-                for match in quoted.finditer(text)
-            )
-        return False
-
-    def _day_sources(self, quote: str) -> tuple[datetime | None, ...]:
-        if not quote.strip():
+    def sources(self, quote: str | None) -> tuple[datetime | None, ...]:
+        if not quote:
             return ()
-        pattern = re.compile(rf"(?<!\w){re.escape(quote.casefold())}(?!\w)")
-        return tuple(stamp for text, stamp in self.student if pattern.search(text))
+        return tuple(stamp for text, stamp in self.student if source_quote(text, quote))
 
-    @function_tool
-    async def schedule_trial_lesson(
-        self,
-        day: str,
-        day_quote: str,
-        clock: str,
-        timezone: str,
-        zone_quote: str,
-        period: Literal["am", "pm"] | None = None,
-        period_quote: str | None = None,
-    ) -> str:
-        """Request the agreed trial. Only after a student specifies a definite time and zone.
+    def confirm(self, quote: str) -> Schedule | TimeIssue:
+        if (
+            self.previous
+            and source_quote(self.text, quote)
+            and self.previous.starts_at > self.now()
+        ):
+            return self.previous
+        return TimeIssue.INVALID
 
-        Args:
-            day: today or tomorrow for relative dates, otherwise YYYY-MM-DD.
-            day_quote: Exact student quote for the date, e.g. завтра.
-            clock: Verbatim numeric clock from the student, e.g. 7 or 19:30. Do not convert 7 to 19.
-            timezone: IANA name for the student's explicit city or zone.
-            zone_quote: Exact student quote identifying their city or timezone.
-            period: am or pm only for an explicit morning/evening with 12-hour time.
-            period_quote: Exact student words for am or pm, e.g. вечером.
-        """
-        if (
-            period is None
-            and re.fullmatch(r"[0-9]{2}", clock)
-            and re.search(rf"(?<![\d:]){clock}:00(?![\d:])", self.text)
+    def resolve(self, choice: TimeChoice) -> Schedule | TimeIssue:
+        if not self.sources(choice.clock_quote):
+            return TimeIssue.INVALID
+        if choice.period == "ambiguous":
+            return TimeIssue.PERIOD
+        period = choice.period if choice.period in ("am", "pm") else None
+        if period and (
+            not self.sources(choice.period_quote)
+            or choice.period_quote
+            in (choice.clock_quote, choice.zone_quote, choice.day_quote)
         ):
-            clock += ":00"
-        # A redundant PM can be dropped only when the quoted clock itself
-        # already encodes that exact afternoon time. Never shift 07:00 to 19:00.
-        if (
-            period == "pm"
-            and period_quote == clock
-            and re.fullmatch(r"(?:1[3-9]|2[0-3]):[0-5][0-9]", clock)
-        ):
-            period = None
-        sources = self._day_sources(day_quote)
-        relative = re.findall(
-            r"\b(завтра|tomorrow|сегодня|today)\b", day_quote.casefold()
-        )
-        if self.choice is not None or len(relative) > 1:
-            self.choice = CLARIFY_TIME
-        elif not sources or not any(
-            re.search(rf"(?<![\d:]){re.escape(clock)}(?![\d:])", text)
-            for text, _ in self.student
-        ):
-            self.choice = CLARIFY_TIME
-        elif period and not self._period_matches(period, period_quote or ""):
-            self.choice = "Это утро или вечер?"
-        elif not self._quoted(zone_quote):
-            self.choice = "В каком часовом поясе указано время? Можно назвать город."
-        elif not any(
-            q and q.casefold() in self.text
-            for q in (day_quote, clock, zone_quote, period_quote)
-        ):
-            self.choice = CLARIFY_TIME
-        else:
-            if relative:
-                day = "tomorrow" if relative[0] in ("завтра", "tomorrow") else "today"
-            self.choice = (
-                resolve_schedule(
-                    self.now(), day, clock, timezone, period, quoted_at=sources
-                )
-                or CLARIFY_TIME
+            return TimeIssue.PERIOD
+        if not choice.timezone or not self.sources(choice.zone_quote):
+            return TimeIssue.ZONE
+        if not any(
+            q and source_quote(self.text, q)
+            for q in (
+                choice.day_quote,
+                choice.clock_quote,
+                choice.zone_quote,
+                choice.period_quote if period else None,
             )
-        return "Выбор времени передан на проверку."
+        ):
+            return TimeIssue.INVALID
+        now = self.now()
+        if choice.day is None and choice.day_quote is None:
+            for day in ("today", "tomorrow"):
+                self.proposal = resolve_schedule(
+                    now,
+                    day,
+                    choice.clock,
+                    choice.timezone,
+                    period,
+                    quoted_at=(self.received_at,),
+                )
+                if self.proposal:
+                    break
+            return TimeIssue.INVALID
+        sources = self.sources(choice.day_quote)
+        if not sources or not choice.day:
+            return TimeIssue.INVALID
+        return (
+            resolve_schedule(
+                now,
+                choice.day,
+                choice.clock,
+                choice.timezone,
+                period,
+                quoted_at=sources,
+            )
+            or TimeIssue.INVALID
+        )

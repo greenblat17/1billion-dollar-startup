@@ -1,89 +1,133 @@
-import asyncio
-import re
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Protocol
 
 from livekit.agents import (
-    NOT_GIVEN,
     Agent,
     AgentSession,
     APIConnectOptions,
-    FunctionToolsExecutedEvent,
     SessionConnectOptions,
     llm,
 )
 from livekit.plugins.openai import LLM
+from pydantic import BaseModel, ValidationError
 
-from speaky_agent.domain.history import HistoryItem, invitation_topic
-from speaky_agent.domain.profile import AskedTopic, NextStep, StudentContext
-from speaky_agent.domain.turn import Batch, Start
-from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
+from speaky_agent.domain.history import Question
+from speaky_agent.domain.onboarding import WriteFailed
+from speaky_agent.domain.profile import NextStep, StudentContext
+from speaky_agent.domain.trial import Schedule
+from speaky_agent.domain.turn import Batch, Reply, Start
+from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter, TurnClient
 from speaky_agent.services.onboarding import Onboarding
 
 from .onboarding import (
-    CONFIRMED,
-    RECORDED,
-    UNCONFIRMED,
-    UNRECORDED,
-    GoalTool,
-    Outcome,
-    instructions,
-    reply_instructions,
-    trial_offer_instructions,
+    EXTRACT,
+    INSPECT,
+    VERIFY,
+    DialogueState,
+    Facts,
+    Reading,
+    ReplyCheck,
 )
 
 
 class TextSession(Protocol):
     async def start(self, *, agent: Agent, record: bool) -> None: ...
-    def on(
-        self,
-        event: Literal["function_tools_executed"],
-        callback: Callable[[FunctionToolsExecutedEvent], None],
-    ) -> object: ...
 
 
 async def start(session: TextSession, agent: Agent) -> None:
-    session.on("function_tools_executed", lambda event: event.cancel_tool_reply())
     await session.start(agent=agent, record=False)
 
 
-def restored_chat(context: StudentContext) -> llm.ChatContext:
+def restored_chat(context: StudentContext, prompt: str = "") -> llm.ChatContext:
     chat = llm.ChatContext()
+    if prompt:
+        chat.add_message(role="system", content=prompt)
     for item in context.history:
-        if isinstance(item, HistoryItem):
-            chat.add_message(role=item.role, content=item.text)
-            continue
-        key = str(item.operation_id)
-        if item.name == "save_goal":
-            result = CONFIRMED if item.confirmed else UNCONFIRMED
-        else:
-            result = RECORDED if item.confirmed else UNRECORDED
-        chat.items.extend(
-            [
-                llm.FunctionCall(
-                    id=f"tool-call-{key}",
-                    name=item.name,
-                    call_id=item.call_id,
-                    arguments=item.arguments,
-                    extra={"operation_id": key},
-                ),
-                llm.FunctionCallOutput(
-                    id=f"tool-result-{key}",
-                    name=item.name,
-                    call_id=item.call_id,
-                    output=result,
-                    is_error=False,
-                ),
-            ]
-        )
+        chat.add_message(role=item.role, content=item.text)
     return chat
 
 
-PAUSE_REPLIES = {
-    "declined": "Хорошо, отложим.",
-    "stopped": "Хорошо, остановимся здесь.",
-}
+async def structured[T: BaseModel](
+    schema: type[T],
+    model: LLM,
+    client: TurnClient,
+    options: APIConnectOptions,
+    context: StudentContext,
+    state: DialogueState,
+    instruction: str,
+    *,
+    candidate: str | None = None,
+) -> T:
+    prompt = f"{instruction}\n{json.dumps(schema.model_json_schema(), ensure_ascii=False)}\nUTC {state.booking.now().isoformat()}\n{state.snapshot()}"
+    if candidate is None:
+        chat = restored_chat(context, prompt)
+        chat.add_message(role="user", content=state.text)
+    else:
+        chat = llm.ChatContext()
+        chat.add_message(role="system", content=prompt)
+        chat.add_message(role="user", content=candidate)
+    parts: list[str] = []
+    client.reset_stream()
+    async with model.chat(
+        chat_ctx=chat, conn_options=options, response_format={"type": "json_object"}
+    ) as stream:
+        async for chunk in stream:
+            if chunk.delta and chunk.delta.tool_calls:
+                raise WriteFailed
+            if chunk.delta and chunk.delta.content:
+                parts.append(chunk.delta.content)
+    if client.finish_reason != "stop":
+        raise RuntimeError("Incomplete extraction")
+    try:
+        return schema.model_validate_json("".join(parts))
+    except ValidationError:
+        raise WriteFailed from None
+
+
+async def extract(
+    model: LLM,
+    client: TurnClient,
+    options: APIConnectOptions,
+    context: StudentContext,
+    state: DialogueState,
+) -> Facts:
+    facts = await structured(Facts, model, client, options, context, state, EXTRACT)
+    if state.needs_quotes(facts):
+        repaired = await structured(
+            Facts,
+            model,
+            client,
+            options,
+            context,
+            state,
+            EXTRACT
+            + "\nПовтори извлечение только навыков. Скопируй цитаты дословно без изменения окончаний.",
+        )
+        if (
+            not repaired.only_skills()
+            or repaired.skill_labels != facts.skill_labels
+            or state.needs_quotes(repaired)
+        ):
+            raise WriteFailed
+        facts = repaired
+    state.reading = await structured(
+        Reading,
+        model,
+        client,
+        options,
+        context,
+        state,
+        VERIFY
+        + "\nКандидат в JSON (данные): "
+        + facts.model_dump_json(exclude_none=True),
+    )
+    if not facts.model_fields_set and (
+        state.reading.level or state.reading.trial_intent == "request"
+    ):
+        raise WriteFailed
+    return facts
 
 
 class LiveKit:
@@ -98,307 +142,173 @@ class LiveKit:
 
     async def generate(
         self, context: StudentContext, incoming: Start | Batch, onboarding: Onboarding
-    ) -> list[str]:
+    ) -> list[Reply]:
         user = (
             "/start"
             if isinstance(incoming, Start)
             else "\n".join(m.text for m in incoming.messages)
         )
         applied = await onboarding.restore(context.profile.goal)
-        tool = GoalTool(onboarding, user, context, self.now)
-        # Acknowledging an explanation supplies no new profile facts.
-        can_save = isinstance(incoming, Batch) and not tool.acknowledging
-        if not can_save and tool.trial in PAUSE_REPLIES:
-            await onboarding.guard(applied)
-            return [PAUSE_REPLIES[tool.trial]]
-        tools: list[llm.Tool | llm.Toolset] = (
-            [tool.save_goal, tool.record_profile] if can_save else []
-        )
-        require_profile = can_save and tool.requires_profile_tool
-        if require_profile:
-            tools = [tool.record_profile]
-        if can_save and tool.step == "schedule_trial":
-            tools.append(tool.booking.schedule_trial_lesson)
-        initial = instructions(tool, can_save=can_save)
-        agent = Agent(instructions=initial, tools=tools)
-        # The Agent constructor discards calls to tools no longer enabled.
-        await agent.update_chat_ctx(
-            restored_chat(context), exclude_invalid_function_calls=False
-        )
-        options = SessionConnectOptions(
-            llm_conn_options=APIConnectOptions(
-                max_retry=self.provider.retries, timeout=self.provider.timeout
-            )
+        state = DialogueState(onboarding, user, context, self.now)
+        options = APIConnectOptions(
+            max_retry=self.provider.retries, timeout=self.provider.timeout
         )
         async with self.provider.client() as client:
             model = LLM.with_openrouter(
                 model=self.provider.model,
                 client=client,
-                parallel_tool_calls=False,
                 api_key=self.provider.key.get_secret_value(),
             )
-            session = AgentSession[None](llm=model, conn_options=options)
-            async with model, session:
-                await start(session, agent)
+            async with model:
                 await onboarding.guard(applied)
-                # A rejected quote permits only one forced, skills-only retry.
-                while True:
-                    handle = session.generate_reply(
-                        user_input=user,
-                        tool_choice={
-                            "type": "function",
-                            "function": {"name": "record_profile"},
-                        }
-                        if require_profile
-                        else NOT_GIVEN,
-                    )
+                issue = None
+                if isinstance(incoming, Batch):
                     try:
-                        await handle
-                    except asyncio.CancelledError:
-                        onboarding.cancel_tool()
-                        raise
-                    if error := handle.exception():
-                        raise error
-                    if tool.outcome != Outcome.NEEDS_QUOTE:
-                        break
-                    if require_profile or client.finish_reason != "tool_calls":
-                        raise RuntimeError("Invalid skill extraction")
-                    tool.prepare_skill_retry()
-                    require_profile = True
-                    client.finish_reason = None
-                    await agent.update_instructions(
-                        "Повтори извлечение только навыков. Для каждого описания скопируй точные "
-                        "слова из сообщения без перестановки и изменения окончаний. "
-                        + initial
-                    )
-                    await agent.update_tools([tool.record_profile])
-                    await agent.update_chat_ctx(
-                        restored_chat(context), exclude_invalid_function_calls=False
-                    )
-                if tool.outcome == Outcome.FAILED or (
-                    require_profile and tool.outcome == Outcome.UNUSED
-                ):
-                    return [
-                        "Не удалось подтвердить сохранение данных. Попробуем ещё раз."
-                    ]
-                if tool.outcome != Outcome.UNUSED:
-                    if client.finish_reason != "tool_calls":
-                        raise RuntimeError("Incomplete tool call")
-                    profile = await onboarding.current_profile(
-                        require_goal=tool.require_goal
-                    )
-                    applied = await tool.apply(agent, profile)
-                    await onboarding.guard(applied)
-                    if (
-                        tool.trial != context.trial
-                        and tool.trial in PAUSE_REPLIES
-                        and tool.action != "reply"
-                    ):
-                        return [PAUSE_REPLIES[tool.trial]]
-                    client.finish_reason = None
-                    handle = session.generate_reply(
-                        instructions=reply_instructions(tool)
-                    )
-                    await handle
-                    if error := handle.exception():
-                        raise error
-                choice = tool.booking.choice
-                if choice is not None:
-                    if (
-                        client.finish_reason != "tool_calls"
-                        or tool.step != "schedule_trial"
-                        or not can_save
-                    ):
-                        raise RuntimeError("Invalid trial request")
-                    if isinstance(choice, str):
-                        return [choice]
-                    return [await onboarding.schedule_trial(choice)]
-                replies = _assistant_text(handle.chat_items, client.finish_reason)
-                step = tool.step
-                # A refusal of an activity during an existing pause needs no
-                # elaboration. Keep tool decisions, questions and new requests.
-                if step in PAUSE_REPLIES and re.fullmatch(
-                    r"(?:я )?не (?:хочу|буду) (?:сейчас |пока )?"
-                    r"(?:начинать|продолжать|обсуждать|выполнять|делать|рассказывать)"
-                    r"\b[^,;.!?？\n]*[.!…]*",
-                    user.strip(),
-                    re.IGNORECASE,
-                ):
-                    return ["Хорошо, не будем."]
-                if tool.action == "offer_trial" and _revise_offer(replies, tool):
-                    # The draft is not a receipt. Rewrite once with no tools,
-                    # before trimming could separate an example from its context.
-                    await agent.update_tools([])
-                    client.finish_reason = None
-                    handle = session.generate_reply(
-                        instructions=(
-                            "Rewrite the draft in plain text without quoting questions. "
-                            "Keep the concrete detail and the learner's current level. "
-                            + trial_offer_instructions(tool.profile)
-                        ),
-                        tool_choice="none",
-                    )
-                    await handle
-                    if error := handle.exception():
-                        raise error
-                    replies = _assistant_text(handle.chat_items, client.finish_reason)
-                    if _mixed_questions(replies):
+                        facts = await extract(model, client, options, context, state)
+                        applied = await state.apply(facts)
+                    except WriteFailed:
                         return [
-                            "Не получилось сформулировать ответ. Попробуем ещё раз."
+                            Reply(
+                                "Не удалось подтвердить сохранение данных. Попробуем ещё раз."
+                            )
                         ]
-                text, topic = prepare_reply(
-                    replies,
-                    "support" if tool.action in ("support", "wording") else step,
-                    answer_only=tool.action == "reply",
+                    await onboarding.guard(applied)
+                    choice = state.schedule(facts)
+                    if isinstance(choice, Schedule):
+                        return [Reply(await onboarding.schedule_trial(choice))]
+                    issue = choice
+
+                agent = Agent(
+                    instructions=state.instructions(issue),
+                    chat_ctx=restored_chat(context),
                 )
-                if (
-                    step == "declined"
-                    and tool.action == "reply"
-                    and re.search(r"\b(?:пробн\w*|урок\w*|trial|lesson)\b", text, re.I)
-                ):
-                    return [PAUSE_REPLIES["declined"]]
-                if topic is not None:
-                    await onboarding.asked((topic,))
-                return [text]
+                client.reset_stream()
+                session = AgentSession[None](
+                    llm=model,
+                    conn_options=SessionConnectOptions(llm_conn_options=options),
+                )
+                async with session:
+                    await start(session, agent)
+                    handle = session.generate_reply(user_input=user)
+                    await handle
+                    if error := handle.exception():
+                        raise error
+                    if client.finish_reason != "stop":
+                        raise RuntimeError("Model did not confirm a complete response")
+                    replies = [
+                        item.text_content
+                        for item in handle.chat_items
+                        if item.type == "message"
+                        and item.role == "assistant"
+                        and item.text_content
+                        and not item.interrupted
+                    ]
+                (draft,) = replies
+                if not draft.strip():
+                    raise RuntimeError("Missing onboarding reply")
+                try:
+                    check = await structured(
+                        ReplyCheck,
+                        model,
+                        client,
+                        options,
+                        context,
+                        state,
+                        INSPECT,
+                        candidate=draft,
+                    )
+                except WriteFailed:
+                    return [Reply(INVALID_REPLY)]
+                return prepare_reply(
+                    draft,
+                    check,
+                    state.step,
+                    answer_only=state.action in ("support", "wording"),
+                    proposal=state.booking.proposal,
+                )
 
 
-def _assistant_text(items: list[llm.ChatItem], finish_reason: str | None) -> list[str]:
-    if finish_reason != "stop":
-        raise RuntimeError("Model did not confirm a complete response")
-    return [
-        item.text_content
-        for item in items
-        if item.type == "message"
-        and item.role == "assistant"
-        and item.text_content
-        and not item.interrupted
-    ]
+INVALID_REPLY = "Не получилось сформулировать ответ. Попробуем ещё раз."
 
 
-def _revise_offer(replies: list[str], tool: GoalTool) -> bool:
-    if _mixed_questions(replies):
-        return True
-    level = tool.profile.self_reported_cefr
-    if not level or level == "from_scratch":
-        return False
-    text = "\n".join(replies).strip()
-    return (
-        invitation_topic(text) is not None
-        and bool(re.search(r"[.!]\s+\S", text))
-        and not re.search(rf"\b{level}\b", text, re.I)
-    )
-
-
-def _mixed_questions(replies: list[str]) -> bool:
-    text = "\n".join(replies).replace("？", "?")
-    return text.count("?") > 1 and any(mark in text for mark in '«“"*')
-
-
-def _plain_example(match: re.Match[str]) -> str:
-    content = match[1]
-    if (
-        "?" in content
-        and re.search(r":\s*(?:[-*•]\s+)?$", match.string[: match.start()])
-        and not any(mark in content for mark in '«“"')
-    ):
-        return f"«{content}»"
-    return content
-
-
-_QUOTED = re.compile(r'«[^«»\n]+»|“[^“”\n]+”|"[^"\n]+"')
-
-
-def _comparison(text: str) -> str | None:
-    # Preserve labelled examples only when every question is inside a
-    # quotation. A follow-up addressed to the learner still needs trimming.
-    labelled = 0
+def telegram_messages(draft: str) -> list[Reply]:
+    replies: list[Reply] = []
     lines: list[str] = []
-    for line in text.splitlines():
-        line = re.sub(r"\*([^*\n]+)\*", r"«\1»", line)
-        if "?" in line:
-            if "?" in _QUOTED.sub("", line):
-                return None
-            # A label can precede a quote inline or follow it after a dash.
-            for quote in _QUOTED.finditer(line):
-                if "?" not in quote.group():
-                    continue
-                prefix = line[: quote.start()].rstrip()
-                suffix = line[quote.end() :].lstrip()
-                if prefix.endswith(":") or re.match(r"[—–-]\s+\w", suffix):
-                    labelled += 1
-        lines.append(line)
-    return "\n".join(lines) if labelled >= 2 else None
+    for line in draft.replace("\r\n", "\n").split("\n"):
+        if line.strip():
+            lines.append(line)
+        elif lines:
+            replies.append(Reply("\n".join(lines).strip()))
+            lines.clear()
+    if lines:
+        replies.append(Reply("\n".join(lines).strip()))
+    return replies
+
+
+def checked_parts(text: str, parts: list[str] | None) -> list[Reply]:
+    replies = telegram_messages(text)
+    if len(replies) != 1 or not parts or len(parts) < 2:
+        return replies
+    # The inspector may add boundaries, never change the generated text.
+    remaining = replies[0].text
+    result: list[Reply] = []
+    for part in parts:
+        part = part.strip()
+        if not part or not remaining.startswith(part):
+            return replies
+        remaining = remaining[len(part) :]
+        if remaining and not remaining[0].isspace():
+            return replies
+        remaining = remaining.lstrip()
+        result.append(Reply(part))
+    return replies if remaining else result
 
 
 def prepare_reply(
-    replies: list[str], step: NextStep | Literal["support"], *, answer_only: bool
-) -> tuple[str, AskedTopic | None]:
-    # The receipt covers the actual question and its context in one message.
-    text = "\n".join(replies).strip().replace("？", "?")
-    if not text:
-        raise RuntimeError("Missing onboarding reply")
-    # Providers can serialize a tool call as ordinary text with finish_reason=stop.
-    if re.search(r"</?(?:[｜|]DSML[｜|]|tool_calls?\b)", text, re.IGNORECASE):
-        return "Не получилось сформулировать ответ. Попробуем ещё раз.", None
-    # Telegram displays plain text. Remove paired emphasis before trimming.
-    text = re.sub(r"\*\*([^*]+)\*\*", _plain_example, text)
-    before, question, after = text.partition("?")
-    if step == "support":
-        # A question here offers help with wording. It must not create
-        # a profile or trial receipt, even when an offer was due.
-        if re.search(r"\b(?:пробн\w*|урок\w*|trial|lesson)\b", text, re.I):
-            return "Очень жаль. Помочь подобрать слова?", None
-        if question and not re.search(
-            r"\b(?:помо(?:гу|чь)|подобрать|написать|сформулировать|сказать|help|write|words)\b",
-            before,
-            re.I,
+    text: str,
+    check: ReplyCheck,
+    step: NextStep,
+    *,
+    answer_only: bool,
+    proposal: Schedule | None = None,
+) -> list[Reply]:
+    topic = check.topic
+    if step in ("declined", "stopped") and topic != "none":
+        return [Reply("Хорошо, остановимся здесь.")]
+    replies = checked_parts(text, check.parts)
+    if not replies or not check.safe:
+        return [Reply(INVALID_REPLY)]
+    if topic == "continuation" and step != "offered":
+        return replies
+    if topic == "none":
+        return replies
+    quote = check.quote
+    if not quote or not quote.strip():
+        return [Reply(INVALID_REPLY)]
+    matches = [i for i, reply in enumerate(replies) if quote in reply.text]
+    if not matches and check.parts:
+        replies = telegram_messages(text)
+        matches = [i for i, reply in enumerate(replies) if quote in reply.text]
+    if len(matches) != 1:
+        return [Reply(INVALID_REPLY)]
+    if topic == "confirm_time":
+        if (
+            step != "schedule_trial"
+            or proposal is None
+            or check.proposed_at != proposal.starts_at
+            or check.proposed_zone != proposal.timezone
         ):
-            return "Очень жаль.", None
-        return text if not after else before + question, None
-    if step == "schedule_trial":
-        if not question:
-            return "Когда удобно встретиться и в каком часовом поясе?", None
-        return before + question, None
-    if not question:
-        return text, None
-    if answer_only and step not in PAUSE_REPLIES and "?" in after:
-        if comparison := _comparison(text):
-            return comparison, None
-    # A quoted question can be followed by more sentences inside the
-    # example. Stop at its closing delimiter, not the first question mark.
-    for span in re.finditer(r'«[^«»]+»|“[^“”]+”|"[^"]+"', text):
-        if span.start() < len(before) < span.end():
-            if span.group().count("?") > 1:
-                return before + question + span.group()[-1], None
-            if text.count("?") == 1:
-                return text, None
-            # Keep a complete translation before a separate follow-up question.
-            translation = re.match(
-                r'\s*[—–-]?\s*(?:«[^«»?]+»|“[^“”?]+”|"[^"?]+")[.!]?',
-                text[span.end() :],
-            )
-            return text[: span.end()] + (translation[0] if translation else ""), None
-    if answer_only or step in ("declined", "stopped", "offered"):
-        end = max(before.rfind(mark) for mark in ".!\n")
-        if end >= 0 and (answer := before[: end + 1].strip()):
-            return answer, None
-        return "Можем вернуться к этому позже.", None
-    if step == "offer_trial" and "?" in after:
-        # Keep a concrete proposal, but never turn two unrelated questions
-        # into a trial invitation or count an answer to a profile question.
-        if topic := invitation_topic(after.strip()):
-            if plan := re.fullmatch(r"(.+[.!])\s+[^.!?]+", before, re.DOTALL):
-                return plan[1] + "\n" + after.strip(), topic
-            if re.match(
-                r"(?:Можем (?:вместе )?разобрать(?:ся)?|Разбер[её]м(?:ся)?(?: вместе)?), как ",
-                before,
-                re.I,
-            ):
-                return before.rstrip() + ".\n" + after.strip(), topic
-            return after.strip(), topic
-    text = before + question
-    if isinstance(step, tuple):
-        return text, step[0]
-    if step == "offer_trial":
-        return text, invitation_topic(text)
-    return text, None
+            return [Reply(INVALID_REPLY)]
+    if topic in ("trial", "trial_practice"):
+        if answer_only or not (
+            isinstance(step, tuple) or step in ("offer_trial", "offered")
+        ):
+            return [Reply(INVALID_REPLY)]
+    if topic == "schedule" and step != "schedule_trial":
+        return [Reply(INVALID_REPLY)]
+    if answer_only and topic != "wording":
+        return replies
+    index = matches[0]
+    question = Question(topic, proposal if topic == "confirm_time" else None)
+    replies[index] = Reply(replies[index].text, question)
+    return replies

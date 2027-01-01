@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 
 from speaky_agent.api.dependencies import TextDependencies, get_text_dependencies
 from speaky_agent.dependencies import build_runtime
-from speaky_agent.domain.history import ConversationItem
+from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile, StudentContext
-from speaky_agent.domain.turn import Batch, Start
+from speaky_agent.domain.turn import Batch, Reply, Start
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
@@ -49,7 +49,7 @@ class Controlled:
         self.level = "A1"
         self.down = False
         self.fail = False
-        self.calls: list[tuple[Profile, list[ConversationItem]]] = []
+        self.calls: list[tuple[Profile, list[HistoryItem]]] = []
         self.closed = 0
         self.entered = Event()
         self.release = Event()
@@ -63,7 +63,7 @@ class Controlled:
 
     async def generate(
         self, context: StudentContext, incoming: Start | Batch, onboarding: Onboarding
-    ) -> list[str]:
+    ) -> list[Reply]:
         profile = context.profile
         self.calls.append((profile, list(context.history)))
         try:
@@ -72,7 +72,7 @@ class Controlled:
                 assert await asyncio.to_thread(self.release.wait, 15)
             if self.fail:
                 raise RuntimeError("model error")
-            return ["first", "second"]
+            return [Reply("first"), Reply("second")]
         finally:
             self.closed += 1
 

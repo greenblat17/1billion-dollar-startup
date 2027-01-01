@@ -2,7 +2,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Protocol
 
-from speaky_agent.domain.history import ConversationItem
+from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.onboarding import Action, Execution, Write
 from speaky_agent.domain.profile import (
@@ -48,7 +48,7 @@ class Core(Protocol):
 class HistoryRepository(Protocol):
     async def history(
         self, student_id: StudentID
-    ) -> tuple[list[ConversationItem], dict[Topic, QuestionStatus], TrialState]: ...
+    ) -> tuple[list[HistoryItem], dict[Topic, QuestionStatus], TrialState]: ...
 
 
 class ContextService:

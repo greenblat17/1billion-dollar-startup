@@ -11,6 +11,9 @@ class TurnClient(AsyncOpenAI):
 
     finish_reason: str | None = None
 
+    def reset_stream(self) -> None:
+        self.finish_reason = None
+
     def _process_response_data[T](
         self, *, data: object, cast_to: type[T], response: httpx2.Response
     ) -> T:

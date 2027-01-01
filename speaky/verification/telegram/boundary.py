@@ -5,13 +5,25 @@ import os
 import ssl
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 CHAT = int(os.environ["CHAT"])
 INPUTS = ["/start", "My pet is named " + os.environ["FACT"], "What is my pet's name?"]
 
 
-def answer(messages):
+FAMILY = json.loads(Path("/tls/family.json").read_text()) if os.environ["CASE"] == "family" else []
+if FAMILY:
+    INPUTS = [turn["user"] for turn in FAMILY]
+
+
+def sent_before(index):
+    if not FAMILY:
+        return index
+    return sum(len(turn["reply"].split("\n\n")) for turn in FAMILY[:index])
+
+
+def answer(messages, extraction):
     users = []
     for message in messages:
         if message["role"] != "user":
@@ -20,7 +32,42 @@ def answer(messages):
         if isinstance(content, list):
             content = "".join(part["text"] for part in content)
         users.append(content)
-    print(json.dumps({"model_input": users}))
+    prompt = messages[0]["content"]
+    if prompt.startswith("Проверь текст ответа"):
+        draft = users.pop()
+        assert extraction and not users
+        topic = "none"
+        if FAMILY:
+            (turn,) = [item for item in FAMILY if item.get("reply") == draft]
+            topic = turn["topic"]
+        return json.dumps(dict(safe=True, topic=topic, quote=turn.get("quote", draft) if FAMILY else None))
+    if prompt.startswith("Проверь извлечение"):
+        assert extraction and users == INPUTS[: len(users)]
+        facts = FAMILY[len(users) - 1]["facts"] if FAMILY else {}
+        return json.dumps(
+            dict(
+                act="ordinary",
+                trial_intent=facts.get("trial_intent"),
+                trial_quote=facts.get("trial_quote"),
+                time="choice" if "schedule" in facts else "none",
+                level=facts.get("level"),
+                level_quote=facts.get("level_quote"),
+                rejected=[],
+            )
+        )
+    print(json.dumps({"extraction_input" if extraction else "model_input": users}))
+    if FAMILY:
+        turn = FAMILY[len(users) - 1]
+        assert users == INPUTS[: len(users)]
+        if len(users) == 4:
+            assert [m["content"] for m in messages if m["role"] == "assistant"] == [
+                part for previous in FAMILY[:3] for part in previous["reply"].split("\n\n")
+            ]
+            if not extraction:
+                assert '"trial": "consented"' in messages[0]["content"]
+        return json.dumps(turn["facts"]) if extraction else turn["reply"]
+    if extraction:
+        return "{}"
     if users[-1] == "/start":
         return "Hello!"
     if users[-1].startswith("My pet is named "):
@@ -56,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.acknowledged = offset - 1
         index = self.server.acknowledged
         updates = []
-        if index < len(INPUTS) and index <= self.server.sent:
+        if index < len(INPUTS) and sent_before(index) <= self.server.sent:
             message = {
                 "message_id": 101 + index,
                 "chat": {"id": CHAT, "type": "private"},
@@ -76,7 +123,8 @@ class Handler(BaseHTTPRequestHandler):
             print(json.dumps({"telegram": {**reply, "text": data["text"]}}))
             self.send(json.dumps({"ok": True, "result": reply}))
         elif self.path == "/api/v1/chat/completions":
-            text = answer(data["messages"])
+            assert not data.get("tools") and not data.get("tool_choice")
+            text = answer(data["messages"], data.get("response_format") == {"type": "json_object"})
             chunks = []
             for delta, reason in [({"role": "assistant", "content": text}, None), ({}, "stop")]:
                 chunk = {

@@ -8,6 +8,7 @@ from speaky_agent.domain.profile import StudentContext
 from speaky_agent.domain.turn import (
     Batch,
     Claim,
+    Reply,
     Result,
     Start,
     Turn,
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 class Model(Protocol):
     async def generate(
         self, context: StudentContext, incoming: Start | Batch, onboarding: Onboarding
-    ) -> list[str]: ...
+    ) -> list[Reply]: ...
 
 
 class DeliveryStore(Protocol):
@@ -75,14 +76,18 @@ class TextRuntime:
                 try:
                     booking = await workflow.restore_trial()
                     if booking is None:
-                        texts = await self.model.generate(context, turn.input, workflow)
+                        replies = await self.model.generate(
+                            context, turn.input, workflow
+                        )
                         await workflow.discard_missing_trial()
                     else:
-                        texts = [booking]
+                        replies = [Reply(booking)]
                 finally:
                     await workflow.release()
                 return await self.turns.complete(
-                    admission, texts, final_workflow_id=workflow.final_workflow_id
+                    admission,
+                    replies,
+                    final_workflow_id=workflow.final_workflow_id,
                 )
         except (asyncio.CancelledError, Exception) as exc:
             try:

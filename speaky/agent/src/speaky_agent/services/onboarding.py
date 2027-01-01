@@ -1,4 +1,3 @@
-import asyncio
 import logging
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -15,7 +14,7 @@ from speaky_agent.domain.onboarding import (
     Write,
     WriteFailed,
 )
-from speaky_agent.domain.profile import AskedTopic, Profile
+from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.trial import Booking, Lesson, Schedule, TrialWrite
 from speaky_agent.domain.turn import Claim
 
@@ -41,7 +40,6 @@ class OnboardingStore(Protocol):
         call_id: str,
         expected: Stage,
     ) -> tuple[Execution, ProfileWrite | None]: ...
-    async def asked(self, claim: Claim, topics: tuple[AskedTopic, ...]) -> None: ...
     async def begin_write(
         self, claim: Claim, expected: Stage, write: Write
     ) -> None: ...
@@ -63,7 +61,6 @@ class Onboarding:
         self._stage: Stage | None = None
         self._grant: Execution | None = None
         self._missing_trial: TrialWrite | None = None
-        self._tool: asyncio.Task[object] | None = None
 
     async def reconcile(self) -> None:
         for write in await self.store.pending(self.claim):
@@ -85,9 +82,6 @@ class Onboarding:
             self._stage = Stage.ASK_GOAL
         return self._stage
 
-    async def asked(self, topics: tuple[AskedTopic, ...]) -> None:
-        await self.store.asked(self.claim, topics)
-
     async def current_profile(self, *, require_goal: bool = True) -> Profile:
         profile = await self.core.context(self.scope.student, self.scope.correlation_id)
         if require_goal and profile.goal is None:
@@ -98,10 +92,6 @@ class Onboarding:
         if await self.store.stage(self.claim) != applied:
             raise RuntimeError("Stale onboarding configuration")
 
-    def cancel_tool(self) -> None:
-        if self._tool is not None:
-            self._tool.cancel()
-
     async def save(
         self,
         category: Category | None,
@@ -110,21 +100,6 @@ class Onboarding:
         answer: ProfileAnswer | None = None,
     ) -> None:
         self.scope.check_active()
-        self._tool = asyncio.current_task()
-        try:
-            # LiveKit runs tools in separate tasks and drains them on close.
-            async with asyncio.timeout_at(self.scope.deadline):
-                await self._write(category, text, call_id, answer)
-        finally:
-            self._tool = None
-
-    async def _write(
-        self,
-        category: Category | None,
-        text: str,
-        call_id: str,
-        answer: ProfileAnswer | None,
-    ) -> None:
         stage = self._stage
         if stage is None:
             raise RuntimeError("Onboarding not restored")

@@ -13,7 +13,6 @@ from speaky_agent.domain.onboarding import (
     Stage,
     Write,
 )
-from speaky_agent.domain.profile import AskedTopic
 from speaky_agent.domain.trial import Booking, Schedule, TrialWrite
 from speaky_agent.domain.turn import Claim
 
@@ -45,14 +44,6 @@ class PostgresOnboarding:
         async with self.database.transaction() as db:
             _, stage, _ = await self._current(db, claim)
             return stage
-
-    async def asked(self, claim: Claim, topics: tuple[AskedTopic, ...]) -> None:
-        async with self.database.transaction() as db:
-            await self._current(db, claim)
-            await db.execute(
-                "UPDATE agent.text_turns SET asked_topics=%s WHERE id=%s",
-                (list(topics), claim.turn_id),
-            )
 
     async def prepare(
         self,

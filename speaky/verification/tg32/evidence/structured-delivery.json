@@ -1,0 +1,276 @@
+{
+  "case": "family",
+  "project": "tg11-ff862d6eb7b9b226",
+  "status": "PASS",
+  "chat": 421632861,
+  "fact": "Norif062c517",
+  "revision": "8c9c5d1e3b991e983c6c53cc329cfd68f28dd202",
+  "versions": {
+    "python": "3.12.10",
+    "compose": "2.22.0-desktop.2",
+    "docker": "24.0.6",
+    "postgres": "postgres (PostgreSQL) 17.8 (Debian 17.8-1.pgdg12+1)"
+  },
+  "resources": {
+    "container": [
+      "tg11-ff862d6eb7b9b226_worker_1",
+      "tg11-ff862d6eb7b9b226_poll_1",
+      "tg11-ff862d6eb7b9b226_agent_1",
+      "tg11-ff862d6eb7b9b226_core_1",
+      "tg11-ff862d6eb7b9b226_migrate_1",
+      "tg11-ff862d6eb7b9b226_postgres_1",
+      "tg11-ff862d6eb7b9b226_boundary_1"
+    ],
+    "network": [
+      "tg11-ff862d6eb7b9b226_default"
+    ],
+    "volume": [
+      "tg11-ff862d6eb7b9b226_data"
+    ],
+    "image": [
+      "tg11-ff862d6eb7b9b226-agent:latest",
+      "tg11-ff862d6eb7b9b226-core:latest"
+    ]
+  },
+  "history": [
+    {
+      "update_id": 1,
+      "chat_id": 421632861,
+      "student_id": "b6fb5920-e49f-4cb7-8a00-6a45218a2bc6",
+      "request_id": "8f614967-d01a-42c6-98f3-861bb4f37d57",
+      "agent_turn_id": "fbcc69ed-6ca0-4757-8c79-7bcb1e7ee086",
+      "freeze_job": 1,
+      "agent_job": 2,
+      "delivery_job": 3,
+      "received_at": "2026-12-31T12:46:56.207651+00:00",
+      "question_topic": "other",
+      "asked_topics": [],
+      "trial_decision": null,
+      "trial_outcome": null,
+      "trial_lesson_id": null,
+      "workflow_completed_at": null,
+      "student": "/start",
+      "assistant": "\u041f\u0440\u0438\u0432\u0435\u0442! \u042f \u0421\u0430\u0448\u0430, \u0442\u0432\u043e\u0439 AI-\u0440\u0435\u043f\u0435\u0442\u0438\u0442\u043e\u0440 \u043f\u043e \u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u043e\u043c\u0443 \ud83d\ude0a \u0414\u0430\u0432\u0430\u0439 \u043d\u0435\u043c\u043d\u043e\u0433\u043e \u043f\u043e\u0437\u043d\u0430\u043a\u043e\u043c\u0438\u043c\u0441\u044f. \u0414\u043b\u044f \u0447\u0435\u0433\u043e \u0442\u0435\u0431\u0435 \u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u0438\u0439? \u0414\u043b\u044f \u0440\u0430\u0431\u043e\u0442\u044b, \u044d\u043c\u0438\u0433\u0440\u0430\u0446\u0438\u0438, \u043f\u0443\u0442\u0435\u0448\u0435\u0441\u0442\u0432\u0438\u0439 \u0438\u043b\u0438 \u043f\u0440\u043e\u0441\u0442\u043e \u0434\u043b\u044f \u0441\u0435\u0431\u044f?",
+      "message_id": "0bb18a88-9fe6-44bb-82c4-ed7bad368a74",
+      "delivery_id": "dc209eb6-4f58-4e0e-99e3-468927cc5064",
+      "agent_delivery_id": "dc209eb6-4f58-4e0e-99e3-468927cc5064",
+      "agent_outcome": "accepted",
+      "agent_external_id": "201",
+      "outcome": "accepted",
+      "external_id": "201",
+      "receipt_status": "confirmed",
+      "delivery_job_state": "completed"
+    },
+    {
+      "update_id": 2,
+      "chat_id": 421632861,
+      "student_id": "b6fb5920-e49f-4cb7-8a00-6a45218a2bc6",
+      "request_id": "84b369d9-a50e-4b66-aba7-e91832ab8b8e",
+      "agent_turn_id": "82f3bdcb-777f-44b5-93cc-d4e72ccc818e",
+      "freeze_job": 4,
+      "agent_job": 5,
+      "delivery_job": 6,
+      "received_at": "2026-12-31T12:47:01.469632+00:00",
+      "question_topic": "weakness",
+      "asked_topics": [
+        "weakness"
+      ],
+      "trial_decision": null,
+      "trial_outcome": null,
+      "trial_lesson_id": null,
+      "workflow_completed_at": null,
+      "student": "\u043f\u0440\u0438\u0432\u0435\u0442) \u0443 \u0441\u0435\u0441\u0442\u0440\u044b \u043c\u0443\u0436 \u0438\u0437 \u0410\u0432\u0441\u0442\u0440\u0430\u043b\u0438\u0438, \u0445\u043e\u0447\u0443 \u043d\u0430\u043a\u043e\u043d\u0435\u0446 \u0441 \u043d\u0438\u043c \u043e\u0431\u0449\u0430\u0442\u044c\u0441\u044f \u0431\u0435\u0437 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0447\u0438\u043a\u0430. \u0443 \u043c\u0435\u043d\u044f \u0433\u0434\u0435-\u0442\u043e \u04102",
+      "assistant": "\u0410 \u043a\u043e\u0433\u0434\u0430 \u0432\u044b \u043e\u0431\u0449\u0430\u0435\u0442\u0435\u0441\u044c, \u0447\u0442\u043e \u0441\u043b\u043e\u0436\u043d\u0435\u0435: \u043f\u043e\u043d\u044f\u0442\u044c, \u0447\u0442\u043e \u043e\u043d \u0433\u043e\u0432\u043e\u0440\u0438\u0442, \u0438\u043b\u0438 \u043e\u0442\u0432\u0435\u0442\u0438\u0442\u044c \u043f\u043e-\u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u0438?",
+      "message_id": "182d855e-64e9-4214-89c9-90433e7a1310",
+      "delivery_id": "b8484385-1e6e-4037-81d5-440c2573f312",
+      "agent_delivery_id": "b8484385-1e6e-4037-81d5-440c2573f312",
+      "agent_outcome": "accepted",
+      "agent_external_id": "202",
+      "outcome": "accepted",
+      "external_id": "202",
+      "receipt_status": "confirmed",
+      "delivery_job_state": "completed"
+    },
+    {
+      "update_id": 3,
+      "chat_id": 421632861,
+      "student_id": "b6fb5920-e49f-4cb7-8a00-6a45218a2bc6",
+      "request_id": "7b9e4053-ecef-4133-907c-4a3a2d3334a7",
+      "agent_turn_id": "fb6373b7-2bd5-442d-9cd1-f065ed15a4a3",
+      "freeze_job": 7,
+      "agent_job": 8,
+      "delivery_job": 9,
+      "received_at": "2026-12-31T12:47:06.791773+00:00",
+      "question_topic": "trial",
+      "asked_topics": [
+        "trial"
+      ],
+      "trial_decision": null,
+      "trial_outcome": null,
+      "trial_lesson_id": null,
+      "workflow_completed_at": null,
+      "student": "\u044f \u0435\u0433\u043e \u043f\u043e\u043d\u0438\u043c\u0430\u044e, \u043d\u043e \u043f\u043e\u043a\u0430 \u0441\u043e\u0431\u0438\u0440\u0430\u044e \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0432 \u0433\u043e\u043b\u043e\u0432\u0435, \u0443\u0436\u0435 \u0432\u0441\u0435 \u043e \u0434\u0440\u0443\u0433\u043e\u043c \u0433\u043e\u0432\u043e\u0440\u044f\u0442",
+      "assistant": "\u0422\u0443\u0442 \u0445\u043e\u0440\u043e\u0448\u043e \u0431\u044b \u043f\u043e\u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u0440\u0430\u043a\u0442\u0438\u043a\u043e\u0432\u0430\u0442\u044c\u0441\u044f \u043e\u0442\u0432\u0435\u0447\u0430\u0442\u044c \u043a\u043e\u0440\u043e\u0442\u043a\u0438\u043c\u0438 \u0444\u0440\u0430\u0437\u0430\u043c\u0438, \u043d\u0435 \u0434\u043e\u0436\u0438\u0434\u0430\u044f\u0441\u044c, \u043f\u043e\u043a\u0430 \u0432 \u0433\u043e\u043b\u043e\u0432\u0435 \u0441\u043b\u043e\u0436\u0438\u0442\u0441\u044f \u0438\u0434\u0435\u0430\u043b\u044c\u043d\u043e\u0435 \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0435\u043d\u0438\u0435)\n\n\u0414\u0430\u0432\u0430\u0439 \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0435\u043c \u043d\u0430 \u043f\u0440\u043e\u0431\u043d\u043e\u043c \u0443\u0440\u043e\u043a\u0435? \u041c\u0438\u043d\u0443\u0442 20 \u043f\u043e\u043e\u0431\u0449\u0430\u0435\u043c\u0441\u044f \u0433\u043e\u043b\u043e\u0441\u043e\u043c \u043d\u0430 \u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u043e\u043c \u0432 \u043a\u043e\u043c\u0444\u043e\u0440\u0442\u043d\u043e\u043c \u0434\u043b\u044f \u0442\u0435\u0431\u044f \u0442\u0435\u043c\u043f\u0435, \u0430 \u0432 \u043a\u043e\u043d\u0446\u0435 \u044f \u043f\u043e\u0434\u0441\u043a\u0430\u0436\u0443, \u0441 \u0447\u0435\u0433\u043e \u043b\u0443\u0447\u0448\u0435 \u043d\u0430\u0447\u0430\u0442\u044c, \u0447\u0442\u043e\u0431\u044b \u0431\u044b\u043b\u043e \u043f\u0440\u043e\u0449\u0435 \u0432\u043a\u043b\u044e\u0447\u0430\u0442\u044c\u0441\u044f \u0432 \u0440\u0430\u0437\u0433\u043e\u0432\u043e\u0440.",
+      "message_id": "81621af4-25d6-4612-9f61-86e101bb92e3",
+      "delivery_id": "e9e79ab5-5709-4156-a1e3-9bcf6c330d0a",
+      "agent_delivery_id": "e9e79ab5-5709-4156-a1e3-9bcf6c330d0a",
+      "agent_outcome": "accepted",
+      "agent_external_id": "203",
+      "outcome": "accepted",
+      "external_id": "203",
+      "receipt_status": "confirmed",
+      "delivery_job_state": "completed"
+    },
+    {
+      "update_id": 4,
+      "chat_id": 421632861,
+      "student_id": "b6fb5920-e49f-4cb7-8a00-6a45218a2bc6",
+      "request_id": "65884c7e-5194-4274-a0c2-4b7464a6c3be",
+      "agent_turn_id": "c4fa990e-28dc-4183-a0ab-cfec009e2c37",
+      "freeze_job": 10,
+      "agent_job": 11,
+      "delivery_job": 12,
+      "received_at": "2026-12-31T12:47:11.948132+00:00",
+      "question_topic": "schedule",
+      "asked_topics": [],
+      "trial_decision": "consented",
+      "trial_outcome": null,
+      "trial_lesson_id": null,
+      "workflow_completed_at": null,
+      "student": "\u0434\u0430",
+      "assistant": "\u041a\u043e\u0433\u0434\u0430 \u0442\u0435\u0431\u0435 \u0443\u0434\u043e\u0431\u043d\u043e \u0438 \u0432 \u043a\u0430\u043a\u043e\u043c \u0447\u0430\u0441\u043e\u0432\u043e\u043c \u043f\u043e\u044f\u0441\u0435?",
+      "message_id": "8af72564-1442-4ada-b05b-5fbb1470d795",
+      "delivery_id": "85596bd6-91f2-4a8a-b844-0b56ebfc0cbd",
+      "agent_delivery_id": "85596bd6-91f2-4a8a-b844-0b56ebfc0cbd",
+      "agent_outcome": "accepted",
+      "agent_external_id": "204",
+      "outcome": "accepted",
+      "external_id": "204",
+      "receipt_status": "confirmed",
+      "delivery_job_state": "completed"
+    },
+    {
+      "update_id": 5,
+      "chat_id": 421632861,
+      "student_id": "b6fb5920-e49f-4cb7-8a00-6a45218a2bc6",
+      "request_id": "a21cc334-1e18-4645-8dd0-a89e140e15aa",
+      "agent_turn_id": "93a9a13e-db3a-4a65-a0f9-724991402e9d",
+      "freeze_job": 13,
+      "agent_job": 14,
+      "delivery_job": 17,
+      "received_at": "2026-12-31T12:47:17.107384+00:00",
+      "question_topic": null,
+      "asked_topics": [],
+      "trial_decision": null,
+      "trial_outcome": "confirmed",
+      "trial_lesson_id": "808b8c8d-d515-4532-9265-899b9ad837ad",
+      "workflow_completed_at": "2026-12-31T12:47:18.366126+00:00",
+      "student": "\u0437\u0430\u0432\u0442\u0440\u0430 \u0432 19:00 \u043f\u043e \u041c\u043e\u0441\u043a\u0432\u0435",
+      "assistant": "\u0417\u0430\u043f\u0438\u0441\u044c \u043d\u0430 \u043f\u0440\u043e\u0431\u043d\u044b\u0439 \u0443\u0440\u043e\u043a \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0430! \u0412\u0441\u0442\u0440\u0435\u0447\u0430\u0435\u043c\u0441\u044f 01.01.2027 \u0432 19:00 (Europe/Moscow).",
+      "message_id": "708fdf88-20f4-4fd0-97ac-63444e7c8e3f",
+      "delivery_id": "030c2cbe-c19f-4dae-9ac5-09d2ecfbcd49",
+      "agent_delivery_id": "030c2cbe-c19f-4dae-9ac5-09d2ecfbcd49",
+      "agent_outcome": "accepted",
+      "agent_external_id": "205",
+      "outcome": "accepted",
+      "external_id": "205",
+      "receipt_status": "confirmed",
+      "delivery_job_state": "completed"
+    }
+  ],
+  "telegram": [
+    {
+      "message_id": 201,
+      "chat": {
+        "id": 421632861
+      },
+      "text": "\u041f\u0440\u0438\u0432\u0435\u0442! \u042f \u0421\u0430\u0448\u0430, \u0442\u0432\u043e\u0439 AI-\u0440\u0435\u043f\u0435\u0442\u0438\u0442\u043e\u0440 \u043f\u043e \u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u043e\u043c\u0443 \ud83d\ude0a \u0414\u0430\u0432\u0430\u0439 \u043d\u0435\u043c\u043d\u043e\u0433\u043e \u043f\u043e\u0437\u043d\u0430\u043a\u043e\u043c\u0438\u043c\u0441\u044f. \u0414\u043b\u044f \u0447\u0435\u0433\u043e \u0442\u0435\u0431\u0435 \u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u0438\u0439? \u0414\u043b\u044f \u0440\u0430\u0431\u043e\u0442\u044b, \u044d\u043c\u0438\u0433\u0440\u0430\u0446\u0438\u0438, \u043f\u0443\u0442\u0435\u0448\u0435\u0441\u0442\u0432\u0438\u0439 \u0438\u043b\u0438 \u043f\u0440\u043e\u0441\u0442\u043e \u0434\u043b\u044f \u0441\u0435\u0431\u044f?"
+    },
+    {
+      "message_id": 202,
+      "chat": {
+        "id": 421632861
+      },
+      "text": "\u0410 \u043a\u043e\u0433\u0434\u0430 \u0432\u044b \u043e\u0431\u0449\u0430\u0435\u0442\u0435\u0441\u044c, \u0447\u0442\u043e \u0441\u043b\u043e\u0436\u043d\u0435\u0435: \u043f\u043e\u043d\u044f\u0442\u044c, \u0447\u0442\u043e \u043e\u043d \u0433\u043e\u0432\u043e\u0440\u0438\u0442, \u0438\u043b\u0438 \u043e\u0442\u0432\u0435\u0442\u0438\u0442\u044c \u043f\u043e-\u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u0438?"
+    },
+    {
+      "message_id": 203,
+      "chat": {
+        "id": 421632861
+      },
+      "text": "\u0422\u0443\u0442 \u0445\u043e\u0440\u043e\u0448\u043e \u0431\u044b \u043f\u043e\u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u0440\u0430\u043a\u0442\u0438\u043a\u043e\u0432\u0430\u0442\u044c\u0441\u044f \u043e\u0442\u0432\u0435\u0447\u0430\u0442\u044c \u043a\u043e\u0440\u043e\u0442\u043a\u0438\u043c\u0438 \u0444\u0440\u0430\u0437\u0430\u043c\u0438, \u043d\u0435 \u0434\u043e\u0436\u0438\u0434\u0430\u044f\u0441\u044c, \u043f\u043e\u043a\u0430 \u0432 \u0433\u043e\u043b\u043e\u0432\u0435 \u0441\u043b\u043e\u0436\u0438\u0442\u0441\u044f \u0438\u0434\u0435\u0430\u043b\u044c\u043d\u043e\u0435 \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0435\u043d\u0438\u0435)\n\n\u0414\u0430\u0432\u0430\u0439 \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0435\u043c \u043d\u0430 \u043f\u0440\u043e\u0431\u043d\u043e\u043c \u0443\u0440\u043e\u043a\u0435? \u041c\u0438\u043d\u0443\u0442 20 \u043f\u043e\u043e\u0431\u0449\u0430\u0435\u043c\u0441\u044f \u0433\u043e\u043b\u043e\u0441\u043e\u043c \u043d\u0430 \u0430\u043d\u0433\u043b\u0438\u0439\u0441\u043a\u043e\u043c \u0432 \u043a\u043e\u043c\u0444\u043e\u0440\u0442\u043d\u043e\u043c \u0434\u043b\u044f \u0442\u0435\u0431\u044f \u0442\u0435\u043c\u043f\u0435, \u0430 \u0432 \u043a\u043e\u043d\u0446\u0435 \u044f \u043f\u043e\u0434\u0441\u043a\u0430\u0436\u0443, \u0441 \u0447\u0435\u0433\u043e \u043b\u0443\u0447\u0448\u0435 \u043d\u0430\u0447\u0430\u0442\u044c, \u0447\u0442\u043e\u0431\u044b \u0431\u044b\u043b\u043e \u043f\u0440\u043e\u0449\u0435 \u0432\u043a\u043b\u044e\u0447\u0430\u0442\u044c\u0441\u044f \u0432 \u0440\u0430\u0437\u0433\u043e\u0432\u043e\u0440."
+    },
+    {
+      "message_id": 204,
+      "chat": {
+        "id": 421632861
+      },
+      "text": "\u041a\u043e\u0433\u0434\u0430 \u0442\u0435\u0431\u0435 \u0443\u0434\u043e\u0431\u043d\u043e \u0438 \u0432 \u043a\u0430\u043a\u043e\u043c \u0447\u0430\u0441\u043e\u0432\u043e\u043c \u043f\u043e\u044f\u0441\u0435?"
+    },
+    {
+      "message_id": 205,
+      "chat": {
+        "id": 421632861
+      },
+      "text": "\u0417\u0430\u043f\u0438\u0441\u044c \u043d\u0430 \u043f\u0440\u043e\u0431\u043d\u044b\u0439 \u0443\u0440\u043e\u043a \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0430! \u0412\u0441\u0442\u0440\u0435\u0447\u0430\u0435\u043c\u0441\u044f 01.01.2027 \u0432 19:00 (Europe/Moscow)."
+    }
+  ],
+  "model_inputs": [
+    [
+      "/start"
+    ],
+    [
+      "/start",
+      "\u043f\u0440\u0438\u0432\u0435\u0442) \u0443 \u0441\u0435\u0441\u0442\u0440\u044b \u043c\u0443\u0436 \u0438\u0437 \u0410\u0432\u0441\u0442\u0440\u0430\u043b\u0438\u0438, \u0445\u043e\u0447\u0443 \u043d\u0430\u043a\u043e\u043d\u0435\u0446 \u0441 \u043d\u0438\u043c \u043e\u0431\u0449\u0430\u0442\u044c\u0441\u044f \u0431\u0435\u0437 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0447\u0438\u043a\u0430. \u0443 \u043c\u0435\u043d\u044f \u0433\u0434\u0435-\u0442\u043e \u04102"
+    ],
+    [
+      "/start",
+      "\u043f\u0440\u0438\u0432\u0435\u0442) \u0443 \u0441\u0435\u0441\u0442\u0440\u044b \u043c\u0443\u0436 \u0438\u0437 \u0410\u0432\u0441\u0442\u0440\u0430\u043b\u0438\u0438, \u0445\u043e\u0447\u0443 \u043d\u0430\u043a\u043e\u043d\u0435\u0446 \u0441 \u043d\u0438\u043c \u043e\u0431\u0449\u0430\u0442\u044c\u0441\u044f \u0431\u0435\u0437 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0447\u0438\u043a\u0430. \u0443 \u043c\u0435\u043d\u044f \u0433\u0434\u0435-\u0442\u043e \u04102",
+      "\u044f \u0435\u0433\u043e \u043f\u043e\u043d\u0438\u043c\u0430\u044e, \u043d\u043e \u043f\u043e\u043a\u0430 \u0441\u043e\u0431\u0438\u0440\u0430\u044e \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0432 \u0433\u043e\u043b\u043e\u0432\u0435, \u0443\u0436\u0435 \u0432\u0441\u0435 \u043e \u0434\u0440\u0443\u0433\u043e\u043c \u0433\u043e\u0432\u043e\u0440\u044f\u0442"
+    ],
+    [
+      "/start",
+      "\u043f\u0440\u0438\u0432\u0435\u0442) \u0443 \u0441\u0435\u0441\u0442\u0440\u044b \u043c\u0443\u0436 \u0438\u0437 \u0410\u0432\u0441\u0442\u0440\u0430\u043b\u0438\u0438, \u0445\u043e\u0447\u0443 \u043d\u0430\u043a\u043e\u043d\u0435\u0446 \u0441 \u043d\u0438\u043c \u043e\u0431\u0449\u0430\u0442\u044c\u0441\u044f \u0431\u0435\u0437 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0447\u0438\u043a\u0430. \u0443 \u043c\u0435\u043d\u044f \u0433\u0434\u0435-\u0442\u043e \u04102",
+      "\u044f \u0435\u0433\u043e \u043f\u043e\u043d\u0438\u043c\u0430\u044e, \u043d\u043e \u043f\u043e\u043a\u0430 \u0441\u043e\u0431\u0438\u0440\u0430\u044e \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0432 \u0433\u043e\u043b\u043e\u0432\u0435, \u0443\u0436\u0435 \u0432\u0441\u0435 \u043e \u0434\u0440\u0443\u0433\u043e\u043c \u0433\u043e\u0432\u043e\u0440\u044f\u0442",
+      "\u0434\u0430"
+    ]
+  ],
+  "delivery_ack_404": 0,
+  "extraction_inputs": [
+    [
+      "/start",
+      "\u043f\u0440\u0438\u0432\u0435\u0442) \u0443 \u0441\u0435\u0441\u0442\u0440\u044b \u043c\u0443\u0436 \u0438\u0437 \u0410\u0432\u0441\u0442\u0440\u0430\u043b\u0438\u0438, \u0445\u043e\u0447\u0443 \u043d\u0430\u043a\u043e\u043d\u0435\u0446 \u0441 \u043d\u0438\u043c \u043e\u0431\u0449\u0430\u0442\u044c\u0441\u044f \u0431\u0435\u0437 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0447\u0438\u043a\u0430. \u0443 \u043c\u0435\u043d\u044f \u0433\u0434\u0435-\u0442\u043e \u04102"
+    ],
+    [
+      "/start",
+      "\u043f\u0440\u0438\u0432\u0435\u0442) \u0443 \u0441\u0435\u0441\u0442\u0440\u044b \u043c\u0443\u0436 \u0438\u0437 \u0410\u0432\u0441\u0442\u0440\u0430\u043b\u0438\u0438, \u0445\u043e\u0447\u0443 \u043d\u0430\u043a\u043e\u043d\u0435\u0446 \u0441 \u043d\u0438\u043c \u043e\u0431\u0449\u0430\u0442\u044c\u0441\u044f \u0431\u0435\u0437 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0447\u0438\u043a\u0430. \u0443 \u043c\u0435\u043d\u044f \u0433\u0434\u0435-\u0442\u043e \u04102",
+      "\u044f \u0435\u0433\u043e \u043f\u043e\u043d\u0438\u043c\u0430\u044e, \u043d\u043e \u043f\u043e\u043a\u0430 \u0441\u043e\u0431\u0438\u0440\u0430\u044e \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0432 \u0433\u043e\u043b\u043e\u0432\u0435, \u0443\u0436\u0435 \u0432\u0441\u0435 \u043e \u0434\u0440\u0443\u0433\u043e\u043c \u0433\u043e\u0432\u043e\u0440\u044f\u0442"
+    ],
+    [
+      "/start",
+      "\u043f\u0440\u0438\u0432\u0435\u0442) \u0443 \u0441\u0435\u0441\u0442\u0440\u044b \u043c\u0443\u0436 \u0438\u0437 \u0410\u0432\u0441\u0442\u0440\u0430\u043b\u0438\u0438, \u0445\u043e\u0447\u0443 \u043d\u0430\u043a\u043e\u043d\u0435\u0446 \u0441 \u043d\u0438\u043c \u043e\u0431\u0449\u0430\u0442\u044c\u0441\u044f \u0431\u0435\u0437 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0447\u0438\u043a\u0430. \u0443 \u043c\u0435\u043d\u044f \u0433\u0434\u0435-\u0442\u043e \u04102",
+      "\u044f \u0435\u0433\u043e \u043f\u043e\u043d\u0438\u043c\u0430\u044e, \u043d\u043e \u043f\u043e\u043a\u0430 \u0441\u043e\u0431\u0438\u0440\u0430\u044e \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0432 \u0433\u043e\u043b\u043e\u0432\u0435, \u0443\u0436\u0435 \u0432\u0441\u0435 \u043e \u0434\u0440\u0443\u0433\u043e\u043c \u0433\u043e\u0432\u043e\u0440\u044f\u0442",
+      "\u0434\u0430"
+    ],
+    [
+      "/start",
+      "\u043f\u0440\u0438\u0432\u0435\u0442) \u0443 \u0441\u0435\u0441\u0442\u0440\u044b \u043c\u0443\u0436 \u0438\u0437 \u0410\u0432\u0441\u0442\u0440\u0430\u043b\u0438\u0438, \u0445\u043e\u0447\u0443 \u043d\u0430\u043a\u043e\u043d\u0435\u0446 \u0441 \u043d\u0438\u043c \u043e\u0431\u0449\u0430\u0442\u044c\u0441\u044f \u0431\u0435\u0437 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0447\u0438\u043a\u0430. \u0443 \u043c\u0435\u043d\u044f \u0433\u0434\u0435-\u0442\u043e \u04102",
+      "\u044f \u0435\u0433\u043e \u043f\u043e\u043d\u0438\u043c\u0430\u044e, \u043d\u043e \u043f\u043e\u043a\u0430 \u0441\u043e\u0431\u0438\u0440\u0430\u044e \u043f\u0440\u0435\u0434\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0432 \u0433\u043e\u043b\u043e\u0432\u0435, \u0443\u0436\u0435 \u0432\u0441\u0435 \u043e \u0434\u0440\u0443\u0433\u043e\u043c \u0433\u043e\u0432\u043e\u0440\u044f\u0442",
+      "\u0434\u0430",
+      "\u0437\u0430\u0432\u0442\u0440\u0430 \u0432 19:00 \u043f\u043e \u041c\u043e\u0441\u043a\u0432\u0435"
+    ]
+  ],
+  "lessons": [
+    {
+      "id": "808b8c8d-d515-4532-9265-899b9ad837ad",
+      "student_id": "b6fb5920-e49f-4cb7-8a00-6a45218a2bc6",
+      "lesson_type": "trial",
+      "status": "scheduled",
+      "starts_at": "2027-01-01T16:00:00+00:00",
+      "timezone": "Europe/Moscow",
+      "duration_minutes": 20,
+      "started_at": null
+    }
+  ],
+  "cleanup": "verified"
+}

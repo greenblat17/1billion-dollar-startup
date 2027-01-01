@@ -143,20 +143,22 @@ def test_restore_goal_call(
     ).fetchall() == [(key,)]
     assert db.execute("""SELECT id::text, goal_call_id, goal_category, goal_outcome
         FROM agent.text_turns WHERE request_id='2'""").fetchall() == [
-        (key, "call_save", "work", "confirmed")
+        (key, key, "work", "confirmed")
     ]
     messages: list[dict[str, Any]] = dialogue.requests[-1]["messages"]
-    assert [m["role"] for m in messages].count("tool") == 1
-    index = next(i for i, m in enumerate(messages) if m["role"] == "tool")
-    call = messages[index - 1]["tool_calls"][0]
-    assert messages[index - 2]["content"] == GOAL
-    assert call["id"] == messages[index]["tool_call_id"] == "call_save"
-    assert call["function"]["name"] == "save_goal"
-    assert json.loads(call["function"]["arguments"]) == {"category": "work"}
-    assert "confirmed by Core" in messages[index]["content"]
+    assert all(m["role"] != "tool" and not m.get("tool_calls") for m in messages)
+    assert (
+        GOAL in messages[0]["content"]
+        and '"goal_category": "work"' in messages[0]["content"]
+    )
+    assert [m["content"] for m in messages if m["role"] == "user"] == [
+        "/start",
+        GOAL,
+        "/start",
+    ]
     assert messages[-1]["content"] == "/start"
     if interruption == "none":
-        assert messages[index + 1]["content"] == LEVEL
+        assert messages[-2]["content"] == LEVEL
     assert not dialogue.requests[-1].get("tools")
 
 

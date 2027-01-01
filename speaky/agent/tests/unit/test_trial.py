@@ -1,4 +1,3 @@
-import asyncio
 from datetime import UTC, datetime
 
 import pytest
@@ -6,14 +5,17 @@ import pytest
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.domain.trial import Schedule, resolve_schedule
-from speaky_agent.runtimes.livekit.trial import CLARIFY_TIME, TrialTool
+from speaky_agent.runtimes.livekit.onboarding import Facts
+from speaky_agent.runtimes.livekit.trial import TimeChoice, TimeIssue, TrialTime
+
+from .dialogue import state_for
 
 NOW = datetime(2030, 1, 1, 22, 30, tzinfo=UTC)
 
 
 def test_tomorrow_depends_on_the_students_zone() -> None:
     assert resolve_schedule(
-        NOW, "tomorrow", "7", "Europe/Moscow", "pm", quoted_at=(NOW,)
+        NOW, "tomorrow", "07:00", "Europe/Moscow", "pm", quoted_at=(NOW,)
     ) == Schedule(datetime(2030, 1, 3, 16, tzinfo=UTC), "Europe/Moscow")
     assert resolve_schedule(
         NOW, "tomorrow", "07:15", "UTC", None, quoted_at=(NOW,)
@@ -46,28 +48,34 @@ def test_ambiguous_invalid_or_past(day: str, clock: str, zone: str) -> None:
     ("quoted", "expected"),
     [
         ("19:00", Schedule(datetime(2030, 1, 3, 16, tzinfo=UTC), "Europe/Moscow")),
-        ("19:30", CLARIFY_TIME),
-        ("19:001", CLARIFY_TIME),
+        ("19:30", TimeIssue.INVALID),
+        ("19:001", TimeIssue.INVALID),
     ],
 )
-def test_hour_only_tool_call_must_preserve_student_minutes(
+def test_hour_only_extraction_must_preserve_student_minutes(
     quoted: str, expected: Schedule | str
 ) -> None:
     context = StudentContext(Profile(None, "в жизни"), (), trial="consented")
-    tool = TrialTool(
+    tool = TrialTime(
         lambda: NOW, context, f"завтра в {quoted} по Москве", received_at=NOW
     )
-    asyncio.run(
-        TrialTool.schedule_trial_lesson(
-            tool,
-            day="tomorrow",
-            day_quote="завтра",
-            clock="19",
-            timezone="Europe/Moscow",
-            zone_quote="по Москве",
+    state = state_for(tool.text, time="invalid" if quoted == "19:001" else "choice")
+    state.booking = tool
+    state.trial = "consented"
+    resolved = state.schedule(
+        Facts(
+            schedule=TimeChoice(
+                day="tomorrow",
+                day_quote="завтра",
+                clock="19:00",
+                clock_quote="19:00",
+                period="24h",
+                timezone="Europe/Moscow",
+                zone_quote="по Москве",
+            )
         )
     )
-    assert tool.choice == expected
+    assert resolved == expected
 
 
 @pytest.mark.parametrize(
@@ -85,39 +93,40 @@ def test_uncertain_or_expired_tomorrow_needs_a_calendar_date(
 ) -> None:
     history = tuple(HistoryItem("user", "завтра в 7", source) for source in sources)
     context = StudentContext(Profile(None, "в жизни"), history, trial="consented")
-    tool = TrialTool(lambda: NOW, context, "вечером по Москве", received_at=NOW)
-    asyncio.run(
-        TrialTool.schedule_trial_lesson(
-            tool,
-            day="2030-01-03",
+    tool = TrialTime(lambda: NOW, context, "вечером по Москве", received_at=NOW)
+    resolved = tool.resolve(
+        TimeChoice(
+            day="tomorrow",
             day_quote="завтра в 7",
-            clock="7",
+            clock="07:00",
+            clock_quote="7",
             timezone="Europe/Moscow",
             zone_quote="Москве",
             period="pm",
             period_quote="вечером",
         )
     )
-    assert tool.choice == CLARIFY_TIME
+    assert resolved == TimeIssue.INVALID
 
 
 def test_today_does_not_roll_forward_while_waiting_for_the_model() -> None:
     received = datetime(2030, 1, 1, 20, 58, tzinfo=UTC)
     context = StudentContext(Profile(None, "в жизни"), (), trial="consented")
-    tool = TrialTool(
+    tool = TrialTime(
         lambda: NOW, context, "сегодня в 23:59 по Москве", received_at=received
     )
-    asyncio.run(
-        TrialTool.schedule_trial_lesson(
-            tool,
+    resolved = tool.resolve(
+        TimeChoice(
             day="today",
             day_quote="сегодня",
             clock="23:59",
+            clock_quote="23:59",
+            period="24h",
             timezone="Europe/Moscow",
             zone_quote="по Москве",
         )
     )
-    assert tool.choice == CLARIFY_TIME
+    assert resolved == TimeIssue.INVALID
 
 
 @pytest.mark.parametrize(
@@ -139,24 +148,35 @@ def test_period_needs_the_students_matching_words(
     text: str, quote: str, expected: bool
 ) -> None:
     context = StudentContext(Profile(None, "в жизни"), (), trial="consented")
-    tool = TrialTool(
+    tool = TrialTime(
         lambda: NOW, context, f"завтра в 7 по Москве, {text}", received_at=NOW
     )
-    asyncio.run(
-        TrialTool.schedule_trial_lesson(
-            tool,
-            day="tomorrow",
-            day_quote="завтра",
-            clock="7",
-            timezone="Europe/Moscow",
-            zone_quote="Москве",
-            period="pm",
-            period_quote=quote,
+    verdict = {
+        ("вечером", "вечером"): "choice",
+        ("7 вечера", "7 вечера"): "choice",
+        ("7pm", "pm"): "choice",
+        ("7 p.m.", "p.m."): "choice",
+    }.get((text, quote), "invalid")
+    state = state_for(tool.text, time=verdict)
+    state.booking = tool
+    state.trial = "consented"
+    resolved = state.schedule(
+        Facts(
+            schedule=TimeChoice(
+                day="tomorrow",
+                day_quote="завтра",
+                clock="07:00",
+                clock_quote="7",
+                timezone="Europe/Moscow",
+                zone_quote="Москве",
+                period="pm",
+                period_quote=quote,
+            )
         )
     )
     if expected:
-        assert tool.choice == Schedule(
+        assert resolved == Schedule(
             datetime(2030, 1, 3, 16, tzinfo=UTC), "Europe/Moscow"
         )
     else:
-        assert isinstance(tool.choice, str)
+        assert isinstance(resolved, TimeIssue)

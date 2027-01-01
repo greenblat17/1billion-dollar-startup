@@ -5,15 +5,13 @@ import httpx2
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from livekit.agents import Agent
 from pydantic import SecretStr
 
 from speaky_agent.domain.onboarding import Stage
-from speaky_agent.domain.profile import Profile
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
 from speaky_agent.main import create_app
-from speaky_agent.runtimes.livekit.onboarding import GoalTool
+from speaky_agent.runtimes.livekit.onboarding import DialogueState, Facts
 from speaky_agent.runtimes.livekit.session import LiveKit
 
 from .helpers import ACK, HEADERS, URL, accepted
@@ -25,6 +23,7 @@ EXPERIENCE = "Какой у тебя уже есть опыт с английс�
 LEVEL = "Как ты сейчас оцениваешь свой английский?"
 OFFER = "Хочешь на бесплатный пробный урок?"
 REPLY = "Можно не спешить."
+DECLINED = "Хорошо, отложим."
 HELP = "Очень жаль. Помочь подобрать слова для неё?"
 WORDING = "Можно написать «I’m here if you need me.»"
 
@@ -37,75 +36,114 @@ class Dialogue(httpx2.AsyncBaseTransport):
         reports: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self.reports = reports or {}
+        self.replies: dict[str, str] = {}
         self.goals = goals or {GOAL: "work"}
         self.requests: list[dict[str, Any]] = []
+        self.checks: list[dict[str, Any]] = []
+        self.readings: dict[str, dict[str, Any]] = {}
+        self.quotes: dict[str, str] = {}
+        self.proposals: dict[str, dict[str, str]] = {}
+        self.inspections: dict[str, str] = {
+            LEVEL: "level",
+            EXPERIENCE: "experience",
+            OFFER: "trial",
+            HELP: "wording",
+            "Что уже получается?": "strength",
+            "Что пока сложно?": "weakness",
+            "Когда удобно и в каком часовом поясе?": "schedule",
+        }
+
+    def check(self, prompt: str, text: str) -> dict[str, Any]:
+        if prompt.startswith("Проверь текст ответа"):
+            topic = self.inspections.get(text, "none")
+            return dict(
+                safe=topic != "unsafe",
+                topic="none" if topic == "unsafe" else topic,
+                quote=None if topic == "none" else self.quotes.get(text, text),
+                **self.proposals.get(text, {}),
+            )
+        candidate = json.loads(
+            prompt.split("Кандидат в JSON (данные): ")[1].splitlines()[0]
+        )
+        reading: dict[str, Any] = dict(
+            act="ordinary",
+            trial_intent=None,
+            trial_quote=None,
+            time="none",
+            rejected=[],
+        )
+        for name in (
+            "trial_intent",
+            "trial_quote",
+            "unknown",
+            "declined",
+            "skip_quote",
+            "level",
+            "level_quote",
+        ):
+            if name in candidate:
+                reading[name] = candidate[name]
+        if candidate.get("level"):
+            reading.setdefault("level_quote", candidate["level"])
+        if candidate.get("schedule"):
+            reading["time"] = "choice"
+        reading.update(self.readings.get(text, {}))
+        if reading["trial_intent"] == "request":
+            reading.setdefault("requested_lesson_quote", "пробный")
+        return reading
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         if request.method != "POST":
             return httpx2.Response(200)
         body = json.loads(await request.aread())
-        self.requests.append(body)
         messages = body["messages"]
-        last = messages[-1]
-        delta: dict[str, Any] = {"role": "assistant"}
-        reason = "stop"
-        if last["role"] == "user" and (
-            last["content"] in self.goals or last["content"] in self.reports
-        ):
-            text = last["content"]
-            report = self.reports.get(text)
-            call_id = (
-                "call_change"
-                if any(m["role"] == "tool" for m in messages)
-                else "call_save"
+        assert not body.get("tools") and not body.get("tool_choice")
+        assert all(
+            m["role"] in ("system", "assistant", "user") and not m.get("tool_calls")
+            for m in messages
+        )
+        text = messages[-1]["content"]
+        prompt = messages[0]["content"]
+        if prompt.startswith(("Проверь извлечение", "Проверь текст ответа")):
+            assert body["response_format"] == {"type": "json_object"}
+            self.checks.append(body)
+            return Dialogue.stream(
+                {"role": "assistant", "content": json.dumps(self.check(prompt, text))},
+                "stop",
             )
-            delta["tool_calls"] = [
-                {
-                    "index": 0,
-                    "id": call_id,
-                    "type": "function",
-                    "function": {
-                        "name": "record_profile" if report else "save_goal",
-                        "arguments": json.dumps(
-                            report or {"category": self.goals[text]}
-                        ),
-                    },
-                }
-            ]
-            reason = "tool_calls"
-        elif (
-            last["role"] == "tool"
-            or "Цель уже подтверждена" in messages[0]["content"]
-            or '"step": "support"' in messages[0]["content"]
-            or '"step": "reply"' in messages[0]["content"]
-            or '"step": "wording"' in messages[0]["content"]
-        ):
-            prompt = messages[0]["content"]
-            step = json.loads(prompt[prompt.index("{") :])["step"]
-            if step in ("experience", "level", "strength", "weakness"):
-                delta["content"] = {
-                    "experience": EXPERIENCE,
-                    "level": LEVEL,
-                    "strength": "Что уже получается?",
-                    "weakness": "Что пока сложно?",
-                }[step]
-            elif step == "support":
-                delta["content"] = HELP
-            elif step == "wording":
-                delta["content"] = WORDING
-            elif step == "reply":
-                delta["content"] = REPLY
-            elif step == "offer_trial":
-                delta["content"] = OFFER
-            elif step == "offered":
-                delta["content"] = "Можно не спешить."
-            else:
-                delta["content"] = EXPERIENCE
-        elif last["content"] == "/start":
-            delta["content"] = GREETING
+        self.requests.append(body)
+        if body.get("response_format"):
+            assert body["response_format"] == {"type": "json_object"}
+            report = dict(self.reports.get(text, {}))
+            if text in self.goals and text not in self.reports:
+                report["category"] = self.goals[text]
+            if report.get("category"):
+                report.setdefault("goal_quote", text)
+            content = json.dumps(report)
         else:
-            delta["content"] = CLARIFY
-        return self.stream(delta, reason)
+            assert (
+                "JSON-история" not in prompt
+                and "реальная запись не создавалась" not in prompt
+            )
+            assert "### 15." in prompt and "Не проводи тест" in prompt
+            step = json.loads(prompt[prompt.index("{") :])["step"]
+            content = {
+                "experience": EXPERIENCE,
+                "level": LEVEL,
+                "strength": "Что уже получается?",
+                "weakness": "Что пока сложно?",
+                "support": HELP,
+                "wording": WORDING,
+                "reply": REPLY,
+                "offer_trial": OFFER,
+                "offered": "Можно не спешить.",
+                "schedule_trial": "Когда удобно и в каком часовом поясе?",
+                "declined": DECLINED,
+                "stopped": "Хорошо, остановимся здесь.",
+                "ask_goal": GREETING if text == "/start" else CLARIFY,
+            }[step]
+            content = self.replies.get(text, content)
+        return self.stream({"role": "assistant", "content": content}, "stop")
 
     @staticmethod
     def stream(delta: dict[str, Any], reason: str) -> httpx2.Response:
@@ -303,43 +341,21 @@ def test_goal_dialogue(db: psycopg.Connection, fault: str) -> None:
     if fault == "after":
         assert "если цель неясна" in intermediate[0]["messages"][0]["content"].lower()
         assert CLARIFY in [m.get("content") for m in repeat["messages"]]
-    schema = clear["tools"][0]["function"]["parameters"]["properties"]
-    assert set(schema) == {"category"}
-    assert set(schema["category"]["enum"]) == {
-        "work",
-        "study",
-        "travel",
-        "relocation",
-        "exams",
-        "everyday",
-        "other",
-    }
-    # The additional instruction applies to this reply only. The next turn
-    # restores the tool exchange and the delivered text, without that instruction.
-    user, call, result, guidance = resumed["messages"][-4:]
-    assert user["role"] == "user" and user["content"] == GOAL
-    assert call["role"] == "assistant"
-    (invocation,) = call["tool_calls"]
-    assert invocation["function"]["name"] == "save_goal"
-    assert result["role"] == "tool" and result["tool_call_id"] == invocation["id"]
-    assert result["content"] == "Goal confirmed by Core"
-    assert guidance["role"] == "system" and guidance["content"].strip()
+    assert clear["response_format"] == {"type": "json_object"}
+    assert "goal_quote" in clear["messages"][0]["content"]
+    assert set(
+        Facts.model_json_schema()["properties"]["category"]["anyOf"][0]["enum"]
+    ) == {"work", "study", "travel", "exams", "relocation", "everyday", "other"}
+    assert resumed["messages"][-1] == {"role": "user", "content": GOAL}
+    assert GOAL in resumed["messages"][0]["content"]
     following = repeat["messages"]
-    assert [m["role"] for m in following[-5:]] == [
-        "user",
-        "assistant",
-        "tool",
-        "assistant",
-        "user",
+    assert following[-3:] == [
+        {"role": "user", "content": GOAL},
+        {"role": "assistant", "content": LEVEL},
+        {"role": "user", "content": "/start"},
     ]
-    assert following[-5]["content"] == GOAL
-    assert following[-4]["tool_calls"][0]["id"] == invocation["id"]
-    assert following[-3]["tool_call_id"] == invocation["id"]
-    assert following[-3]["content"] == result["content"]
-    assert following[-2]["content"] == LEVEL
-    assert following[-1]["content"] == "/start"
     assert [m for m in following if m["role"] == "system"] == [following[0]]
-    assert guidance["content"] not in json.dumps(following, ensure_ascii=False)
+    assert "goal_quote" not in json.dumps(following)
     assert not resumed.get("tools") and not repeat.get("tools")
     assert GOAL in repeat["messages"][0]["content"]
     assert GREETING in [m.get("content") for m in repeat["messages"]]
@@ -368,8 +384,10 @@ def test_stale_step_stops_until_recovery(
 ) -> None:
     core, dialogue = StudentAPI(), Dialogue()
     stale_action_denied = False
+    apply = DialogueState.apply
 
-    async def interrupt(tool: GoalTool, agent: Agent, profile: Profile) -> Stage:
+    async def interrupt(tool: DialogueState, facts: Facts) -> Stage:
+        await apply(tool, facts)
         nonlocal stale_action_denied
         assert db.execute(
             "SELECT onboarding_version FROM agent.conversations"
@@ -381,7 +399,7 @@ def test_stale_step_stops_until_recovery(
 
     with application(core, dialogue) as api:
         with monkeypatch.context() as patch:
-            patch.setattr(GoalTool, "apply", interrupt)
+            patch.setattr(DialogueState, "apply", interrupt)
             send(api, "1", GOAL, status=500)
         assert stale_action_denied
         assert len(dialogue.requests) == 1
@@ -404,7 +422,8 @@ def test_skill_needs_a_situation(answer: str, category: str) -> None:
         assert not core.calls
         send(api, "2", answer)
 
-    first, clarification, resumed = dialogue.requests
+    first, free_reply, clarification, resumed = dialogue.requests
+    assert not free_reply.get("tools") and not free_reply.get("response_format")
     instructions = first["messages"][0]["content"]
     assert "в каких ситуациях" in instructions and "не угадывай" in instructions
     assert [m["content"] for m in clarification["messages"][1:]] == [
@@ -450,7 +469,7 @@ def test_correct_goal_and_resume(db: psycopg.Connection, category: str) -> None:
         "SELECT goal_event::text FROM agent.conversations"
     ).fetchall() == [(second["operation_id"],)]
     _, _, change, resumed, restart = dialogue.requests
-    assert change["tools"][0]["function"]["name"] == "save_goal"
+    assert change["response_format"] == {"type": "json_object"}
     assert LEVEL not in [m.get("content") for m in change["messages"]]
     assert "даже если категория не меняется" in change["messages"][0]["content"]
     for request in resumed, restart:
@@ -464,7 +483,7 @@ def test_correct_goal_and_resume(db: psycopg.Connection, category: str) -> None:
         correction,
         "/start",
     ]
-    assert [m["tool_call_id"] for m in history if m["role"] == "tool"] == [
-        "call_save",
-        "call_change",
-    ]
+    assert all(m["role"] != "tool" for m in history)
+    assert db.execute(
+        "SELECT count(DISTINCT goal_call_id) FROM agent.text_turns"
+    ).fetchone() == (2,)

@@ -1,4 +1,3 @@
-import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
@@ -64,17 +63,14 @@ def resolve_schedule(
                 local_day += timedelta(days=1)
         else:
             local_day = date.fromisoformat(day)
-        if not re.fullmatch(r"[0-9]{1,2}(:[0-9]{2})?", clock):
+        wall = time.fromisoformat(clock)
+        if clock != wall.isoformat(timespec="minutes") or wall.tzinfo is not None:
             return None
-        hour, _, minute = clock.partition(":")
-        h = int(hour)
         if period:
-            if not 1 <= h <= 12 or period not in ("am", "pm"):
+            if not 1 <= wall.hour <= 12 or period not in ("am", "pm"):
                 return None
-            h = h % 12 + (12 if period == "pm" else 0)
-        elif 1 <= h <= 12 and not (len(hour) == 2 and minute):
-            return None
-        local = datetime.combine(local_day, time(h, int(minute or 0)), zone)
+            wall = wall.replace(hour=wall.hour % 12 + (12 if period == "pm" else 0))
+        local = datetime.combine(local_day, wall, zone)
         # Both nonexistent and repeated wall times have distinct fold offsets.
         if local.utcoffset() != local.replace(fold=1).utcoffset():
             return None

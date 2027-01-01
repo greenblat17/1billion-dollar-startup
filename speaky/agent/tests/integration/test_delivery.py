@@ -7,7 +7,7 @@ import psycopg
 from speaky_agent.api.dto.text import TurnRequest
 from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import WorkflowID
-from speaky_agent.domain.turn import Claim
+from speaky_agent.domain.turn import Claim, Reply
 from speaky_agent.services.turn import TurnService
 
 from .helpers import ACK, URL, Controlled, accepted, batch, client, controlled_runtime
@@ -90,7 +90,7 @@ async def save_final(turns: TurnService, key: str) -> None:
     assert isinstance(claim, Claim)
     await turns.complete(
         claim,
-        ["ordinary-" + key, "final-" + key],
+        [Reply("ordinary-" + key), Reply("final-" + key)],
         final_workflow_id=WorkflowID("workflow-" + key),
     )
 

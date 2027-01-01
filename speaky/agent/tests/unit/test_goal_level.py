@@ -1,6 +1,8 @@
 import pytest
 
-from speaky_agent.domain.onboarding import ProfileAnswer, include_goal_level
+from speaky_agent.runtimes.livekit.onboarding import Facts
+
+from .dialogue import state_for
 
 
 @pytest.mark.parametrize(
@@ -23,21 +25,28 @@ from speaky_agent.domain.onboarding import ProfileAnswer, include_goal_level
     ],
 )
 def test_goal_without_clear_new_self_assessment_keeps_profile(text: str) -> None:
-    assert include_goal_level(None, text, "A2") is None
+    _, answer = state_for(text).answer(
+        Facts(category="work", goal_quote=text, level="B1")
+    )
+    assert not answer.changes
 
 
 def test_goal_level_does_not_replace_explicit_retraction_or_other_changes() -> None:
-    text = "Для работы. Мой уровень B1."
-    original = ProfileAnswer(
-        "{}", {"self_reported_cefr": None}, {"level": "unknown"}, None
+    text = "Для работы. Школа. Мой уровень B1 больше не актуален."
+    state = state_for(text, level="retract", level_quote="больше не актуален")
+    _, answer = state.answer(
+        Facts(
+            category="work",
+            goal_quote="Для работы",
+            level="retract",
+            experience="Школа",
+        )
     )
-    assert include_goal_level(original, text, "A2") is original
-    answer = ProfileAnswer("{}", {"experience": "школа"}, {}, "declined")
-    assert include_goal_level(answer, text, "A2") == ProfileAnswer(
-        "{}", {"experience": "школа", "self_reported_cefr": "B1"}, {}, "declined"
-    )
+    assert answer.changes == {"experience": "Школа", "self_reported_cefr": None}
+    assert answer.outcomes == {"level": "unknown"}
 
 
 def test_goal_with_a_single_cyrillic_self_assessment() -> None:
-    answer = include_goal_level(None, "Для работы, мой уровень с1.", None)
-    assert answer and answer.changes == {"self_reported_cefr": "C1"}
+    state = state_for("Для работы, мой уровень с1.", level="C1", level_quote="с1")
+    _, answer = state.answer(Facts(category="work", goal_quote="Для работы"))
+    assert answer.changes == {"self_reported_cefr": "C1"}
