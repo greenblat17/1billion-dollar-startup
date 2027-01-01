@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 class TrialResult:
     code: Rejection | Literal["CONFIRMED", "UNKNOWN", "IN_PROGRESS"]
     message: str
+    confirmed_time: str | None = None
 
     @property
     def output(self) -> str:
@@ -307,7 +308,9 @@ class Onboarding:
             )
         self.final_workflow_id = booking.workflow_id
         return TrialResult(
-            "CONFIRMED", f"Запись на пробный урок подтверждена! Встречаемся {when}."
+            "CONFIRMED",
+            f"Запись на пробный урок подтверждена! Встречаемся {when}.",
+            confirmed_time=when,
         )
 
 

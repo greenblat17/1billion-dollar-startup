@@ -7,7 +7,7 @@ from pydantic import AwareDatetime, ValidationError
 from speaky_agent.domain.history import ToolCall, tool_output
 from speaky_agent.domain.onboarding import Stage, WriteFailed
 from speaky_agent.domain.trial import Schedule
-from speaky_agent.prompts.onboarding import BOOK_TRIAL
+from speaky_agent.prompts.onboarding import BOOK_TRIAL, TRIAL_REPLY
 from speaky_agent.services.onboarding import TrialResult
 
 from .onboarding import DialogueState, Facts, Structured
@@ -131,6 +131,11 @@ class OnboardingTools:
     async def schedule_trial_lesson(
         self, context: RunContext[None], raw_arguments: dict[str, object]
     ) -> str:
+        output = await self._schedule(context)
+        await context.session.current_agent.update_instructions(TRIAL_REPLY)
+        return output
+
+    async def _schedule(self, context: RunContext[None]) -> str:
         agreed = self.booking
         if (
             self.active

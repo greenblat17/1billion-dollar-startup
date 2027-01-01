@@ -187,6 +187,16 @@ async def respond(session: TextSession, agent: _TextAgent) -> list[Reply]:
     if any(item.type == "function_call_output" and item.is_error for item in items):
         raise RuntimeError("Onboarding tool execution failed")
     if isinstance(actions.booking, TrialResult):
+        when = actions.booking.confirmed_time
+        if (
+            when
+            and error is None
+            and not agent.invalid_call
+            and agent.client.finish_reason == "stop"
+        ):
+            draft = _text(items)
+            if draft and when in draft:
+                return [Reply(draft.strip())]
         return [Reply(actions.booking.message)]
     if isinstance(actions.booking, Schedule):
         return [Reply(INVALID_BOOKING)]
@@ -195,12 +205,14 @@ async def respond(session: TextSession, agent: _TextAgent) -> list[Reply]:
     if agent.client.finish_reason != "stop":
         raise RuntimeError("Model did not confirm a complete response")
     text = _text(items)
+    if not text:
+        raise RuntimeError("Missing onboarding reply")
     if state.booking.proposal:
         return [time_proposal(state.booking.proposal)]
     return telegram_messages(text)
 
 
-def _text(items: list[llm.ChatItem]) -> str:
+def _text(items: list[llm.ChatItem]) -> str | None:
     replies = [
         item.text_content
         for item in items
@@ -209,10 +221,7 @@ def _text(items: list[llm.ChatItem]) -> str:
         and item.text_content
         and not item.interrupted
     ]
-    (draft,) = replies
-    if not draft.strip():
-        raise RuntimeError("Missing onboarding reply")
-    return draft
+    return replies[0] if len(replies) == 1 and replies[0].strip() else None
 
 
 INVALID_WRITE = "Не удалось подтвердить сохранение данных. Попробуем ещё раз."

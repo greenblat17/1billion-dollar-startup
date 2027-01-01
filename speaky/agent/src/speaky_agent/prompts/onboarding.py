@@ -11,6 +11,7 @@ SASHA = channel_prompt("text") + "\n\n" + _load("WORKFLOW")
 TOOLS = _load("extract")
 REPLY = _load("output")
 BOOK_TRIAL = _load("book_trial")
+TRIAL_REPLY = channel_prompt("text") + "\n\n" + _load("trial_reply")
 NO_CONSENT = _load("no_consent")
 STAGES = MappingProxyType(
     {
