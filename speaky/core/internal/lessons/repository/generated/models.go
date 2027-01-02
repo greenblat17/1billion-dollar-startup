@@ -5,3 +5,11 @@
 package generated
 
 import ()
+
+type CoreLessonJoin struct {
+	LessonID        string
+	IdempotencyKey  string
+	RequestID       string
+	Intent          string
+	ConnectionEpoch int64
+}

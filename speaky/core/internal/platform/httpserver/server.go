@@ -24,13 +24,17 @@ func NewPrivate(env func(string) string, routes func(string, time.Duration) (htt
 	if addr == "" || token == "" || strings.ContainsAny(token, " \r\n\t") || cert == "" || key == "" {
 		return nil, errors.New("invalid or incomplete Core context configuration")
 	}
-	pair, err := tls.LoadX509KeyPair(cert, key)
-	if err != nil {
-		return nil, errors.New("invalid Core TLS certificate or key")
-	}
 	handler, err := routes(token, timeout)
 	if err != nil {
 		return nil, err
+	}
+	return TLS(addr, cert, key, timeout, handler)
+}
+
+func TLS(addr, cert, key string, timeout time.Duration, handler http.Handler) (*http.Server, error) {
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		return nil, errors.New("invalid Core TLS certificate or key")
 	}
 	return &http.Server{
 		Addr:         addr,
@@ -42,15 +46,17 @@ func NewPrivate(env func(string) string, routes func(string, time.Duration) (htt
 	}, nil
 }
 
-func Serve(ctx context.Context, health http.Handler, private *http.Server) error {
+func Serve(ctx context.Context, health http.Handler, listeners ...*http.Server) error {
 	server := &http.Server{Addr: ":8080", Handler: health, ReadHeaderTimeout: 5 * time.Second}
-	serverResult := make(chan error, 2)
+	serverResult := make(chan error, 1+len(listeners))
 	go func() {
 		serverResult <- server.ListenAndServe()
 	}()
 
-	if private != nil {
-		go func() { serverResult <- private.ListenAndServeTLS("", "") }()
+	for _, listener := range listeners {
+		if listener != nil {
+			go func() { serverResult <- listener.ListenAndServeTLS("", "") }()
+		}
 	}
 	var serveErr error
 	select {
@@ -60,8 +66,10 @@ func Serve(ctx context.Context, health http.Handler, private *http.Server) error
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if private != nil {
-		serveErr = errors.Join(serveErr, private.Shutdown(shutdown))
+	for _, listener := range listeners {
+		if listener != nil {
+			serveErr = errors.Join(serveErr, listener.Shutdown(shutdown))
+		}
 	}
 	return errors.Join(serveErr, server.Shutdown(shutdown))
 }

@@ -10,7 +10,8 @@ STUDENTS = Path("internal/students/repository")
 TELEGRAM = Path("internal/telegram/repository")
 REPOSITORIES = (STUDENTS, TELEGRAM, Path("internal/lessons/repository"))
 API = Path("internal/studentapi")
-OUTPUTS = (*(repo / "generated" for repo in REPOSITORIES), API)
+VOICE = Path("internal/lessons/handlers/voiceapi")
+OUTPUTS = (*(repo / "generated" for repo in REPOSITORIES), API, VOICE)
 
 
 def snapshot(core):
@@ -64,6 +65,15 @@ def build_outputs(core, run):
                 "-o",
                 str(API / "context.gen.go"),
                 "api/openapi/text-v1.yaml",
+            ],
+        )
+        run(
+            work,
+            [
+                "go", "run", OAPI, "-generate", "types,chi-server",
+                "-include-operation-ids", "getLesson,joinLesson",
+                "-package", "voiceapi", "-o", str(VOICE / "voice.gen.go"),
+                "api/openapi/voice-v1.yaml",
             ],
         )
         return snapshot(work)

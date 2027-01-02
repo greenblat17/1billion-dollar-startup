@@ -31,3 +31,45 @@ RETURNING id;
 INSERT INTO core.trial_operations (operation_id, lesson_id, starts_at, timezone, duration_minutes)
 SELECT $1, id, starts_at, timezone, duration_minutes FROM core.lessons WHERE id = $2
 ON CONFLICT (operation_id) DO NOTHING;
+
+-- name: LockVoiceAdmission :exec
+SELECT pg_advisory_lock(hashtextextended('voice:' || sqlc.arg(student_id)::text, 0));
+
+-- name: UnlockVoiceAdmission :one
+SELECT pg_advisory_unlock(hashtextextended('voice:' || sqlc.arg(student_id)::text, 0))::boolean AS released;
+
+-- name: ReadVoiceLesson :one
+SELECT l.*,
+    EXISTS (SELECT 1 FROM core.lessons other
+            WHERE other.student_id = l.student_id AND other.id <> l.id
+              AND (other.status = 'in_progress' OR (other.status = 'scheduled' AND other.voice_session_id IS NOT NULL))) AS busy,
+    EXISTS (SELECT 1 FROM core.lesson_logins a
+            WHERE a.lesson_id = l.id AND a.student_id = l.student_id AND a.fingerprint = $3) AS bound,
+    EXISTS (SELECT 1 FROM core.lesson_joins j
+            WHERE j.lesson_id = l.id AND j.request_id = l.join_request_id AND j.connection_epoch = l.connection_epoch) AS joined
+FROM core.lessons l JOIN core.students s ON s.id = l.student_id
+WHERE l.id = $1 AND l.student_id = $2 AND s.deletion_requested_at IS NULL;
+
+-- name: ReadJoin :one
+SELECT * FROM core.lesson_joins WHERE lesson_id = $1 AND idempotency_key = $2;
+
+-- name: RecordJoin :one
+INSERT INTO core.lesson_joins (lesson_id, idempotency_key, intent, connection_epoch)
+VALUES ($1, $2, $3, $4) RETURNING request_id;
+
+-- name: BindVoice :execrows
+UPDATE core.lessons SET voice_session_id = $1, connection_epoch = $2, conversation_id = $3,
+    workflow_instance_id = $4, room_name = $5, participant_identity = $6,
+    join_request_id = $10, client_ready = false, agent_ready = false, revision = revision + 1
+WHERE id = $7 AND student_id = $8 AND revision = $9 AND stop_intent_id IS NULL
+    AND status IN ('scheduled','in_progress');
+
+-- name: ConfirmDispatch :execrows
+UPDATE core.lessons SET dispatch_id = $1
+WHERE id = $2 AND student_id = $3 AND connection_epoch = $4
+    AND stop_intent_id IS NULL AND status IN ('scheduled','in_progress')
+    AND (dispatch_id IS NULL OR dispatch_id = $1);
+
+-- name: BindLogin :exec
+INSERT INTO core.lesson_logins (lesson_id, student_id, fingerprint)
+VALUES ($1, $2, $3) ON CONFLICT DO NOTHING;

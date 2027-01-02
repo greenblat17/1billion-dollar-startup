@@ -11,8 +11,40 @@ TG07_TEST_DATABASE_URL="$DATABASE_URL" go test -race -count=1 -v ./...
 
 Тесты создают данные. Используй только временную БД и проверь отсутствие SKIP.
 Для запуска API выполни `/tmp/speaky-core` с тем же `DATABASE_URL`.
-Без пяти настроек приватного входа работает только health на HTTP :8080.
-Частичная конфигурация завершает запуск с ошибкой. SIGTERM останавливает оба слушателя.
+Без настроек приватного и публичного входов работает только health на HTTP :8080.
+Частичная конфигурация слушателя завершает запуск с ошибкой. SIGTERM останавливает все слушатели.
+
+## Подключение к Trial через Mini App
+
+После миграции 8 задай настройки отдельного HTTPS-входа процесса API.
+
+| Переменная | Значение |
+| --- | --- |
+| `CORE_VOICE_ADDR` | Адрес HTTPS-слушателя Mini App |
+| `CORE_VOICE_TLS_CERT_FILE`, `CORE_VOICE_TLS_KEY_FILE` | Сертификат и ключ этого слушателя |
+| `CORE_VOICE_TIMEOUT` | Бюджет HTTP-запроса в формате Go duration |
+| `TELEGRAM_BOT_TOKEN` | Токен бота, открывающего Mini App |
+| `AGENT_BASE_URL`, `CORE_TO_AGENT_TOKEN` | HTTPS-адрес Agent и токен направления Core → Agent |
+| `LIVEKIT_URL` | Серверный HTTPS или WSS адрес LiveKit. Для локальной проверки разрешены HTTP и WS на 127.0.0.1 |
+| `LIVEKIT_PUBLIC_URL` | Доступный участнику адрес WSS |
+| `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Серверные реквизиты LiveKit |
+| `LIVEKIT_AGENT_NAME` | Имя явно назначаемого Worker |
+
+Выполни `GET /v1/lessons/{lesson_id}` с исходным `X-Telegram-Init-Data`. Для подключения
+отправь `POST /v1/lessons/{lesson_id}/join` с тем же заголовком, `Idempotency-Key`
+и JSON `{"intent":"join"}` или `{"intent":"resume"}` по разрешению Snapshot.
+При неизвестном результате сначала прочитай Snapshot. Повторяй одну попытку с тем же
+ключом и телом. Core сверит Room и назначение Worker перед выдачей JWT.
+[Контракт TG-35](../docs/voice-contract.md) описывает допуск и отдельный барьер старта.
+
+Для проверки с временными PostgreSQL и LiveKit выполни из `speaky/core`
+команду `./tests/voice.sh -race`. Нужны Docker Compose, OpenSSL, Go и свободный
+UDP-порт 27882. Переопредели порт через `TG36_UDP_PORT`.
+Тест использует синтетические initData и HTTPS-заглушку Agent. В режиме
+`direct` участник входит по WSS с выданным JWT. В режиме `lost_dispatch_reply`
+прокси теряет ответ LiveKit после успешного назначения Worker. В обоих случаях
+тест ждёт `ACTIVE` и сверяет PostgreSQL с LiveKit. Для Resume тест задаёт состояние
+после потери готовности в БД. Проверка не запускает учебный диалог.
 
 ## Приём сообщений Telegram
 

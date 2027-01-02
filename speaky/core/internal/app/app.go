@@ -53,10 +53,15 @@ func Run(ctx context.Context, args []string) error {
 }
 
 func runAPI(ctx context.Context, pool *sql.DB) error {
-	private, err := NewDependencies(pool).newPrivateServer()
+	deps := NewDependencies(pool)
+	private, err := deps.newPrivateServer()
+	if err != nil {
+		return err
+	}
+	voice, err := deps.newVoiceServer()
 	if err != nil {
 		return err
 	}
 	ready := health.Router(func(ctx context.Context) error { return migrations.CheckReady(ctx, pool) })
-	return httpserver.Serve(ctx, ready, private)
+	return httpserver.Serve(ctx, ready, private, voice)
 }
