@@ -56,9 +56,8 @@ async def detect(vad: silero.VAD, pcm: bytes) -> None:
 
 
 async def speak(source: rtc.AudioSource, pcm: bytes) -> None:
-    for offset in range(0, len(pcm), 640):
-        chunk = pcm[offset : offset + 640]
-        await source.capture_frame(rtc.AudioFrame(chunk, RATE, 1, len(chunk) // 2))
+    async for frame in frames(pcm):
+        await source.capture_frame(frame)
     await source.wait_for_playout()
 
 
@@ -69,6 +68,7 @@ def pipeline(http: aiohttp.ClientSession) -> AgentSession:
             params=soniox.STTOptions(model="stt-rt-v6", language_hints=["ru", "en"]),
         ),
         vad=silero.VAD.load(),
+        aec_warmup_duration=0,
         turn_handling={
             "turn_detection": inference.TurnDetector(version="v1-mini"),
             "interruption": {"enabled": True, "mode": "vad"},
@@ -95,8 +95,8 @@ async def connect(room: rtc.Room, name: str, identity: str) -> None:
     print("connected", identity, flush=True)
 
 
-async def silence(mic: rtc.AudioSource) -> None:
-    while True:
+async def silence(mic: rtc.AudioSource, stop: asyncio.Event) -> None:
+    while not stop.is_set():
         await mic.capture_frame(rtc.AudioFrame(bytes(640), RATE, 1, 320))
 
 
@@ -110,12 +110,20 @@ async def receive(track: rtc.Track, audio: bytearray, audible: asyncio.Event) ->
                 audible.set()
 
 
+async def frames(pcm: bytes):
+    for offset in range(0, len(pcm), 640):
+        chunk = pcm[offset : offset + 640]
+        yield rtc.AudioFrame(chunk, RATE, 1, len(chunk) // 2)
+
+
 async def conversation(
     agent: rtc.Room,
     student: rtc.Room,
     mic: rtc.AudioSource,
     questions: list[bytes],
+    folder: Path,
     output: Path,
+    controlled: bool,
 ) -> None:
     replies = asyncio.Queue()
     tracks = asyncio.Queue()
@@ -127,7 +135,32 @@ async def conversation(
         if participant.identity == "agent" and track.kind == rtc.TrackKind.KIND_AUDIO:
             tracks.put_nowait(track)
 
-    async with aiohttp.ClientSession() as http, aclosing(pipeline(http)) as session:
+    async with AsyncExitStack() as stack:
+        if controlled:
+            answer = (
+                "Москва, Санкт-Петербург, Екатеринбург, Новосибирск, Казань и Самара."
+            )
+            ru = synthesize(folder, "Milena", answer)
+            en = synthesize(folder, "Samantha", "Rome.")
+            session = AgentSession(
+                vad=silero.VAD.load(),
+                aec_warmup_duration=0,
+                turn_handling={
+                    "turn_detection": "vad",
+                    "interruption": {"enabled": True, "mode": "vad"},
+                },
+            )
+        else:
+            http = await stack.enter_async_context(aiohttp.ClientSession())
+            session = pipeline(http)
+        stack.push_async_callback(session.aclose)
+        turns = asyncio.Queue()
+
+        @session.on("user_state_changed")
+        def changed(event):
+            print("user", event.new_state, flush=True)
+            if event.old_state == "speaking" and event.new_state == "listening":
+                turns.put_nowait(True)
 
         @session.on("conversation_item_added")
         def committed(event):
@@ -162,7 +195,12 @@ async def conversation(
             reader = group.create_task(receive(track, audio, audible))
             await speak(mic, questions[0])
             end = monotonic()
-            gap = group.create_task(silence(mic))
+            stop = asyncio.Event()
+            gap = group.create_task(silence(mic, stop))
+            if controlled:
+                await turns.get()
+                await asyncio.sleep(0.7)
+                session.say(answer, audio=frames(ru))
             await audible.wait()
             print(
                 "RU end to received audio ms",
@@ -173,18 +211,27 @@ async def conversation(
             if session.agent_state != "speaking":
                 raise RuntimeError("no ongoing speech to interrupt")
             print("EN onset during speech", flush=True)
-            gap.cancel()
-            await asyncio.gather(gap, return_exceptions=True)
+            stop.set()
+            await gap
+            stop.clear()
             await speak(mic, questions[1])
-            tail = group.create_task(silence(mic))
+            tail = group.create_task(silence(mic, stop))
+            if controlled:
+                await turns.get()
+                await asyncio.sleep(0.7)
+                audible.clear()
+                session.say("Rome.", audio=frames(en))
+                await audible.wait()
+                print("second audio received", flush=True)
             first = await replies.get()
             second = await replies.get()
             interrupted = first.interrupted and not second.interrupted
             print("interruption observed", interrupted, flush=True)
             await asyncio.sleep(0.5)
-            tail.cancel()
+            stop.set()
+            await tail
             reader.cancel()
-        with wave.open(str(output), "wb") as wav:
+        with output.open("xb") as file, wave.open(file, "wb") as wav:
             wav.setparams((1, 2, RATE, 0, "NONE", ""))
             wav.writeframes(audio)
         await asyncio.to_thread(subprocess.run, ["afplay", str(output)], check=True)
@@ -193,7 +240,7 @@ async def conversation(
             raise RuntimeError("interruption not confirmed")
 
 
-async def run(mode: str) -> None:
+async def run(mode: str, recording: Path | None) -> None:
     with tempfile.TemporaryDirectory() as folder:
         questions = [synthesize(Path(folder), *q) for q in QUESTIONS]
         print("fixture samples", [len(q) // 2 for q in questions], flush=True)
@@ -247,9 +294,15 @@ async def run(mode: str) -> None:
                     action()
                 await signals[key].wait()
                 print(key, flush=True)
-            if mode == "voice":
+            if mode in ("voice", "controlled"):
                 await conversation(
-                    agent, student, mic, questions, Path(folder) / "received.wav"
+                    agent,
+                    student,
+                    mic,
+                    questions,
+                    Path(folder),
+                    recording or Path(folder) / "received.wav",
+                    mode == "controlled",
                 )
             await student.disconnect()
             await signals["participant_disconnected"].wait()
@@ -258,12 +311,13 @@ async def run(mode: str) -> None:
 
 async def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["fixtures", "sdk", "voice"])
-    mode = parser.parse_args().mode
+    parser.add_argument("mode", choices=["fixtures", "sdk", "controlled", "voice"])
+    parser.add_argument("--record", type=Path)
+    args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     try:
         async with asyncio.timeout(100):
-            await run(mode)
+            await run(args.mode, args.record)
     except (
         rtc.ConnectError,
         TimeoutError,
@@ -273,6 +327,8 @@ async def main() -> None:
         subprocess.CalledProcessError,
         ExceptionGroup,
     ) as error:
+        if isinstance(error, ExceptionGroup):
+            print("task errors", [type(e).__name__ for e in error.exceptions])
         print("incomplete", type(error).__name__)
         raise SystemExit(2) from None
 

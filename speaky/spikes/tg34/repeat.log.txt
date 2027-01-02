@@ -1,0 +1,18 @@
+fixture samples [45087, 33103]
+connected agent
+connected student
+track_subscribed
+track_muted
+track_unmuted
+user speaking
+user listening
+RU end to received audio ms 2415
+EN onset during speech
+user speaking
+user listening
+assistant Москва, Санкт-Петербург, Екатеринбург, Новосибирск, Казань и Самара. interrupted True
+second audio received
+assistant Rome. interrupted False
+interruption observed True
+afplay completed
+participant_disconnected
