@@ -89,6 +89,7 @@ class TextRuntime:
                     admission,
                     replies,
                     final_workflow_id=workflow.final_workflow_id,
+                    trial_lesson_id=workflow.trial_lesson_id,
                 )
         except (asyncio.CancelledError, Exception) as exc:
             try:

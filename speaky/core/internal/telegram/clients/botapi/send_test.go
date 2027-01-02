@@ -35,11 +35,11 @@ func TestSendNeverReplays(t *testing.T) {
 				}
 				return &http.Response{StatusCode: test.status, Header: http.Header{"Location": {"https://example.invalid/"}}, Body: io.NopCloser(strings.NewReader(test.body))}, nil
 			})
-			s, err := NewSender("1:fixture", time.Second, transport)
+			s, err := NewSender("1:fixture", "", time.Second, transport)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := s.Send(context.Background(), 5, "text"); got.Outcome != entity.Unknown || calls != 1 {
+			if got := s.Send(context.Background(), entity.Delivery{ChatID: 5, Text: "text"}); got.Outcome != entity.Unknown || calls != 1 {
 				t.Fatalf("result=%+v calls=%d", got, calls)
 			}
 		})

@@ -77,7 +77,7 @@ func (d *dialogue) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	messages := `[{"message_id":"m1","text":"one"},{"message_id":"m2","text":"two"}]`
-	binding := `"workflow_instance_id":"w1","final_message_id":"m2"`
+	binding := `"trial_lesson_id":"trial-39","workflow_instance_id":"w1","final_message_id":"m2"`
 	if id == d.turns[1].RequestID {
 		messages = `[{"message_id":"m3","text":"refused"},{"message_id":"m4","text":"lost"}]`
 		binding = `"workflow_instance_id":null,"final_message_id":null`
@@ -151,12 +151,21 @@ func (d *dialogue) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, errors.New("typing unavailable")
 	}
 	var send struct {
-		Chat int64  `json:"chat_id"`
-		Text string `json:"text"`
+		Markup *dto.Keyboard `json:"reply_markup"`
+		Chat   int64         `json:"chat_id"`
+		Text   string        `json:"text"`
 	}
 	if r.URL.String() != fmt.Sprintf("https://api.telegram.org/bot%d:fixture/sendMessage", d.uid) || r.Method != "POST" || json.NewDecoder(r.Body).Decode(&send) != nil || send.Chat != d.uid {
 		d.t.Error("invalid send")
 		return nil, errors.New("invalid request")
+	}
+	if send.Text == "two" {
+		want := &dto.Keyboard{Rows: [][]dto.Button{{{Text: "Подключиться к уроку", WebApp: dto.WebApp{URL: "https://lesson.example.test/?lesson_id=trial-39"}}}}}
+		if !reflect.DeepEqual(send.Markup, want) {
+			d.t.Error("missing or wrong lesson link")
+		}
+	} else if send.Markup != nil {
+		d.t.Error("unexpected keyboard")
 	}
 	var reserved int
 	err := d.db.QueryRowContext(r.Context(), `SELECT count(*) FROM core.telegram_deliveries WHERE body=$1 AND reserved_until IS NOT NULL AND outcome IS NULL`, send.Text).Scan(&reserved)
@@ -190,6 +199,7 @@ func (d *dialogue) RoundTrip(r *http.Request) (*http.Response, error) {
 func (d *dialogue) run(server *httptest.Server, stage int) func() {
 	t := d.t
 	cfg := map[string]string{
+		"TELEGRAM_MINI_APP_URL": "https://lesson.example.test/",
 		"CORE_AGENT_TIMEOUT":    "750ms",
 		"TELEGRAM_SEND_TIMEOUT": "4s",
 		"CORE_AGENT_MAX_CALLS":  "3",
@@ -256,6 +266,8 @@ func TestTelegramDelivery(t *testing.T) {
 	if len(turns) != 3 || turns[0].Input.Messages[0].Text != "original" {
 		t.Fatal("unexpected frozen input")
 	}
+	_, err := db.ExecContext(t.Context(), `INSERT INTO core.lessons(id,student_id,lesson_type,status,starts_at,timezone,duration_minutes) VALUES ('trial-39',$1,'trial','scheduled',now(),'UTC',20)`, turns[0].StudentID)
+	must(t, err)
 	d := &dialogue{t: t, db: db, uid: uid, turns: turns, firstSend: make(chan struct{}), release: make(chan struct{}), receipts: map[string][]string{}}
 	server := httptest.NewTLSServer(d)
 	t.Cleanup(server.Close)

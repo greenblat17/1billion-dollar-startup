@@ -143,7 +143,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.endswith("/sendMessage"):
             self.server.sent += 1
             reply = {"message_id": 200 + self.server.sent, "chat": {"id": data["chat_id"]}}
-            print(json.dumps({"telegram": {**reply, "text": data["text"], "at": time.monotonic()}}))
+            sent = {**reply, "text": data["text"], "at": time.monotonic()}
+            if "reply_markup" in data:
+                sent["reply_markup"] = data["reply_markup"]
+            print(json.dumps({"telegram": sent}))
             self.send(json.dumps({"ok": True, "result": reply}))
         elif self.path == "/api/v1/chat/completions":
             output, finish = completion(data)

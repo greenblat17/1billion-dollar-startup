@@ -15,8 +15,9 @@ type TurnResponse struct {
 		ID   entity.AgentMessageID `json:"message_id"`
 		Text string                `json:"text"`
 	} `json:"messages"`
-	Workflow json.RawMessage `json:"workflow_instance_id"`
-	Final    json.RawMessage `json:"final_message_id"`
+	TrialLessonID *string         `json:"trial_lesson_id"`
+	Workflow      json.RawMessage `json:"workflow_instance_id"`
+	Final         json.RawMessage `json:"final_message_id"`
 }
 
 func (r TurnResponse) Reply(req entity.Request, running bool) (entity.Reply, error) {
@@ -24,11 +25,14 @@ func (r TurnResponse) Reply(req entity.Request, running bool) (entity.Reply, err
 	if r.StudentID != req.StudentID || r.RequestID != req.RequestID {
 		return reply, entity.ErrInvalidResponse
 	}
-	if running && r.Status == "running" && r.TurnID == "" && r.Messages == nil && r.Workflow == nil && r.Final == nil {
+	if running && r.Status == "running" && r.TurnID == "" && r.Messages == nil && r.Workflow == nil && r.Final == nil && r.TrialLessonID == nil {
 		return reply, entity.ErrRunning
 	}
 	var workflow *string
 	var final *entity.AgentMessageID
+	if r.TrialLessonID != nil && (*r.TrialLessonID == "" || r.Final == nil) {
+		return reply, entity.ErrInvalidResponse
+	}
 	if running || r.Status != "completed" || r.TurnID == "" || len(r.Messages) == 0 ||
 		json.Unmarshal(r.Workflow, &workflow) != nil || json.Unmarshal(r.Final, &final) != nil ||
 		(workflow == nil) != (final == nil) || workflow != nil && *workflow == "" {
@@ -43,10 +47,13 @@ func (r TurnResponse) Reply(req entity.Request, running bool) (entity.Reply, err
 		out := entity.Output{ID: m.ID, Text: m.Text}
 		if final != nil && *final == m.ID {
 			out.WorkflowID = *workflow
+			if r.TrialLessonID != nil {
+				out.TrialLessonID = *r.TrialLessonID
+			}
 		}
 		reply.Messages = append(reply.Messages, out)
 	}
-	if final != nil && !seen[*final] {
+	if (final != nil && !seen[*final]) || (r.TrialLessonID != nil && final == nil) {
 		return entity.Reply{}, entity.ErrInvalidResponse
 	}
 	reply.TurnID = r.TurnID

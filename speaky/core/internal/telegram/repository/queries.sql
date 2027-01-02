@@ -84,8 +84,11 @@ UPDATE core.telegram_responses SET agent_turn_id=$1, failure=$2, attempts=$3
 WHERE turn_id=$4 AND job_id=$5 AND failure IS NULL AND agent_turn_id IS NULL;
 
 -- name: AddDelivery :one
-INSERT INTO core.telegram_deliveries(turn_id,position_index,message_id,body,workflow_id)
-VALUES ($1,$2,$3,$4,$5) RETURNING delivery_id;
+INSERT INTO core.telegram_deliveries(turn_id,position_index,message_id,body,workflow_id,trial_lesson_id)
+VALUES ($1,$2,$3,$4,$5,(
+    SELECT l.id FROM core.lessons l JOIN core.telegram_turns t ON t.student_id=l.student_id
+    WHERE t.id=$1 AND l.id=sqlc.arg(trial_lesson_id)::text AND l.lesson_type='trial'
+)) RETURNING delivery_id;
 
 -- name: LockDelivery :one
 SELECT d.*, t.student_id,t.request_id,r.agent_turn_id,u.bot_id,u.chat_id,

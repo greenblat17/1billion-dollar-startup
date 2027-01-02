@@ -26,10 +26,13 @@ def stored_input(incoming: Start | Batch) -> dict[str, object]:
 
 
 def completed_turn(
-    turn_id: UUID, rows: Iterable[tuple[str, str, WorkflowID | None]]
+    turn_id: UUID,
+    rows: Iterable[tuple[str, str, WorkflowID | None]],
+    trial_lesson_id: str | None,
 ) -> Completed:
     return Completed(
         turn_id=turn_id,
+        trial_lesson_id=trial_lesson_id,
         messages=tuple(
             Output(message_id=MessageID(i), text=t, workflow_instance_id=workflow)
             for i, t, workflow in rows

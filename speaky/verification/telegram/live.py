@@ -65,6 +65,7 @@ def serve(
             "TG11_BOT": bot,
             "TG11_MODEL_KEY": key,
             "TEST_AGENT_MODEL": args.model,
+            "TELEGRAM_MINI_APP_URL": args.mini_app_url,
         },
     )
     with (tls / "ca.pem").open("w") as bundle:
@@ -112,6 +113,7 @@ def main() -> None:
         "--chat-id", required=True, type=int, help="Only allowed private chat"
     )
     parser.add_argument("--model", required=True, help="OpenRouter model ID")
+    parser.add_argument("--mini-app-url", default="", help="HTTPS entry URL for Trial confirmations")
     args = parser.parse_args()
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         parser.error("Use an interactive terminal for secret input")

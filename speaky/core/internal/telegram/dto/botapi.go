@@ -40,9 +40,20 @@ type ChatAction struct {
 	Action string        `json:"action"`
 }
 
+type WebApp struct {
+	URL string `json:"url"`
+}
+type Button struct {
+	Text   string `json:"text"`
+	WebApp WebApp `json:"web_app"`
+}
+type Keyboard struct {
+	Rows [][]Button `json:"inline_keyboard"`
+}
 type SendMessage struct {
-	Chat entity.ChatID `json:"chat_id"`
-	Text string        `json:"text"`
+	ReplyMarkup *Keyboard     `json:"reply_markup,omitempty"`
+	Chat        entity.ChatID `json:"chat_id"`
+	Text        string        `json:"text"`
 }
 
 type SendMessageResponse struct {

@@ -37,6 +37,7 @@ def test_final_reply_uses_current_lesson_and_survives_replay(database: str) -> N
         final = api.get(URL + "/1").json()
         (message,) = final["messages"]
         assert final["final_message_id"] == message["message_id"]
+        assert final["trial_lesson_id"] == core.saved["lesson"]["lesson_id"]
     with application(core, dialogue) as api:
         assert send(api, "1", COMBINED) == generated
         assert api.get(URL + "/1").json() == final

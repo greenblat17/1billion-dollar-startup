@@ -7,7 +7,7 @@
 | [docs](docs/) | Продуктовая и архитектурные спецификации, план миграции и инженерный стандарт |
 | [core](core/) | Core и его публичные контракты |
 | [agent](agent/) | AI Agent Service |
-| [mini-app](mini-app/) | Telegram Mini App |
+| [mini-app](mini-app/README.md) | Telegram Mini App и HTTPS-стенд звонка |
 | [infra](infra/) | Конфигурация окружений |
 | [verification](verification/) | Проверки на стыках компонентов |
 
@@ -85,7 +85,7 @@ Agent вызывает [GET Student Context](core/api/openapi/text-v1.yaml) с B
 
 [Качество знакомства с Сашей](verification/conversation/README.md) проверяем на синтетических диалогах. Офлайн-тесты входят в verify. Сравнение с реальными моделями запускаем отдельно с бюджетом.
 
-Для полного прогона нужны Docker Compose v2 и [sqlc v1.20.0](https://github.com/sqlc-dev/sqlc/releases/tag/v1.20.0) в PATH. Проверь версию командой `sqlc version`. Установи Go версии из [core/go.mod](core/go.mod), uv 0.7.8 и Python из [agent/.python-version](agent/.python-version). Например, для установки uv через pipx используй `pipx install uv==0.7.8`. Из каталога `speaky/`:
+Для полного прогона нужны Node.js 24, pnpm 10.12.4, Docker Compose v2 и [sqlc v1.20.0](https://github.com/sqlc-dev/sqlc/releases/tag/v1.20.0) в PATH. Проверь версию командой `sqlc version`. Установи Go версии из [core/go.mod](core/go.mod), uv 0.7.8 и Python из [agent/.python-version](agent/.python-version). Например, для установки uv через pipx используй `pipx install uv==0.7.8`. Из каталога `speaky/`:
 
 ```sh
 uv python install "$(cat agent/.python-version)"
@@ -95,13 +95,13 @@ make verify
 
 `make verify` запускает сборку, формат, lint, типы и нативные тесты из независимых временных копий Core и Agent. В CI checkout включает только `speaky/`. Позитивные и негативные fixtures используют те же настройки анализаторов. Негативный пример подтверждается ненулевым кодом и ожидаемой диагностикой.
 
-Для диагностики используй `make verify-core`, `make verify-agent` или `make verify-fixtures`. Устрани причину первого отказа и повтори `make verify`. В GitHub Actions открой job **Speaky Verify** и скачай артефакт **speaky-verify**. Fixture Core содержит только тестовый файл. Колесо Agent исключает тесты.
+Для диагностики используй `make verify-frontend`, `make verify-core`, `make verify-agent` или `make verify-fixtures`. Устрани причину первого отказа и повтори `make verify`. В GitHub Actions открой job **Speaky Verify** и скачай артефакт **speaky-verify**. Fixture Core содержит только тестовый файл. Колесо Agent исключает тесты.
 
-`make audit` запускает govulncheck и pip-audit по закреплённым зависимостям. CI запускает его еженедельно и по запросу. Любая находка или ошибка сканера делает audit красным. Подтверждённые High и Critical блокируют выпуск до исправления. Остальные находки разбирает владелец компонента. Для диагностики мёртвого кода Agent запусти `cd agent && uv sync --locked --no-install-project && uv run --no-sync vulture src tests`. Результат служит предупреждением. Deadcode выводит предупреждения для Core. Общая проверка включает `make smoke` и требует работающего Docker.
+`make audit` запускает pnpm audit, govulncheck и pip-audit по закреплённым зависимостям. CI запускает его еженедельно и по запросу. Любая находка или ошибка сканера делает audit красным. Подтверждённые High и Critical блокируют выпуск до исправления. Остальные находки разбирает владелец компонента. Для диагностики мёртвого кода Agent запусти `cd agent && uv sync --locked --no-install-project && uv run --no-sync vulture src tests`. Результат служит предупреждением. Deadcode выводит предупреждения для Core. Общая проверка включает `make smoke` и требует работающего Docker.
 
 | Запуск | Проверки | Где искать |
 | --- | --- | --- |
-| NOT APPLICABLE | TypeScript strict, ESLint, Prettier, Knip, pnpm audit, Vitest/Playwright по применимости | Первое изменение Mini App, SP-03 и SP-04 |
+| CI и `make verify` | OpenAPI, TypeScript strict, ESLint, Prettier, Knip, Vitest, Vite, Playwright | [Mini App](mini-app/README.md) |
 | CI и `make verify` | OpenAPI v1 [Core](core/api/openapi/text-v1.yaml) и [Agent](agent/openapi/text-v1.yaml), [общие примеры](verification/text/cases.json), интеграционные тесты Core и Agent | Job **Speaky Verify** |
 | Отдельно | Сквозные сценарии текстового диалога, знакомства и записи на пробный урок | [Карта verify-speaky](../.agents/skills/verify-speaky/features/README.md) и [стенд Telegram](verification/telegram/README.md) |
 | Отдельно | Оценки качества диалога TG-32 | [Офлайн-проверка и запуск с моделью](verification/conversation/README.md) |

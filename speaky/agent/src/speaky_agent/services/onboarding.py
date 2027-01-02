@@ -77,6 +77,7 @@ class Onboarding:
         self.scope = scope
         self.claim = claim
         self.final_workflow_id: WorkflowID | None = None
+        self.trial_lesson_id: str | None = None
         self._stage: Stage | None = None
         self._grant: Execution | None = None
         self._missing_trial: TrialWrite | None = None
@@ -270,4 +271,5 @@ class Onboarding:
         result = trial.confirmed_reply(booking, current.schedule)
         if booking.completed_at is None and booking.final_message_id is None:
             self.final_workflow_id = booking.workflow_id
+            self.trial_lesson_id = current.lesson_id
         return result

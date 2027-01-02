@@ -96,6 +96,7 @@ TG07_TEST_DATABASE_URL="$DATABASE_URL" go test -race -count=1 -v ./...
 | `CORE_AGENT_TIMEOUT` | Положительная длительность Go на один HTTP-запрос к Agent. |
 | `CORE_AGENT_MAX_CALLS` | Лимит вызовов на ход без учёта ответов `202 running`. Тот же лимит отдельно на каждый receipt. Минимум 3 для POST, проверки через GET и повторного POST при отсутствии хода. |
 | `TELEGRAM_BOT_TOKEN` | Токен бота из `poll`. Используй одну БД для одного бота. |
+| `TELEGRAM_MINI_APP_URL` | Необязательный HTTPS URL без query и fragment. Включает [кнопку входа](../mini-app/README.md) для подтверждённой записи TG-30. |
 | `TELEGRAM_SEND_TIMEOUT` | Положительная длительность Go для единственной попытки отправки. |
 
 До запуска замени предыдущий worker и примени миграции. Версия 4 подхватывает

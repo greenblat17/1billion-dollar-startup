@@ -113,7 +113,7 @@ func (d *Dependencies) NewTextWorker(env func(string) string, agentHTTP, botHTTP
 	if err != nil {
 		return nil, err
 	}
-	bot, err := botapi.NewSender(env("TELEGRAM_BOT_TOKEN"), sendTimeout, botHTTP)
+	bot, err := botapi.NewSender(env("TELEGRAM_BOT_TOKEN"), env("TELEGRAM_MINI_APP_URL"), sendTimeout, botHTTP)
 	if err != nil {
 		return nil, err
 	}

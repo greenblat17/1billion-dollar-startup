@@ -1,0 +1,4 @@
+src/integrations/core.gen.ts
+dist
+test-results
+pnpm-lock.yaml
