@@ -56,3 +56,26 @@ func TestVoiceOutcomeRequiresCompletionFacts(t *testing.T) {
 		t.Fatal("unfinished stages")
 	}
 }
+
+func TestBoundLoginCanReadCompletionAfterLongCall(t *testing.T) {
+	end := time.Now().UTC()
+	start := end.Add(-20 * time.Minute)
+	login := Login{AuthDate: start}
+	l := VoiceLesson{Status: "ended_early", ServerTime: end.Add(59 * time.Second), StartedAt: &start, EndedAt: &end}
+	if l.CheckLogin(login) != AuthExpired {
+		t.Fatal("unbound credentials allowed after completion")
+	}
+	l.Bound = true
+	if l.CheckLogin(login) != nil || l.Denial() != Terminated {
+		t.Fatal("completion must be readable without reopening the lesson")
+	}
+	l.ServerTime = end.Add(time.Minute)
+	if l.CheckLogin(login) != AuthExpired {
+		t.Fatal("completion grace period expired")
+	}
+	l.ServerTime = end
+	l.StartedAt = nil
+	if l.CheckLogin(login) != AuthExpired {
+		t.Fatal("cancelled preparation extended the login")
+	}
+}

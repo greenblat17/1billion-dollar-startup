@@ -74,10 +74,19 @@ func (l VoiceLesson) CheckLogin(login Login) error {
 	if login.AuthDate.After(l.ServerTime.Add(30 * time.Second)) {
 		return AuthInvalid
 	}
-	if l.ServerTime.Sub(login.AuthDate) > 15*time.Minute && (!l.Bound || l.Status != "in_progress") {
+	if l.ServerTime.Sub(login.AuthDate) <= 15*time.Minute {
+		return nil
+	}
+	if !l.Bound {
 		return AuthExpired
 	}
-	return nil
+	if l.Status == "in_progress" {
+		return nil
+	}
+	if l.Terminal() && l.StartedAt != nil && l.EndedAt != nil && l.ServerTime.Before(l.EndedAt.Add(time.Minute)) {
+		return nil
+	}
+	return AuthExpired
 }
 
 func (l VoiceLesson) Denial() VoiceError {
