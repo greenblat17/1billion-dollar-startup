@@ -137,8 +137,11 @@ func checkTransportSQL(dirs []string) error {
 var infrastructure = map[string][]string{
 	"internal/app":                     {"Dependencies"},
 	"internal/platform/db":             {"TransactionManager", "transactionKey"},
+	"internal/lessons/clients/agent":   {"Client"},
+	"internal/lessons/clients/livekit": {"Client"},
+	"internal/lessons/handlers":        {"Voice"},
 	"internal/lessons/repository":      {"Postgres"},
-	"internal/lessons/service":         {"Service"},
+	"internal/lessons/service":         {"Service", "Voice"},
 	"internal/students/handlers":       {"Handler", "AgentHandler"},
 	"internal/students/repository":     {"Postgres"},
 	"internal/students/service":        {"Service"},
