@@ -1,0 +1,389 @@
+openapi: 3.0.3
+info:
+  title: Speaky Core voice API (TG-35 proposal)
+  version: 1.0.0-draft
+servers:
+  - url: https://core
+security:
+  - AgentToken: []
+paths:
+  /v1/lessons/{lesson_id}:
+    get:
+      operationId: getLesson
+      security: [{ TelegramInitData: [] }]
+      parameters:
+        - { in: path, name: lesson_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      responses:
+        '200':
+          description: Read only. No admission or media effects.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Snapshot' }
+        default: { $ref: '#/components/responses/PublicError' }
+  /v1/lessons/{lesson_id}/join:
+    post:
+      operationId: joinLesson
+      security: [{ TelegramInitData: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - { in: path, name: lesson_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Join' }
+      responses:
+        '200':
+          description: Prepared and dispatched. No implicit start.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Connection' }
+        default: { $ref: '#/components/responses/PublicError' }
+  /v1/lessons/{lesson_id}/ready:
+    post:
+      operationId: clientReady
+      security: [{ TelegramInitData: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - { in: path, name: lesson_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientReady' }
+      responses:
+        '200':
+          description: Current state after recording client readiness or loss.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Snapshot' }
+        default: { $ref: '#/components/responses/PublicError' }
+  /v1/lessons/{lesson_id}/end:
+    post:
+      operationId: endLesson
+      security: [{ TelegramInitData: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - { in: path, name: lesson_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/End' }
+      responses:
+        '202':
+          description: Durable Lesson stop accepted. Session hint is diagnostic only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EndAccepted' }
+        '200':
+          description: Already terminal. No new Stop Intent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Snapshot' }
+        default: { $ref: '#/components/responses/PublicError' }
+  /internal/core/v1/lessons/{lesson_id}/agent-ready:
+    post:
+      operationId: agentReady
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - { in: path, name: lesson_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentReady' }
+      responses:
+        '200':
+          description: Ready or loss recorded. Only control permits execution.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperationAck' }
+        default: { $ref: '#/components/responses/ServiceError' }
+  /internal/core/v1/lessons/{lesson_id}/started:
+    post:
+      operationId: lessonStarted
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - { in: path, name: lesson_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Start' }
+      responses:
+        '200':
+          description: Canonical Core commit after checking both signals and the execution fence.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StartAck' }
+        default: { $ref: '#/components/responses/ServiceError' }
+  /internal/core/v1/lesson-results:
+    post:
+      operationId: lessonResults
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LessonResults' }
+      responses:
+        '200':
+          description: Durable acceptance by immutable result identity. No runtime lease.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultAck' }
+        default: { $ref: '#/components/responses/ServiceError' }
+components:
+  securitySchemes:
+    AgentToken: { type: http, scheme: bearer }
+    TelegramInitData:
+      type: apiKey
+      in: header
+      name: X-Telegram-Init-Data
+      description: Original Telegram initData verified on every request.
+  parameters:
+    CorrelationID:
+      in: header
+      name: X-Correlation-ID
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+    StudentID:
+      in: header
+      name: X-Student-ID
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+  responses:
+    ServiceError:
+      description: 400 invalid request, 401 missing credentials, 403 forbidden, 404 unknown scope, 409 conflict, 422 invalid payload, 429 limited, 500/503/504 failure.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [request_id, correlation_id, error]
+            properties:
+              request_id: { $ref: '#/components/schemas/ID' }
+              correlation_id: { $ref: '#/components/schemas/ID' }
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message, retryable]
+                properties:
+                  code: { type: string, minLength: 1 }
+                  message: { type: string, minLength: 1 }
+                  retryable: { type: boolean }
+    PublicError:
+      description: 400/422 invalid, 401 auth, 403 denied, 404 missing or foreign Lesson, 409 state or key conflict, 429 limited, 5xx reconcile.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [request_id, code]
+            properties:
+              request_id: { $ref: '#/components/schemas/ID' }
+              code:
+                type: string
+                enum: [INVALID_REQUEST, AUTH_INVALID, AUTH_EXPIRED, ACCESS_DENIED, LESSON_NOT_FOUND,
+                  JOIN_TOO_EARLY, JOIN_WINDOW_EXPIRED, SESSION_ALREADY_ACTIVE, RESUME_UNAVAILABLE,
+                  STALE_VOICE_SESSION, LESSON_ENDING, LESSON_TERMINATED, IDEMPOTENCY_CONFLICT,
+                  RATE_LIMIT_EXCEEDED, SERVICE_UNAVAILABLE, UPSTREAM_TIMEOUT]
+  schemas:
+    ID: { type: string, minLength: 1 }
+    Epoch: { type: integer, format: int64, minimum: 1 }
+    UTC: { type: string, format: date-time, pattern: 'Z$' }
+    OperationAck:
+      type: object
+      additionalProperties: false
+      required: [operation_id]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+    Snapshot:
+      type: object
+      additionalProperties: false
+      required: [lesson_id, type, status, scheduled_at, duration_minutes, started_at, availability,
+        voice_session, timer, stop_intent, completion, revision, server_time]
+      properties:
+        lesson_id: { $ref: '#/components/schemas/ID' }
+        type: { type: string, enum: [trial, regular] }
+        status: { type: string, enum: [scheduled, in_progress, completed, cancelled, no_show, interrupted, ended_early] }
+        scheduled_at: { $ref: '#/components/schemas/UTC' }
+        duration_minutes: { type: integer, minimum: 1 }
+        started_at: { type: string, format: date-time, pattern: 'Z$', nullable: true }
+        revision: { type: integer, format: int64, minimum: 1 }
+        server_time: { $ref: '#/components/schemas/UTC' }
+        availability:
+          type: object
+          additionalProperties: false
+          required: [can_join, can_resume, reason, opens_at, closes_at]
+          properties:
+            can_join: { type: boolean }
+            can_resume: { type: boolean }
+            reason: { type: string, nullable: true, minLength: 1 }
+            opens_at: { $ref: '#/components/schemas/UTC' }
+            closes_at: { $ref: '#/components/schemas/UTC' }
+        voice_session:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [voice_session_id, connection_epoch, client_ready, agent_ready, recovery_deadline]
+          properties:
+            voice_session_id: { $ref: '#/components/schemas/ID' }
+            connection_epoch: { $ref: '#/components/schemas/Epoch' }
+            client_ready: { type: boolean }
+            agent_ready: { type: boolean }
+            recovery_deadline:
+              description: First recorded loss plus 60 seconds. Repeated loss never extends it.
+              type: string
+              format: date-time
+              pattern: 'Z$'
+              nullable: true
+        timer:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [elapsed_ms, running, as_of]
+          properties:
+            elapsed_ms: { type: integer, minimum: 0 }
+            running: { type: boolean }
+            as_of: { $ref: '#/components/schemas/UTC' }
+        stop_intent:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [id, accepted_at]
+          properties:
+            id: { $ref: '#/components/schemas/ID' }
+            accepted_at: { $ref: '#/components/schemas/UTC' }
+        completion:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [ended_at, duration_seconds]
+          properties:
+            ended_at: { $ref: '#/components/schemas/UTC' }
+            duration_seconds: { type: integer, minimum: 0 }
+    Join:
+      type: object
+      additionalProperties: false
+      required: [intent]
+      properties:
+        intent: { type: string, enum: [join, resume] }
+    Connection:
+      type: object
+      additionalProperties: false
+      required: [voice_session_id, connection_epoch, connection, lesson]
+      properties:
+        voice_session_id: { $ref: '#/components/schemas/ID' }
+        connection_epoch: { $ref: '#/components/schemas/Epoch' }
+        connection:
+          type: object
+          additionalProperties: false
+          required: [room_name, server_url, participant_token]
+          properties:
+            room_name: { type: string, pattern: '^speaky_.+$' }
+            server_url: { type: string, pattern: '^wss://[^/ ]+' }
+            participant_token:
+              type: string
+              minLength: 1
+              description: Short-lived JWT for one room and participant. Subscribe and publish microphone only.
+        lesson: { $ref: '#/components/schemas/Snapshot' }
+    ClientReady:
+      type: object
+      additionalProperties: false
+      required: [voice_session_id, connection_epoch, ready]
+      properties:
+        voice_session_id: { $ref: '#/components/schemas/ID' }
+        connection_epoch: { $ref: '#/components/schemas/Epoch' }
+        ready: { type: boolean }
+    End:
+      type: object
+      additionalProperties: false
+      properties:
+        voice_session_id: { $ref: '#/components/schemas/ID' }
+    EndAccepted:
+      type: object
+      additionalProperties: false
+      required: [stop_intent_id, lesson]
+      properties:
+        stop_intent_id: { $ref: '#/components/schemas/ID' }
+        lesson: { $ref: '#/components/schemas/Snapshot' }
+    Execution:
+      type: object
+      additionalProperties: false
+      required: [execution_id, execution_epoch, lease_expires_at]
+      properties:
+        execution_id: { $ref: '#/components/schemas/ID' }
+        execution_epoch: { $ref: '#/components/schemas/Epoch' }
+        lease_expires_at: { $ref: '#/components/schemas/UTC' }
+    AgentReady:
+      type: object
+      additionalProperties: false
+      required: [operation_id, execution, voice_session_id, connection_epoch, ready]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+        execution: { $ref: '#/components/schemas/Execution' }
+        voice_session_id: { $ref: '#/components/schemas/ID' }
+        connection_epoch: { $ref: '#/components/schemas/Epoch' }
+        ready: { type: boolean }
+    Start:
+      type: object
+      additionalProperties: false
+      required: [operation_id, execution, voice_session_id, conversation_id, connection_epoch]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+        execution: { $ref: '#/components/schemas/Execution' }
+        voice_session_id: { $ref: '#/components/schemas/ID' }
+        conversation_id: { $ref: '#/components/schemas/ID' }
+        connection_epoch: { $ref: '#/components/schemas/Epoch' }
+    StartAck:
+      type: object
+      additionalProperties: false
+      required: [operation_id, voice_session_id, connection_epoch, started_at]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+        voice_session_id: { $ref: '#/components/schemas/ID' }
+        connection_epoch: { $ref: '#/components/schemas/Epoch' }
+        started_at: { $ref: '#/components/schemas/UTC' }
+    LessonResults:
+      type: object
+      additionalProperties: false
+      required: [result_id, student_id, lesson_id, conversation_id, voice_session_id, workflow_status,
+        termination_reason, end_stage, required_stages_completed, completed_stages, farewell_delivered,
+        duration_seconds, transcript_to_sequence_no, transcript_complete]
+      properties:
+        result_id: { $ref: '#/components/schemas/ID' }
+        student_id: { $ref: '#/components/schemas/ID' }
+        lesson_id: { $ref: '#/components/schemas/ID' }
+        conversation_id: { $ref: '#/components/schemas/ID' }
+        voice_session_id: { $ref: '#/components/schemas/ID' }
+        workflow_status: { type: string, enum: [completed, aborted, failed] }
+        termination_reason:
+          type: string
+          enum: [normal, user_end, startup_failure, provider_failure, worker_failure, reconnect_timeout, hard_cap]
+        end_stage: { type: string, enum: [before_start, introduction, conversation, feedback, next_steps, wrap_up, farewell] }
+        required_stages_completed: { type: boolean }
+        completed_stages:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [introduction, conversation, feedback, next_steps, wrap_up, farewell] }
+        farewell_delivered: { type: boolean }
+        duration_seconds: { type: integer, minimum: 0 }
+        transcript_to_sequence_no: { type: integer, minimum: 0 }
+        transcript_complete: { type: boolean }
+    ResultAck:
+      type: object
+      additionalProperties: false
+      required: [result_id]
+      properties:
+        result_id: { $ref: '#/components/schemas/ID' }

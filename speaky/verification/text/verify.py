@@ -22,11 +22,14 @@ from requests import Request, Response
 HERE = Path(__file__).resolve().parent
 
 
-def validate(api, case):
+def validate(specs, case):
+    path = case["path"]
+    service = "core" if path.startswith("/v1/lessons/") else path.split("/")[2]
+    api = specs[service]
     request = RequestsOpenAPIRequest(
         Request(
             case["method"],
-            "https://" + case["path"].split("/")[2] + case["path"],
+            "https://" + service + path,
             headers=case["headers"],
             json=case.get("body"),
         ).prepare()
@@ -315,22 +318,26 @@ def check_delivery_traces(cases):
     }
 
 
-def main():
-    if not __debug__:
-        raise SystemExit("Assertions required")
-    specs = {
+def load_specs(channel):
+    return {
         service: OpenAPI.from_file_path(
-            HERE.parents[1] / directory / "openapi/text-v1.yaml"
+            HERE.parents[1] / directory / f"openapi/{channel}-v1.yaml"
         )
         for service, directory in (("agent", "agent"), ("core", "core/api"))
     }
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("Assertions required")
+    specs = load_specs("text")
     examples = json.loads((HERE / "cases.json").read_text())
     cases = {case["name"]: case for case in examples}
     assert len(cases) == len(examples)
     for name, case in cases.items():
         service = case["path"].split("/")[2]
         print("Python", name, flush=True)
-        validate(specs[service], case)
+        validate(specs, case)
         student = case["headers"]["X-Student-ID"]
         if case["path"].startswith("/internal/core/v1/students/"):
             path_student = case["path"].split("/")[-2]
@@ -388,6 +395,14 @@ def main():
     print(
         f"PASS Python: {len(cases)} exchanges, turn replay, goal ordering and receipts"
     )
+
+    voice = load_specs("voice")
+    exchanges = json.loads((HERE.parent / "voice/cases.json").read_text())
+    assert exchanges
+    for case in exchanges:
+        print("Python voice", case["name"], flush=True)
+        validate(voice, case)
+    print(f"PASS Python: {len(exchanges)} voice exchanges")
 
 
 if __name__ == "__main__":

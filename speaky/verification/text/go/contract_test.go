@@ -28,13 +28,21 @@ type fixture struct {
 }
 
 func TestTextContract(t *testing.T) {
+	checkContract(t, "text")
+}
+
+func TestVoiceContract(t *testing.T) {
+	checkContract(t, "voice")
+}
+
+func checkContract(t *testing.T, channel string) {
 	services := map[string]routers.Router{}
 	for _, service := range []string{"agent", "core"} {
 		dir := service
 		if service == "core" {
 			dir = "core/api"
 		}
-		doc, err := openapi3.NewLoader().LoadFromFile("../../../" + dir + "/openapi/text-v1.yaml")
+		doc, err := openapi3.NewLoader().LoadFromFile("../../../" + dir + "/openapi/" + channel + "-v1.yaml")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +58,7 @@ func TestTextContract(t *testing.T) {
 		}
 	}
 
-	data, err := os.ReadFile("../cases.json")
+	data, err := os.ReadFile("../../" + channel + "/cases.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +72,9 @@ func TestTextContract(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			service, _, _ := strings.Cut(strings.TrimPrefix(c.Path, "/internal/"), "/")
+			if strings.HasPrefix(c.Path, "/v1/lessons/") {
+				service = "core"
+			}
 			router := services[service]
 			if router == nil {
 				t.Fatalf("unknown service for %s", c.Path)
@@ -102,6 +113,17 @@ func (c fixture) validate(t *testing.T, req *http.Request, route *routers.Route,
 		RejectWhenRequestBodyNotSpecified: true,
 		SkipSettingDefaults:               true,
 		AuthenticationFunc: func(_ context.Context, input *openapi3filter.AuthenticationInput) error {
+			if strings.HasPrefix(req.URL.Path, "/v1/lessons/") {
+				scheme := input.SecurityScheme
+				if scheme.Type != "apiKey" || scheme.In != "header" || scheme.Name != "X-Telegram-Init-Data" {
+					t.Fatal("expected Telegram initData")
+				}
+				checked = true
+				if req.Header.Get(scheme.Name) == "" {
+					return unauthenticated
+				}
+				return nil
+			}
 			if input.SecurityScheme.Type != "http" || input.SecurityScheme.Scheme != "bearer" {
 				t.Fatal("expected HTTP bearer authentication")
 			}
@@ -117,7 +139,7 @@ func (c fixture) validate(t *testing.T, req *http.Request, route *routers.Route,
 	}
 	requestErr := openapi3filter.ValidateRequest(t.Context(), request)
 	if !checked {
-		t.Fatal("missing bearer requirement")
+		t.Fatal("missing authentication requirement")
 	}
 	response := &openapi3filter.ResponseValidationInput{
 		RequestValidationInput: request, Status: c.Status, Options: options,

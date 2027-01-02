@@ -1,0 +1,275 @@
+openapi: 3.0.3
+info:
+  title: Speaky Agent voice API (TG-35 proposal)
+  version: 1.0.0-draft
+servers:
+  - url: https://agent
+security:
+  - CoreToken: []
+paths:
+  /internal/agent/v1/voice-sessions:
+    post:
+      operationId: prepareVoiceSession
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Prepare' }
+      responses:
+        '200':
+          description: Student reserved exclusively. Dispatch must match this reservation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        default: { $ref: '#/components/responses/ServiceError' }
+  /internal/agent/v1/voice-sessions/{voice_session_id}:
+    get:
+      operationId: getVoiceSession
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - { in: path, name: voice_session_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      responses:
+        '200':
+          description: Scoped technical state and timer checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        default: { $ref: '#/components/responses/ServiceError' }
+  /internal/agent/v1/voice-sessions/{voice_session_id}/control:
+    post:
+      operationId: controlVoiceSession
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - { in: path, name: voice_session_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Control' }
+      responses:
+        '200':
+          description: Current barrier decision recorded. Start still needs Core ACK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperationAck' }
+        default: { $ref: '#/components/responses/ServiceError' }
+  /internal/agent/v1/voice-sessions/{voice_session_id}/end:
+    post:
+      operationId: endVoiceSession
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - { in: path, name: voice_session_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Stop' }
+      responses:
+        '202':
+          description: Durable stop accepted. Finalization follows.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperationAck' }
+        default: { $ref: '#/components/responses/ServiceError' }
+  /internal/agent/v1/conversations/{conversation_id}/history:
+    get:
+      operationId: getConversationHistory
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - { in: path, name: conversation_id, required: true, schema: { $ref: '#/components/schemas/ID' } }
+        - { in: query, name: after_sequence_no, required: true, schema: { type: integer, minimum: 0 } }
+        - { in: query, name: to_sequence_no, required: true, schema: { type: integer, minimum: 0 } }
+      responses:
+        '200':
+          description: Committed messages after the exclusive cursor through the immutable inclusive cutoff.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/History' }
+        default: { $ref: '#/components/responses/ServiceError' }
+components:
+  securitySchemes:
+    CoreToken: { type: http, scheme: bearer }
+  parameters:
+    CorrelationID:
+      in: header
+      name: X-Correlation-ID
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+    StudentID:
+      in: header
+      name: X-Student-ID
+      required: true
+      schema: { $ref: '#/components/schemas/ID' }
+  responses:
+    ServiceError:
+      description: 400 invalid request, 401 missing credentials, 403 forbidden, 404 unknown scope, 409 conflict, 422 invalid payload, 429 limited, 500/503/504 failure.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [request_id, correlation_id, error]
+            properties:
+              request_id: { $ref: '#/components/schemas/ID' }
+              correlation_id: { $ref: '#/components/schemas/ID' }
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message, retryable]
+                properties:
+                  code: { type: string, minLength: 1 }
+                  message: { type: string, minLength: 1 }
+                  retryable: { type: boolean }
+  schemas:
+    ID: { type: string, minLength: 1 }
+    Epoch: { type: integer, format: int64, minimum: 1 }
+    UTC: { type: string, format: date-time, pattern: 'Z$' }
+    OperationAck:
+      type: object
+      additionalProperties: false
+      required: [operation_id]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+    Prepare:
+      type: object
+      additionalProperties: false
+      required: [request_id, student_id, lesson_id, type, intent, connection_epoch]
+      properties:
+        request_id: { $ref: '#/components/schemas/ID' }
+        student_id: { $ref: '#/components/schemas/ID' }
+        lesson_id: { $ref: '#/components/schemas/ID' }
+        type: { type: string, enum: [trial, regular] }
+        intent: { type: string, enum: [join, resume] }
+        connection_epoch: { $ref: '#/components/schemas/Epoch' }
+    Reservation:
+      type: object
+      additionalProperties: false
+      required: [request_id, voice_session_id, connection_epoch, conversation_id, workflow_instance_id, room_name, participant_identity]
+      properties:
+        request_id: { $ref: '#/components/schemas/ID' }
+        voice_session_id: { $ref: '#/components/schemas/ID' }
+        connection_epoch: { $ref: '#/components/schemas/Epoch' }
+        conversation_id: { $ref: '#/components/schemas/ID' }
+        workflow_instance_id: { $ref: '#/components/schemas/ID' }
+        room_name: { type: string, pattern: '^speaky_.+$' }
+        participant_identity: { $ref: '#/components/schemas/ID' }
+    Control:
+      type: object
+      additionalProperties: false
+      required: [operation_id, lesson_id, connection_epoch, action]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+        lesson_id: { $ref: '#/components/schemas/ID' }
+        connection_epoch: { $ref: '#/components/schemas/Epoch' }
+        action: { type: string, enum: [reset, permit_start, permit_resume] }
+        recovery_deadline: { $ref: '#/components/schemas/UTC' }
+      oneOf:
+        - required: [recovery_deadline]
+          properties: { action: { enum: [reset] } }
+        - properties: { action: { enum: [permit_start, permit_resume] } }
+          not: { required: [recovery_deadline] }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [voice_session_id, lesson_id, conversation_id, connection_epoch, agent_ready, status, termination_reason, timer]
+      properties:
+        voice_session_id: { $ref: '#/components/schemas/ID' }
+        lesson_id: { $ref: '#/components/schemas/ID' }
+        conversation_id: { $ref: '#/components/schemas/ID' }
+        connection_epoch: { $ref: '#/components/schemas/Epoch' }
+        agent_ready: { type: boolean }
+        status: { type: string, enum: [initializing, connecting, active, finalizing, completed, failed] }
+        termination_reason: { type: string, nullable: true, minLength: 1 }
+        timer:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [elapsed_ms, running, as_of]
+          properties:
+            elapsed_ms: { type: integer, minimum: 0 }
+            running: { type: boolean }
+            as_of: { $ref: '#/components/schemas/UTC' }
+    Stop:
+      type: object
+      additionalProperties: false
+      required: [operation_id, lesson_id, reason]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+        lesson_id: { $ref: '#/components/schemas/ID' }
+        reason: { type: string, enum: [user_end, reconnect_timeout, startup_failure, hard_cap] }
+    History:
+      type: object
+      additionalProperties: false
+      required: [conversation_id, to_sequence_no, transcript_complete, has_more, messages]
+      properties:
+        conversation_id: { $ref: '#/components/schemas/ID' }
+        to_sequence_no: { type: integer, minimum: 0 }
+        transcript_complete: { type: boolean }
+        has_more: { type: boolean }
+        messages:
+          type: array
+          items: { $ref: '#/components/schemas/Message' }
+    Message:
+      type: object
+      additionalProperties: false
+      required: [message_id, conversation_id, sequence_no, role, workflow_stage, text, occurred_at,
+        interrupted, playout, stt, fluency_evidence]
+      properties:
+        message_id: { $ref: '#/components/schemas/ID' }
+        conversation_id: { $ref: '#/components/schemas/ID' }
+        sequence_no: { type: integer, minimum: 1 }
+        role: { type: string, enum: [user, assistant] }
+        workflow_stage: { type: string, enum: [introduction, conversation, feedback, next_steps, farewell, wrap_up] }
+        text: { type: string }
+        occurred_at:
+          description: Original speech event in UTC. Null when source time is unknown.
+          type: string
+          format: date-time
+          pattern: 'Z$'
+          nullable: true
+        interrupted: { type: boolean, nullable: true }
+        playout: { type: string, enum: [delivered, partial, unknown] }
+        stt: { type: string, enum: [final, partial, unknown] }
+        fluency_evidence:
+          oneOf:
+            - $ref: '#/components/schemas/ReliableTimings'
+            - $ref: '#/components/schemas/ScopedAudio'
+            - $ref: '#/components/schemas/UnknownEvidence'
+    ReliableTimings:
+      type: object
+      additionalProperties: false
+      required: [kind, source, speech_ms, pauses_ms]
+      properties:
+        kind: { type: string, enum: [reliable_timings] }
+        source: { type: string, enum: [audio_alignment, vad, stt_timestamps] }
+        speech_ms: { type: integer, minimum: 1 }
+        pauses_ms:
+          description: Observed intra-utterance pauses in order. An empty array confirms no pauses.
+          type: array
+          items: { type: integer, minimum: 1 }
+    ScopedAudio:
+      type: object
+      additionalProperties: false
+      required: [kind, source, audio_ref]
+      properties:
+        kind: { type: string, enum: [scoped_audio] }
+        source: { type: string, enum: [original_audio] }
+        audio_ref:
+          description: Opaque reference restricted to this student, conversation, message and assessment purpose.
+          type: string
+          pattern: '^audio_[A-Za-z0-9_-]+$'
+    UnknownEvidence:
+      type: object
+      additionalProperties: false
+      required: [kind, source, reason]
+      properties:
+        kind: { type: string, enum: [unknown] }
+        source: { type: string, enum: [unknown, audio_alignment, vad, stt_timestamps, original_audio] }
+        reason: { type: string, enum: [unavailable, unreliable, not_authorized] }

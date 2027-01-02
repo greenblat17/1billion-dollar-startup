@@ -1,0 +1,1060 @@
+[
+  {
+    "name": "snapshot",
+    "method": "GET",
+    "path": "/v1/lessons/l1",
+    "headers": {"X-Telegram-Init-Data": "test-s1"},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "scheduled",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": null,
+      "availability": {"can_join": true, "can_resume": false, "reason": null, "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": null,
+      "timer": null,
+      "stop_intent": null,
+      "completion": null,
+      "revision": 1,
+      "server_time": "2030-01-02T10:00:00Z"
+    }
+  },
+  {
+    "name": "foreign-lesson",
+    "method": "POST",
+    "path": "/v1/lessons/l1/join",
+    "headers": {"X-Telegram-Init-Data": "test-s2", "Idempotency-Key": "foreign-lesson"},
+    "body": {"intent": "join"},
+    "status": 404,
+    "response": {"request_id": "foreign-lesson", "code": "LESSON_NOT_FOUND"}
+  },
+  {
+    "name": "missing-init-data",
+    "method": "GET",
+    "path": "/v1/lessons/l1",
+    "headers": {},
+    "status": 401,
+    "response": {"request_id": "missing-init-data", "code": "AUTH_INVALID"},
+    "invalid": "auth"
+  },
+  {
+    "name": "prepare",
+    "method": "POST",
+    "path": "/internal/agent/v1/voice-sessions",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-prepare"},
+    "body": {"request_id": "p1", "student_id": "s1", "lesson_id": "l1", "type": "trial", "intent": "join", "connection_epoch": 1},
+    "status": 200,
+    "response": {
+      "request_id": "p1",
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "conversation_id": "c1",
+      "workflow_instance_id": "w1",
+      "room_name": "speaky_v1",
+      "participant_identity": "participant-v1"
+    }
+  },
+  {
+    "name": "join",
+    "method": "POST",
+    "path": "/v1/lessons/l1/join",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "join"},
+    "body": {"intent": "join"},
+    "status": 200,
+    "response": {
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "connection": {"room_name": "speaky_v1", "server_url": "wss://rtc.example.test", "participant_token": "test-only-v1"},
+      "lesson": {
+        "lesson_id": "l1",
+        "type": "trial",
+        "status": "scheduled",
+        "scheduled_at": "2030-01-02T10:00:00Z",
+        "duration_minutes": 20,
+        "started_at": null,
+        "availability": {"can_join": false, "can_resume": false, "reason": "SESSION_ALREADY_ACTIVE", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+        "voice_session": {"voice_session_id": "v1", "connection_epoch": 1, "client_ready": false, "agent_ready": false, "recovery_deadline": null},
+        "timer": null,
+        "stop_intent": null,
+        "completion": null,
+        "revision": 2,
+        "server_time": "2030-01-02T10:00:01Z"
+      }
+    }
+  },
+  {
+    "name": "join-replay",
+    "method": "POST",
+    "path": "/v1/lessons/l1/join",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "join"},
+    "body": {"intent": "join"},
+    "status": 200,
+    "response": {
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "connection": {"room_name": "speaky_v1", "server_url": "wss://rtc.example.test", "participant_token": "test-only-v1"},
+      "lesson": {
+        "lesson_id": "l1",
+        "type": "trial",
+        "status": "scheduled",
+        "scheduled_at": "2030-01-02T10:00:00Z",
+        "duration_minutes": 20,
+        "started_at": null,
+        "availability": {"can_join": false, "can_resume": false, "reason": "SESSION_ALREADY_ACTIVE", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+        "voice_session": {"voice_session_id": "v1", "connection_epoch": 1, "client_ready": false, "agent_ready": false, "recovery_deadline": null},
+        "timer": null,
+        "stop_intent": null,
+        "completion": null,
+        "revision": 2,
+        "server_time": "2030-01-02T10:00:01Z"
+      }
+    }
+  },
+  {
+    "name": "join-conflict",
+    "method": "POST",
+    "path": "/v1/lessons/l1/join",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "join"},
+    "body": {"intent": "resume"},
+    "status": 409,
+    "response": {"request_id": "join-conflict", "code": "IDEMPOTENCY_CONFLICT"}
+  },
+  {
+    "name": "injected-student",
+    "method": "POST",
+    "path": "/v1/lessons/l1/join",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "injected-student"},
+    "body": {"intent": "join", "student_id": "s2"},
+    "status": 422,
+    "response": {"request_id": "injected-student", "code": "INVALID_REQUEST"},
+    "invalid": "request"
+  },
+  {
+    "name": "client-ready",
+    "method": "POST",
+    "path": "/v1/lessons/l1/ready",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "client-ready"},
+    "body": {"voice_session_id": "v1", "connection_epoch": 1, "ready": true},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "scheduled",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": null,
+      "availability": {"can_join": false, "can_resume": false, "reason": "SESSION_ALREADY_ACTIVE", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": {"voice_session_id": "v1", "connection_epoch": 1, "client_ready": true, "agent_ready": false, "recovery_deadline": null},
+      "timer": null,
+      "stop_intent": null,
+      "completion": null,
+      "revision": 3,
+      "server_time": "2030-01-02T10:00:02Z"
+    }
+  },
+  {
+    "name": "one-sided-start",
+    "method": "POST",
+    "path": "/internal/core/v1/lessons/l1/started",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-one-sided-start"},
+    "body": {
+      "operation_id": "early",
+      "execution": {"execution_id": "v1", "execution_epoch": 7, "lease_expires_at": "2030-01-02T10:02:00Z"},
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "conversation_id": "c1"
+    },
+    "status": 409,
+    "response": {"request_id": "one-sided-start", "correlation_id": "trace-one-sided-start", "error": {"code": "NOT_READY", "message": "Request rejected", "retryable": false}}
+  },
+  {
+    "name": "agent-ready",
+    "method": "POST",
+    "path": "/internal/core/v1/lessons/l1/agent-ready",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-agent-ready"},
+    "body": {
+      "operation_id": "agent-ready",
+      "execution": {"execution_id": "v1", "execution_epoch": 7, "lease_expires_at": "2030-01-02T10:02:00Z"},
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "ready": true
+    },
+    "status": 200,
+    "response": {"operation_id": "agent-ready"}
+  },
+  {
+    "name": "permit",
+    "method": "POST",
+    "path": "/internal/agent/v1/voice-sessions/v1/control",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-permit"},
+    "body": {"operation_id": "permit", "lesson_id": "l1", "connection_epoch": 1, "action": "permit_start"},
+    "status": 200,
+    "response": {"operation_id": "permit"}
+  },
+  {
+    "name": "start",
+    "method": "POST",
+    "path": "/internal/core/v1/lessons/l1/started",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-start"},
+    "body": {
+      "operation_id": "start",
+      "execution": {"execution_id": "v1", "execution_epoch": 7, "lease_expires_at": "2030-01-02T10:02:00Z"},
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "conversation_id": "c1"
+    },
+    "status": 200,
+    "response": {"operation_id": "start", "voice_session_id": "v1", "connection_epoch": 1, "started_at": "2030-01-02T10:00:03Z"}
+  },
+  {
+    "name": "start-replay",
+    "method": "POST",
+    "path": "/internal/core/v1/lessons/l1/started",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-start"},
+    "body": {
+      "operation_id": "start",
+      "execution": {"execution_id": "v1", "execution_epoch": 7, "lease_expires_at": "2030-01-02T10:02:00Z"},
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "conversation_id": "c1"
+    },
+    "status": 200,
+    "response": {"operation_id": "start", "voice_session_id": "v1", "connection_epoch": 1, "started_at": "2030-01-02T10:00:03Z"}
+  },
+  {
+    "name": "no-fence",
+    "method": "POST",
+    "path": "/internal/core/v1/lessons/l1/started",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-no-fence"},
+    "body": {"operation_id": "start", "voice_session_id": "v1", "connection_epoch": 1, "conversation_id": "c1"},
+    "status": 422,
+    "response": {"request_id": "no-fence", "correlation_id": "trace-no-fence", "error": {"code": "INVALID_REQUEST", "message": "Request rejected", "retryable": false}},
+    "invalid": "request"
+  },
+  {
+    "name": "stale-worker",
+    "method": "POST",
+    "path": "/internal/core/v1/lessons/l1/started",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-stale-worker"},
+    "body": {
+      "operation_id": "other",
+      "execution": {"execution_id": "v1", "execution_epoch": 6, "lease_expires_at": "2030-01-02T10:02:00Z"},
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "conversation_id": "c1"
+    },
+    "status": 403,
+    "response": {"request_id": "stale-worker", "correlation_id": "trace-stale-worker", "error": {"code": "FORBIDDEN", "message": "Request rejected", "retryable": false}}
+  },
+  {
+    "name": "session",
+    "method": "GET",
+    "path": "/internal/agent/v1/voice-sessions/v1",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-session"},
+    "status": 200,
+    "response": {
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "lesson_id": "l1",
+      "conversation_id": "c1",
+      "agent_ready": true,
+      "status": "active",
+      "termination_reason": null,
+      "timer": {"elapsed_ms": 20000, "running": true, "as_of": "2030-01-02T10:00:23Z"}
+    }
+  },
+  {
+    "name": "muted",
+    "method": "GET",
+    "path": "/v1/lessons/l1",
+    "headers": {"X-Telegram-Init-Data": "test-s1"},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "in_progress",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": false, "reason": "SESSION_ALREADY_ACTIVE", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": {"voice_session_id": "v1", "connection_epoch": 1, "client_ready": true, "agent_ready": true, "recovery_deadline": null},
+      "timer": {"elapsed_ms": 19000, "running": true, "as_of": "2030-01-02T10:00:22Z"},
+      "stop_intent": null,
+      "completion": null,
+      "revision": 5,
+      "server_time": "2030-01-02T10:00:22Z"
+    }
+  },
+  {
+    "name": "active",
+    "method": "GET",
+    "path": "/v1/lessons/l1",
+    "headers": {"X-Telegram-Init-Data": "test-s1"},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "in_progress",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": false, "reason": "SESSION_ALREADY_ACTIVE", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": {"voice_session_id": "v1", "connection_epoch": 1, "client_ready": true, "agent_ready": true, "recovery_deadline": null},
+      "timer": {"elapsed_ms": 20000, "running": true, "as_of": "2030-01-02T10:00:23Z"},
+      "stop_intent": null,
+      "completion": null,
+      "revision": 5,
+      "server_time": "2030-01-02T10:00:23Z"
+    }
+  },
+  {
+    "name": "loss",
+    "method": "POST",
+    "path": "/v1/lessons/l1/ready",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "loss"},
+    "body": {"voice_session_id": "v1", "connection_epoch": 1, "ready": false},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "in_progress",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": true, "reason": null, "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": {"voice_session_id": "v1", "connection_epoch": 2, "client_ready": false, "agent_ready": false, "recovery_deadline": "2030-01-02T10:01:23Z"},
+      "timer": {"elapsed_ms": 20000, "running": false, "as_of": "2030-01-02T10:00:23Z"},
+      "stop_intent": null,
+      "completion": null,
+      "revision": 6,
+      "server_time": "2030-01-02T10:00:23Z"
+    }
+  },
+  {
+    "name": "reset",
+    "method": "POST",
+    "path": "/internal/agent/v1/voice-sessions/v1/control",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-reset"},
+    "body": {"operation_id": "reset", "lesson_id": "l1", "connection_epoch": 2, "action": "reset", "recovery_deadline": "2030-01-02T10:01:23Z"},
+    "status": 200,
+    "response": {"operation_id": "reset"}
+  },
+  {
+    "name": "loss-replay",
+    "method": "POST",
+    "path": "/v1/lessons/l1/ready",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "loss"},
+    "body": {"voice_session_id": "v1", "connection_epoch": 1, "ready": false},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "in_progress",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": true, "reason": null, "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": {"voice_session_id": "v1", "connection_epoch": 2, "client_ready": false, "agent_ready": false, "recovery_deadline": "2030-01-02T10:01:23Z"},
+      "timer": {"elapsed_ms": 20000, "running": false, "as_of": "2030-01-02T10:00:23Z"},
+      "stop_intent": null,
+      "completion": null,
+      "revision": 6,
+      "server_time": "2030-01-02T10:00:23Z"
+    }
+  },
+  {
+    "name": "stale-agent",
+    "method": "POST",
+    "path": "/internal/core/v1/lessons/l1/agent-ready",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-stale-agent"},
+    "body": {
+      "voice_session_id": "v1",
+      "connection_epoch": 1,
+      "execution": {"execution_id": "v1", "execution_epoch": 7, "lease_expires_at": "2030-01-02T10:02:00Z"},
+      "operation_id": "stale",
+      "ready": true
+    },
+    "status": 409,
+    "response": {"request_id": "stale-agent", "correlation_id": "trace-stale-agent", "error": {"code": "STALE_VOICE_SESSION", "message": "Request rejected", "retryable": false}}
+  },
+  {
+    "name": "stale-loss",
+    "method": "POST",
+    "path": "/v1/lessons/l1/ready",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "stale-loss"},
+    "body": {"voice_session_id": "v1", "connection_epoch": 1, "ready": false},
+    "status": 409,
+    "response": {"request_id": "stale-loss", "code": "STALE_VOICE_SESSION"}
+  },
+  {
+    "name": "recovering",
+    "method": "GET",
+    "path": "/v1/lessons/l1",
+    "headers": {"X-Telegram-Init-Data": "test-s1"},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "in_progress",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": true, "reason": null, "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": {"voice_session_id": "v1", "connection_epoch": 2, "client_ready": false, "agent_ready": false, "recovery_deadline": "2030-01-02T10:01:23Z"},
+      "timer": {"elapsed_ms": 20000, "running": false, "as_of": "2030-01-02T10:00:23Z"},
+      "stop_intent": null,
+      "completion": null,
+      "revision": 6,
+      "server_time": "2030-01-02T10:00:30Z"
+    }
+  },
+  {
+    "name": "timeout-stop",
+    "method": "POST",
+    "path": "/internal/agent/v1/voice-sessions/v1/end",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-timeout-stop"},
+    "body": {"operation_id": "timeout", "lesson_id": "l1", "reason": "reconnect_timeout"},
+    "status": 202,
+    "response": {"operation_id": "timeout"}
+  },
+  {
+    "name": "timeout-terminal",
+    "method": "GET",
+    "path": "/v1/lessons/l1",
+    "headers": {"X-Telegram-Init-Data": "test-s1"},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "interrupted",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": false, "reason": "LESSON_TERMINATED", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": null,
+      "timer": null,
+      "stop_intent": null,
+      "completion": {"ended_at": "2030-01-02T10:01:23Z", "duration_seconds": 20},
+      "revision": 8,
+      "server_time": "2030-01-02T10:01:24Z"
+    }
+  },
+  {
+    "name": "prepare-resume",
+    "method": "POST",
+    "path": "/internal/agent/v1/voice-sessions",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-prepare-resume"},
+    "body": {"request_id": "p2", "student_id": "s1", "lesson_id": "l1", "type": "trial", "intent": "resume", "connection_epoch": 3},
+    "status": 200,
+    "response": {
+      "request_id": "p2",
+      "voice_session_id": "v1",
+      "connection_epoch": 3,
+      "conversation_id": "c1",
+      "workflow_instance_id": "w1",
+      "room_name": "speaky_v1",
+      "participant_identity": "participant-v1"
+    }
+  },
+  {
+    "name": "resume",
+    "method": "POST",
+    "path": "/v1/lessons/l1/join",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "resume"},
+    "body": {"intent": "resume"},
+    "status": 200,
+    "response": {
+      "voice_session_id": "v1",
+      "connection_epoch": 3,
+      "connection": {"room_name": "speaky_v1", "server_url": "wss://rtc.example.test", "participant_token": "test-only-v1"},
+      "lesson": {
+        "lesson_id": "l1",
+        "type": "trial",
+        "status": "in_progress",
+        "scheduled_at": "2030-01-02T10:00:00Z",
+        "duration_minutes": 20,
+        "started_at": "2030-01-02T10:00:03Z",
+        "availability": {"can_join": false, "can_resume": false, "reason": "SESSION_ALREADY_ACTIVE", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+        "voice_session": {"voice_session_id": "v1", "connection_epoch": 3, "client_ready": false, "agent_ready": false, "recovery_deadline": "2030-01-02T10:01:23Z"},
+        "timer": {"elapsed_ms": 20000, "running": false, "as_of": "2030-01-02T10:00:23Z"},
+        "stop_intent": null,
+        "completion": null,
+        "revision": 7,
+        "server_time": "2030-01-02T10:00:31Z"
+      }
+    }
+  },
+  {
+    "name": "agent-restored",
+    "method": "POST",
+    "path": "/internal/core/v1/lessons/l1/agent-ready",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-agent-restored"},
+    "body": {
+      "operation_id": "agent-restored",
+      "execution": {"execution_id": "v1", "execution_epoch": 7, "lease_expires_at": "2030-01-02T10:02:00Z"},
+      "voice_session_id": "v1",
+      "connection_epoch": 3,
+      "ready": true
+    },
+    "status": 200,
+    "response": {"operation_id": "agent-restored"}
+  },
+  {
+    "name": "client-restored",
+    "method": "POST",
+    "path": "/v1/lessons/l1/ready",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "client-restored"},
+    "body": {"voice_session_id": "v1", "connection_epoch": 3, "ready": true},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "in_progress",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": false, "reason": "SESSION_ALREADY_ACTIVE", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": {"voice_session_id": "v1", "connection_epoch": 3, "client_ready": true, "agent_ready": true, "recovery_deadline": null},
+      "timer": {"elapsed_ms": 20000, "running": false, "as_of": "2030-01-02T10:00:23Z"},
+      "stop_intent": null,
+      "completion": null,
+      "revision": 9,
+      "server_time": "2030-01-02T10:00:33Z"
+    }
+  },
+  {
+    "name": "continue",
+    "method": "POST",
+    "path": "/internal/agent/v1/voice-sessions/v1/control",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-continue"},
+    "body": {"operation_id": "continue", "lesson_id": "l1", "connection_epoch": 3, "action": "permit_resume"},
+    "status": 200,
+    "response": {"operation_id": "continue"}
+  },
+  {
+    "name": "end",
+    "method": "POST",
+    "path": "/v1/lessons/l1/end",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "end"},
+    "body": {"voice_session_id": "old-session"},
+    "status": 202,
+    "response": {
+      "stop_intent_id": "stop-1",
+      "lesson": {
+        "lesson_id": "l1",
+        "type": "trial",
+        "status": "in_progress",
+        "scheduled_at": "2030-01-02T10:00:00Z",
+        "duration_minutes": 20,
+        "started_at": "2030-01-02T10:00:03Z",
+        "availability": {"can_join": false, "can_resume": false, "reason": "LESSON_ENDING", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+        "voice_session": {"voice_session_id": "v1", "connection_epoch": 3, "client_ready": false, "agent_ready": false, "recovery_deadline": null},
+        "timer": {"elapsed_ms": 23000, "running": false, "as_of": "2030-01-02T10:00:36Z"},
+        "stop_intent": {"id": "stop-1", "accepted_at": "2030-01-02T10:00:36Z"},
+        "completion": null,
+        "revision": 10,
+        "server_time": "2030-01-02T10:00:36Z"
+      }
+    }
+  },
+  {
+    "name": "end-replay",
+    "method": "POST",
+    "path": "/v1/lessons/l1/end",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "end"},
+    "body": {"voice_session_id": "old-session"},
+    "status": 202,
+    "response": {
+      "stop_intent_id": "stop-1",
+      "lesson": {
+        "lesson_id": "l1",
+        "type": "trial",
+        "status": "in_progress",
+        "scheduled_at": "2030-01-02T10:00:00Z",
+        "duration_minutes": 20,
+        "started_at": "2030-01-02T10:00:03Z",
+        "availability": {"can_join": false, "can_resume": false, "reason": "LESSON_ENDING", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+        "voice_session": {"voice_session_id": "v1", "connection_epoch": 3, "client_ready": false, "agent_ready": false, "recovery_deadline": null},
+        "timer": {"elapsed_ms": 23000, "running": false, "as_of": "2030-01-02T10:00:36Z"},
+        "stop_intent": {"id": "stop-1", "accepted_at": "2030-01-02T10:00:36Z"},
+        "completion": null,
+        "revision": 10,
+        "server_time": "2030-01-02T10:00:36Z"
+      }
+    }
+  },
+  {
+    "name": "end-conflict",
+    "method": "POST",
+    "path": "/v1/lessons/l1/end",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "end"},
+    "body": {},
+    "status": 409,
+    "response": {"request_id": "end-conflict", "code": "IDEMPOTENCY_CONFLICT"}
+  },
+  {
+    "name": "foreign-end",
+    "method": "POST",
+    "path": "/v1/lessons/l1/end",
+    "headers": {"X-Telegram-Init-Data": "test-s2", "Idempotency-Key": "foreign-end"},
+    "body": {},
+    "status": 404,
+    "response": {"request_id": "foreign-end", "code": "LESSON_NOT_FOUND"}
+  },
+  {
+    "name": "reload",
+    "method": "GET",
+    "path": "/v1/lessons/l1",
+    "headers": {"X-Telegram-Init-Data": "test-s1"},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "in_progress",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": false, "reason": "LESSON_ENDING", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": {"voice_session_id": "v1", "connection_epoch": 3, "client_ready": false, "agent_ready": false, "recovery_deadline": null},
+      "timer": {"elapsed_ms": 23000, "running": false, "as_of": "2030-01-02T10:00:36Z"},
+      "stop_intent": {"id": "stop-1", "accepted_at": "2030-01-02T10:00:36Z"},
+      "completion": null,
+      "revision": 10,
+      "server_time": "2030-01-02T10:00:36Z"
+    }
+  },
+  {
+    "name": "late-ready",
+    "method": "POST",
+    "path": "/v1/lessons/l1/ready",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "late-ready"},
+    "body": {"voice_session_id": "v1", "connection_epoch": 3, "ready": true},
+    "status": 409,
+    "response": {"request_id": "late-ready", "code": "LESSON_ENDING"}
+  },
+  {
+    "name": "late-resume",
+    "method": "POST",
+    "path": "/v1/lessons/l1/join",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "late-resume"},
+    "body": {"intent": "resume"},
+    "status": 409,
+    "response": {"request_id": "late-resume", "code": "LESSON_ENDING"}
+  },
+  {
+    "name": "late-start",
+    "method": "POST",
+    "path": "/internal/core/v1/lessons/l1/started",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-late-start"},
+    "body": {
+      "operation_id": "late-start",
+      "execution": {"execution_id": "v1", "execution_epoch": 7, "lease_expires_at": "2030-01-02T10:02:00Z"},
+      "voice_session_id": "v1",
+      "connection_epoch": 3,
+      "conversation_id": "c1"
+    },
+    "status": 409,
+    "response": {"request_id": "late-start", "correlation_id": "trace-late-start", "error": {"code": "LESSON_ENDING", "message": "Request rejected", "retryable": false}}
+  },
+  {
+    "name": "stop",
+    "method": "POST",
+    "path": "/internal/agent/v1/voice-sessions/v1/end",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-stop"},
+    "body": {"operation_id": "stop-1", "lesson_id": "l1", "reason": "user_end"},
+    "status": 202,
+    "response": {"operation_id": "stop-1"}
+  },
+  {
+    "name": "result",
+    "method": "POST",
+    "path": "/internal/core/v1/lesson-results",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-result"},
+    "body": {
+      "result_id": "result-1",
+      "student_id": "s1",
+      "lesson_id": "l1",
+      "conversation_id": "c1",
+      "voice_session_id": "v1",
+      "workflow_status": "aborted",
+      "termination_reason": "user_end",
+      "end_stage": "conversation",
+      "required_stages_completed": false,
+      "completed_stages": ["introduction"],
+      "farewell_delivered": false,
+      "duration_seconds": 23,
+      "transcript_to_sequence_no": 8,
+      "transcript_complete": true
+    },
+    "status": 200,
+    "response": {"result_id": "result-1"}
+  },
+  {
+    "name": "result-replay",
+    "method": "POST",
+    "path": "/internal/core/v1/lesson-results",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-result"},
+    "body": {
+      "result_id": "result-1",
+      "student_id": "s1",
+      "lesson_id": "l1",
+      "conversation_id": "c1",
+      "voice_session_id": "v1",
+      "workflow_status": "aborted",
+      "termination_reason": "user_end",
+      "end_stage": "conversation",
+      "required_stages_completed": false,
+      "completed_stages": ["introduction"],
+      "farewell_delivered": false,
+      "duration_seconds": 23,
+      "transcript_to_sequence_no": 8,
+      "transcript_complete": true
+    },
+    "status": 200,
+    "response": {"result_id": "result-1"}
+  },
+  {
+    "name": "forged-start",
+    "method": "POST",
+    "path": "/internal/core/v1/lesson-results",
+    "headers": {"Authorization": "Bearer test-agent-to-core", "X-Student-ID": "s1", "X-Correlation-ID": "trace-forged-start"},
+    "body": {
+      "result_id": "result-1",
+      "student_id": "s1",
+      "lesson_id": "l1",
+      "conversation_id": "c1",
+      "voice_session_id": "v1",
+      "workflow_status": "aborted",
+      "termination_reason": "user_end",
+      "end_stage": "conversation",
+      "required_stages_completed": false,
+      "completed_stages": ["introduction"],
+      "farewell_delivered": false,
+      "duration_seconds": 23,
+      "transcript_to_sequence_no": 8,
+      "transcript_complete": true,
+      "started_at": "2030-01-02T10:00:03Z"
+    },
+    "status": 422,
+    "response": {"request_id": "forged-start", "correlation_id": "trace-forged-start", "error": {"code": "INVALID_REQUEST", "message": "Request rejected", "retryable": false}},
+    "invalid": "request"
+  },
+  {
+    "name": "terminal",
+    "method": "GET",
+    "path": "/v1/lessons/l1",
+    "headers": {"X-Telegram-Init-Data": "test-s1"},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "ended_early",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": false, "reason": "LESSON_TERMINATED", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": null,
+      "timer": null,
+      "stop_intent": null,
+      "completion": {"ended_at": "2030-01-02T10:00:36Z", "duration_seconds": 23},
+      "revision": 11,
+      "server_time": "2030-01-02T10:00:37Z"
+    }
+  },
+  {
+    "name": "terminal-end",
+    "method": "POST",
+    "path": "/v1/lessons/l1/end",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "terminal-end"},
+    "body": {},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "ended_early",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": "2030-01-02T10:00:03Z",
+      "availability": {"can_join": false, "can_resume": false, "reason": "LESSON_TERMINATED", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": null,
+      "timer": null,
+      "stop_intent": null,
+      "completion": {"ended_at": "2030-01-02T10:00:36Z", "duration_seconds": 23},
+      "revision": 11,
+      "server_time": "2030-01-02T10:00:37Z"
+    }
+  },
+  {
+    "name": "cancel-before-start",
+    "method": "POST",
+    "path": "/v1/lessons/l1/end",
+    "headers": {"X-Telegram-Init-Data": "test-s1", "Idempotency-Key": "cancel-before-start"},
+    "body": {},
+    "status": 202,
+    "response": {
+      "stop_intent_id": "stop-2",
+      "lesson": {
+        "lesson_id": "l1",
+        "type": "trial",
+        "status": "scheduled",
+        "scheduled_at": "2030-01-02T10:00:00Z",
+        "duration_minutes": 20,
+        "started_at": null,
+        "availability": {"can_join": false, "can_resume": false, "reason": "LESSON_ENDING", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+        "voice_session": {"voice_session_id": "v1", "connection_epoch": 1, "client_ready": false, "agent_ready": false, "recovery_deadline": null},
+        "timer": null,
+        "stop_intent": {"id": "stop-2", "accepted_at": "2030-01-02T10:00:02Z"},
+        "completion": null,
+        "revision": 3,
+        "server_time": "2030-01-02T10:00:02Z"
+      }
+    }
+  },
+  {
+    "name": "cancelled",
+    "method": "GET",
+    "path": "/v1/lessons/l1",
+    "headers": {"X-Telegram-Init-Data": "test-s1"},
+    "status": 200,
+    "response": {
+      "lesson_id": "l1",
+      "type": "trial",
+      "status": "cancelled",
+      "scheduled_at": "2030-01-02T10:00:00Z",
+      "duration_minutes": 20,
+      "started_at": null,
+      "availability": {"can_join": false, "can_resume": false, "reason": "LESSON_TERMINATED", "opens_at": "2030-01-02T09:55:00Z", "closes_at": "2030-01-02T10:15:00Z"},
+      "voice_session": null,
+      "timer": null,
+      "stop_intent": null,
+      "completion": {"ended_at": "2030-01-02T10:00:03Z", "duration_seconds": 0},
+      "revision": 4,
+      "server_time": "2030-01-02T10:00:03Z"
+    }
+  },
+  {
+    "name": "history",
+    "method": "GET",
+    "path": "/internal/agent/v1/conversations/c1/history?after_sequence_no=0&to_sequence_no=8",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-history"},
+    "status": 200,
+    "response": {
+      "conversation_id": "c1",
+      "to_sequence_no": 8,
+      "transcript_complete": true,
+      "has_more": true,
+      "messages": [
+        {
+          "message_id": "m1",
+          "conversation_id": "c1",
+          "sequence_no": 1,
+          "role": "assistant",
+          "workflow_stage": "introduction",
+          "text": "Как тебя называть?",
+          "occurred_at": "2030-01-02T10:00:04Z",
+          "interrupted": false,
+          "playout": "delivered",
+          "stt": "unknown",
+          "fluency_evidence": {"kind": "unknown", "source": "unknown", "reason": "unavailable"}
+        },
+        {
+          "message_id": "m2",
+          "conversation_id": "c1",
+          "sequence_no": 2,
+          "role": "user",
+          "workflow_stage": "introduction",
+          "text": "Лена",
+          "occurred_at": "2030-01-02T10:00:07Z",
+          "interrupted": null,
+          "playout": "unknown",
+          "stt": "final",
+          "fluency_evidence": {"kind": "unknown", "source": "vad", "reason": "unreliable"}
+        },
+        {
+          "message_id": "m4",
+          "conversation_id": "c1",
+          "sequence_no": 4,
+          "role": "assistant",
+          "workflow_stage": "conversation",
+          "text": "What do you like?",
+          "occurred_at": "2030-01-02T10:00:10Z",
+          "interrupted": false,
+          "playout": "delivered",
+          "stt": "unknown",
+          "fluency_evidence": {"kind": "unknown", "source": "unknown", "reason": "unavailable"}
+        },
+        {
+          "message_id": "m5",
+          "conversation_id": "c1",
+          "sequence_no": 5,
+          "role": "user",
+          "workflow_stage": "conversation",
+          "text": "I like reading.",
+          "occurred_at": "2030-01-02T10:00:13Z",
+          "interrupted": null,
+          "playout": "unknown",
+          "stt": "final",
+          "fluency_evidence": {"kind": "reliable_timings", "source": "audio_alignment", "speech_ms": 1320, "pauses_ms": [210, 115]}
+        }
+      ]
+    }
+  },
+  {
+    "name": "history-next",
+    "method": "GET",
+    "path": "/internal/agent/v1/conversations/c1/history?after_sequence_no=5&to_sequence_no=8",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-history-next"},
+    "status": 200,
+    "response": {
+      "conversation_id": "c1",
+      "to_sequence_no": 8,
+      "transcript_complete": true,
+      "has_more": false,
+      "messages": [
+        {
+          "message_id": "m7",
+          "conversation_id": "c1",
+          "sequence_no": 7,
+          "role": "assistant",
+          "workflow_stage": "conversation",
+          "text": "What else?",
+          "occurred_at": "2030-01-02T10:00:17Z",
+          "interrupted": false,
+          "playout": "delivered",
+          "stt": "unknown",
+          "fluency_evidence": {"kind": "unknown", "source": "unknown", "reason": "unavailable"}
+        },
+        {
+          "message_id": "m8",
+          "conversation_id": "c1",
+          "sequence_no": 8,
+          "role": "user",
+          "workflow_stage": "conversation",
+          "text": "Music.",
+          "occurred_at": "2030-01-02T10:00:34Z",
+          "interrupted": null,
+          "playout": "unknown",
+          "stt": "final",
+          "fluency_evidence": {"kind": "scoped_audio", "source": "original_audio", "audio_ref": "audio_m8"}
+        }
+      ]
+    }
+  },
+  {
+    "name": "invented-pauses",
+    "method": "GET",
+    "path": "/internal/agent/v1/conversations/c1/history?after_sequence_no=0&to_sequence_no=8",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-invented-pauses"},
+    "status": 200,
+    "response": {
+      "conversation_id": "c1",
+      "to_sequence_no": 8,
+      "transcript_complete": true,
+      "has_more": false,
+      "messages": [
+        {
+          "message_id": "m2",
+          "conversation_id": "c1",
+          "sequence_no": 2,
+          "role": "user",
+          "workflow_stage": "introduction",
+          "text": "Лена",
+          "occurred_at": "2030-01-02T10:00:07Z",
+          "interrupted": null,
+          "playout": "unknown",
+          "stt": "final",
+          "fluency_evidence": {"kind": "unknown", "source": "unknown", "reason": "unavailable", "pauses_ms": [20]}
+        }
+      ]
+    },
+    "invalid": "response"
+  },
+  {
+    "name": "text-timings",
+    "method": "GET",
+    "path": "/internal/agent/v1/conversations/c1/history?after_sequence_no=0&to_sequence_no=8",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-text-timings"},
+    "status": 200,
+    "response": {
+      "conversation_id": "c1",
+      "to_sequence_no": 8,
+      "transcript_complete": true,
+      "has_more": false,
+      "messages": [
+        {
+          "message_id": "m2",
+          "conversation_id": "c1",
+          "sequence_no": 2,
+          "role": "user",
+          "workflow_stage": "introduction",
+          "text": "Лена",
+          "occurred_at": "2030-01-02T10:00:07Z",
+          "interrupted": null,
+          "playout": "unknown",
+          "stt": "final",
+          "fluency_evidence": {"kind": "reliable_timings", "source": "transcript", "speech_ms": 1320, "pauses_ms": [210, 115]}
+        }
+      ]
+    },
+    "invalid": "response"
+  },
+  {
+    "name": "public-audio",
+    "method": "GET",
+    "path": "/internal/agent/v1/conversations/c1/history?after_sequence_no=0&to_sequence_no=8",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-public-audio"},
+    "status": 200,
+    "response": {
+      "conversation_id": "c1",
+      "to_sequence_no": 8,
+      "transcript_complete": true,
+      "has_more": false,
+      "messages": [
+        {
+          "message_id": "m2",
+          "conversation_id": "c1",
+          "sequence_no": 2,
+          "role": "user",
+          "workflow_stage": "introduction",
+          "text": "Лена",
+          "occurred_at": "2030-01-02T10:00:07Z",
+          "interrupted": null,
+          "playout": "unknown",
+          "stt": "final",
+          "fluency_evidence": {"kind": "scoped_audio", "source": "original_audio", "audio_ref": "https://example.test/a.wav"}
+        }
+      ]
+    },
+    "invalid": "response"
+  },
+  {
+    "name": "unbound",
+    "method": "GET",
+    "path": "/internal/agent/v1/conversations/c1/history?after_sequence_no=0&to_sequence_no=8",
+    "headers": {"Authorization": "Bearer test-core-to-agent", "X-Student-ID": "s1", "X-Correlation-ID": "trace-unbound"},
+    "status": 200,
+    "response": {
+      "conversation_id": "c1",
+      "to_sequence_no": 8,
+      "transcript_complete": true,
+      "has_more": false,
+      "messages": [
+        {
+          "conversation_id": "c1",
+          "sequence_no": 2,
+          "role": "user",
+          "workflow_stage": "introduction",
+          "text": "Лена",
+          "occurred_at": "2030-01-02T10:00:07Z",
+          "interrupted": null,
+          "playout": "unknown",
+          "stt": "final",
+          "fluency_evidence": {"kind": "unknown", "source": "vad", "reason": "unreliable"}
+        }
+      ]
+    },
+    "invalid": "response"
+  }
+]
