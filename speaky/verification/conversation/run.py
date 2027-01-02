@@ -23,7 +23,6 @@ from .trace import collect_completion
 class Meter(httpx2.AsyncHTTPTransport):
     def __init__(self, ledger, calls, limit):
         self.calls = calls
-        # Retry only TCP/TLS setup. A sent generation must never be replayed.
         super().__init__(retries=2)
         self.ledger = ledger
         self.limit = limit

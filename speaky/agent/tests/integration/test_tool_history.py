@@ -9,7 +9,7 @@ from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
-from speaky_agent.runtimes.livekit.session import restored_chat
+from speaky_agent.runtimes.livekit.history import restored_chat
 
 from .onboarding import Dialogue, ProfileAPI, application, facts, send
 from .scheduling import COMBINED, Scheduling, TrialAPI

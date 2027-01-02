@@ -14,8 +14,9 @@ from speaky_agent.domain.turn import (
     Turn,
     TurnError,
 )
-from speaky_agent.services.context import ContextService, Scope
+from speaky_agent.services.context import ContextService
 from speaky_agent.services.onboarding import Onboarding, OnboardingStore
+from speaky_agent.services.scope import Scope
 from speaky_agent.services.turn import TurnService
 
 logger = logging.getLogger(__name__)

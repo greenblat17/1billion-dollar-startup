@@ -6,6 +6,8 @@ from fastapi import Depends, Request
 from speaky_agent.domain.ids import RequestID, StudentID
 from speaky_agent.runtimes.text import TextRuntime
 
+from .dto.text import RequestContext
+
 
 @dataclass(frozen=True)
 class TextDependencies:
@@ -20,13 +22,6 @@ async def get_text_dependencies(request: Request) -> TextDependencies | None:
 
 
 Dependencies = Annotated[TextDependencies | None, Depends(get_text_dependencies)]
-
-
-@dataclass(frozen=True)
-class RequestContext:
-    request_id: RequestID
-    student: StudentID
-    trace: str
 
 
 def context(request: Request, request_id: str = "") -> RequestContext:

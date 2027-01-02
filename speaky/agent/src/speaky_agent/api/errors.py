@@ -5,9 +5,8 @@ from fastapi.responses import JSONResponse
 from speaky_agent.api.dto.text import (
     ErrorDetail,
     ErrorResponse,
+    RequestContext,
 )
-
-from .dependencies import RequestContext
 
 
 def error_response(

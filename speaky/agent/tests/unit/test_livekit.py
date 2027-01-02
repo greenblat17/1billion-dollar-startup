@@ -13,7 +13,8 @@ from speaky_agent.domain.onboarding import Stage
 from speaky_agent.domain.profile import Profile, StudentContext
 from speaky_agent.domain.turn import Batch, Message, Reply
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
-from speaky_agent.runtimes.livekit.session import LiveKit, telegram_messages
+from speaky_agent.presentation.telegram import telegram_messages
+from speaky_agent.runtimes.livekit.session import LiveKit
 
 from ..provider import Provider
 

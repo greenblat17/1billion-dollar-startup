@@ -34,7 +34,6 @@ async def postgres_ready(dsn: str) -> bool:
             try:
                 await asyncio.shield(query)
             finally:
-                # Close the probe connection before psycopg can wait for a server-side cancel.
                 await connection.close()
                 query.cancel()
                 await asyncio.gather(query, return_exceptions=True)

@@ -58,7 +58,6 @@ CASES = {
 
 
 class Bridge(httpx2.AsyncBaseTransport):
-    # The CLI model name is not an OpenAI Chat Completions capability hint.
     transport_model = "local-codex-bridge"
 
     def __init__(self, model, *, offline=False, trace=None):
@@ -136,7 +135,6 @@ class Bridge(httpx2.AsyncBaseTransport):
                     observe=self.trace.emit if self.trace else None,
                 )
             except RuntimeError:
-                # CLI failures can contain raw process output and credentials.
                 if self.trace:
                     raise RuntimeError("Codex CLI failed") from None
                 raise
@@ -250,7 +248,6 @@ async def main():
                         if bridge.replay_error is None:
                             raise
                         raise bridge.replay_error from None
-                    # Agent may recover from a failed final continuation.
                     if bridge.replay_error:
                         raise bridge.replay_error
                     if bridge.replay:

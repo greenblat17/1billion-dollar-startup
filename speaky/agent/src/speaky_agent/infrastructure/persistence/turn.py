@@ -118,7 +118,6 @@ class PostgresTurnRepository:
         async with self.database.transaction() as db:
             for output in result.messages:
                 proposal = output.proposal
-                # Migration 0008 requires this storage discriminator for a schedule.
                 await db.execute(
                     """INSERT INTO agent.messages (turn_id,role,message_id,body,workflow_instance_id,
                           question_topic,question_digest,proposed_at,proposed_zone)
@@ -153,7 +152,6 @@ class PostgresTurnRepository:
     async def close_interrupted_turns(self) -> None:
         """Only during exclusive startup, before accepting requests."""
         async with self.database.transaction() as db:
-            # Wait out any final commit from the stopped process before taking a snapshot.
             await db.execute("LOCK TABLE agent.text_turns IN SHARE ROW EXCLUSIVE MODE")
             await db.execute(
                 "UPDATE agent.text_turns SET status='failed', owner=NULL WHERE status='running'"

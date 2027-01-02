@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from speaky_agent.domain.profile import Observation, Profile
-from speaky_agent.runtimes.livekit.onboarding import Facts, ReportedSkill
+from speaky_agent.runtimes.livekit.dto.onboarding import Facts, ReportedSkill
 
 from .dialogue import state_for
 
@@ -22,7 +22,9 @@ def test_profile_preserves_normalized_reports_and_corrections() -> None:
         skill="listening", assessment="strength", description="понимает устную речь"
     )
     result = state.answer(
-        Facts(experience="курсы", remove_skills=[1], skills=[corrected, corrected])
+        Facts(
+            experience="курсы", remove_skills=[1], skills=[corrected, corrected]
+        ).to_input()
     )
     assert result.changes == {
         "experience": "курсы",
@@ -45,7 +47,7 @@ def test_retract_last_observation_without_replacement() -> None:
         None,
         self_reported_skills=(Observation("grammar", "strength", "правила"),),
     )
-    assert state.answer(Facts(remove_skills=[0])).changes == {
+    assert state.answer(Facts(remove_skills=[0]).to_input()).changes == {
         "self_reported_skills": []
     }
 
@@ -62,7 +64,7 @@ def test_only_changed_values_are_sent_to_core() -> None:
             availability="после 18:00",
             deadline="осень",
             desired_result="свободное общение",
-        )
+        ).to_input()
     )
     assert result.changes == dict(
         availability="после 18:00", deadline="осень", desired_result="свободное общение"

@@ -59,8 +59,6 @@ h2{border-top:2px solid;padding-top:1em}h3{color:#145487}</style>
         self.call += 1
         self.emit("sdk", source=source, request=data)
         if self.call > 1:
-            # Earlier turns can reuse call IDs. Only the trailing tool message
-            # belongs to this continuation.
             last = data["messages"][-1]
             if last["role"] == "tool":
                 self.emit("tool.result", **last)

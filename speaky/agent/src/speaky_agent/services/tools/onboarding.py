@@ -1,94 +1,26 @@
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, NonNegativeInt, model_validator
-
-from speaky_agent.domain.history import ToolCall, ToolExchange, tool_output
-from speaky_agent.domain.onboarding import Category, ProfileAnswer, Stage, WriteFailed
+from speaky_agent.domain.history import ToolCall, ToolExchange
+from speaky_agent.domain.onboarding import ProfileAnswer, Stage, WriteFailed
 from speaky_agent.domain.profile import (
-    Assessment,
-    Observation,
-    ProfileTopic,
-    QuestionOutcomes,
-    QuestionUpdates,
-    SelfAssessment,
-    Skill,
     StudentContext,
-    TrialAction,
     TrialState,
     apply_question_updates,
     profile_changes,
 )
-from speaky_agent.domain.trial import Schedule
-from speaky_agent.services.context_builder import ContextInput, build_onboarding_context
+from speaky_agent.domain.trial import Schedule, TimeIssue
+from speaky_agent.dto.context import ContextInput
+from speaky_agent.dto.onboarding import AppliedFacts, OnboardingInput
+from speaky_agent.dto.tools import tool_output
+from speaky_agent.dto.trial import TrialResult
+from speaky_agent.services.context_builder import build_onboarding_context
 from speaky_agent.services.onboarding import Onboarding
 
-from .trial import TimeChoice, TimeIssue, TrialTime
+from .trial import TrialTime
 
 logger = logging.getLogger(__name__)
-
-
-class Structured(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid", strict=True, str_strip_whitespace=True, str_min_length=1
-    )
-
-
-class ReportedSkill(Structured):
-    skill: Skill
-    assessment: Assessment
-    description: str
-
-
-class Facts(Structured):
-    category: Category | None = None
-    level: SelfAssessment | Literal["retract"] | None = None
-    experience: str | None = None
-    preferred_address: str | None = None
-    desired_result: str | None = None
-    deadline: str | None = None
-    availability: str | None = None
-    skills: list[ReportedSkill] | None = None
-    remove_skills: list[NonNegativeInt] | None = None
-    unknown: list[ProfileTopic] | None = None
-    declined: list[ProfileTopic] | None = None
-    trial: TrialAction | None = None
-    schedule: TimeChoice | None = None
-    confirm_time: bool = False
-    start_now: bool = False
-
-    @property
-    def answered(self) -> set[ProfileTopic]:
-        topics: set[ProfileTopic] = {item.assessment for item in self.skills or []}
-        if self.level and self.level != "retract":
-            topics.add("level")
-        if self.experience:
-            topics.add("experience")
-        return topics
-
-    @model_validator(mode="after")
-    def consistent_answers(self) -> Self:
-        unknown, declined = set(self.unknown or []), set(self.declined or [])
-        if unknown & declined or self.answered & (unknown | declined):
-            raise ValueError("Conflicting outcomes for one profile question")
-        return self
-
-    def question_updates(self, current: QuestionOutcomes) -> QuestionUpdates:
-        updates: QuestionUpdates = {topic: "unknown" for topic in self.unknown or []}
-        for topic in self.declined or []:
-            updates[topic] = "declined"
-        for topic in self.answered.intersection(current):
-            updates[topic] = None
-        return updates
-
-
-@dataclass(frozen=True)
-class AppliedFacts:
-    stage: Stage
-    output: str
 
 
 class DialogueState:
@@ -98,14 +30,33 @@ class DialogueState:
         text: str,
         context: StudentContext,
         now: Callable[[], datetime],
+        applied: Stage,
     ) -> None:
-        self.booking = TrialTime(now, context, received_at=workflow.claim.received_at)
+        self.time = TrialTime(now, context, received_at=workflow.claim.received_at)
         self.workflow = workflow
+        self.applied = applied
+        self.recorded = False
+        self.failed = False
+        self.booking: Schedule | TrialResult | None = None
         self.text = text
         self.profile = context.profile
         self.trial: TrialState = context.trial
         self.context = context
         self.outcomes = context.question_outcomes
+
+    @property
+    def allowed(self) -> set[str]:
+        if self.failed:
+            return set()
+        if isinstance(self.booking, Schedule):
+            return {"schedule_trial_lesson"}
+        if self.recorded:
+            return set()
+        return {"save_goal", "record_profile"}
+
+    def reject(self, code: str) -> str:
+        self.failed = True
+        return tool_output(code)
 
     @property
     def step(self) -> str:
@@ -119,7 +70,7 @@ class DialogueState:
         self, issue: TimeIssue | None = None, *, tools: bool = False
     ) -> str:
         inputs = ContextInput(
-            self.profile, self.trial, self.step, self.booking.proposal, self.outcomes
+            self.profile, self.trial, self.step, self.time.proposal, self.outcomes
         )
         context = build_onboarding_context(
             inputs, issue.name if issue else None, tools=tools
@@ -131,7 +82,7 @@ class DialogueState:
         )
         return f"{context.instructions}\n{context.data}"
 
-    def answer(self, data: Facts) -> ProfileAnswer:
+    def answer(self, data: OnboardingInput) -> ProfileAnswer:
         changes = profile_changes(
             self.profile,
             level=data.level,
@@ -140,11 +91,8 @@ class DialogueState:
             desired_result=data.desired_result,
             deadline=data.deadline,
             availability=data.availability,
-            skills=[
-                Observation(item.skill, item.assessment, item.description)
-                for item in data.skills or []
-            ],
-            remove_skills=data.remove_skills or [],
+            skills=data.skills,
+            remove_skills=data.remove_skills,
         )
         return ProfileAnswer(
             changes,
@@ -152,7 +100,17 @@ class DialogueState:
             data.question_updates(self.outcomes),
         )
 
-    def schedule(self, facts: Facts) -> Schedule | TimeIssue | None:
+    def valid_removals(self, facts: OnboardingInput) -> bool:
+        return all(
+            index < len(self.profile.self_reported_skills)
+            for index in facts.remove_skills
+        )
+
+    def advance(
+        self, stage: Stage, facts: OnboardingInput
+    ) -> Schedule | TimeIssue | None:
+        self.applied = stage
+        self.recorded = True
         if self.step != "schedule_trial":
             return None
         if facts.start_now:
@@ -160,12 +118,29 @@ class DialogueState:
         if facts.confirm_time:
             if facts.schedule or self.context.trial != "consented":
                 return TimeIssue.INVALID
-            return self.booking.confirm()
-        if facts.schedule:
-            return self.booking.resolve(facts.schedule)
-        return None
+            choice = self.time.confirm()
+        elif facts.schedule:
+            choice = self.time.resolve(facts.schedule)
+        else:
+            return None
+        if isinstance(choice, Schedule):
+            self.booking = choice
+        return choice
 
-    async def apply(self, facts: Facts, call: ToolCall) -> AppliedFacts:
+    async def book(
+        self, agreed: Schedule, starts_at: datetime, timezone: str, call: ToolCall
+    ) -> str:
+        if (
+            starts_at != agreed.starts_at
+            or timezone != agreed.timezone
+            or agreed.starts_at <= self.time.now()
+        ):
+            return self.reject("INVALID_TIME")
+        await self.workflow.guard(Stage.GOAL_KNOWN)
+        self.booking = await self.workflow.schedule_trial(agreed, call)
+        return self.booking.output
+
+    async def apply(self, facts: OnboardingInput, call: ToolCall) -> AppliedFacts:
         answer = self.answer(facts)
         category = facts.category
         saved = bool(

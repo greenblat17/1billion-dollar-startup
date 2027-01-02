@@ -16,9 +16,10 @@ from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import MessageID, UpdateID
 from speaky_agent.domain.onboarding import Stage
 from speaky_agent.domain.profile import Profile, StudentContext
-from speaky_agent.domain.trial import Schedule
+from speaky_agent.domain.trial import Schedule, TimeIssue
 from speaky_agent.domain.turn import Claim, Start
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
+from speaky_agent.presentation.telegram import telegram_messages
 from speaky_agent.prompts import channel_prompt
 from speaky_agent.prompts.onboarding import (
     BOOK_TRIAL,
@@ -26,8 +27,7 @@ from speaky_agent.prompts.onboarding import (
     SASHA,
     TOOLS,
 )
-from speaky_agent.runtimes.livekit.session import LiveKit, telegram_messages
-from speaky_agent.runtimes.livekit.trial import TimeIssue
+from speaky_agent.runtimes.livekit.session import LiveKit
 
 from ..provider import Provider
 from .dialogue import state_for
@@ -84,9 +84,7 @@ def test_livekit_sends_separate_data_and_traces_only_trusted_text(
     )
     claim = Claim(uuid4(), uuid4(), datetime.now(UTC))
     workflow = AsyncMock(claim=claim, restore=AsyncMock(return_value=Stage.GOAL_KNOWN))
-    with caplog.at_level(
-        logging.INFO, logger="speaky_agent.runtimes.livekit.onboarding"
-    ):
+    with caplog.at_level(logging.INFO, logger="speaky_agent.services.tools.onboarding"):
         asyncio.run(
             adapter.generate(student, Start(UpdateID("1"), MessageID("2")), workflow)
         )
@@ -113,7 +111,7 @@ def test_stage_replaced_and_student_data_never_cached(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     state = state_for("для себя")
-    caplog.set_level(logging.INFO, logger="speaky_agent.runtimes.livekit.onboarding")
+    caplog.set_level(logging.INFO, logger="speaky_agent.services.tools.onboarding")
     state.profile = Profile(None, None)
     initial = state.instructions()
     state.profile = Profile(None, "для поездок")
@@ -145,7 +143,7 @@ def test_time_clarification_is_part_of_the_hash_and_replaced_by_a_proposal(
 ) -> None:
     state = state_for("в 7")
     state.trial = "consented"
-    caplog.set_level(logging.INFO, logger="speaky_agent.runtimes.livekit.onboarding")
+    caplog.set_level(logging.INFO, logger="speaky_agent.services.tools.onboarding")
     hashes = set[str]()
     for issue in TimeIssue:
         prompt = state.instructions(issue)
@@ -154,7 +152,7 @@ def test_time_clarification_is_part_of_the_hash_and_replaced_by_a_proposal(
         assert digest in caplog.messages[-1]
         hashes.add(digest)
     assert len(hashes) == len(TimeIssue)
-    state.booking.proposal = Schedule(
+    state.time.proposal = Schedule(
         datetime(2030, 1, 1, 15, tzinfo=UTC), "Europe/Moscow"
     )
     confirm = state.instructions(TimeIssue.INVALID)
@@ -189,7 +187,8 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from speaky_agent.prompts import channel_prompt
 from speaky_agent.prompts.onboarding import SASHA, TOOLS, REPLY
-from speaky_agent.services.context_builder import ContextInput, build_onboarding_context
+from speaky_agent.dto.context import ContextInput
+from speaky_agent.services.context_builder import build_onboarding_context
 from speaky_agent.domain.profile import Profile
 
 voice = channel_prompt("voice")

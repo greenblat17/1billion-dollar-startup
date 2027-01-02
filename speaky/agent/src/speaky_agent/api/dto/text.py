@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Literal, Self
 from uuid import UUID
 
@@ -13,6 +14,13 @@ from speaky_agent.domain.ids import (
     WorkflowID,
 )
 from speaky_agent.domain.turn import Batch, Completed, Message, Start, Turn
+
+
+@dataclass(frozen=True)
+class RequestContext:
+    request_id: RequestID
+    student: StudentID
+    trace: str
 
 
 class Envelope(BaseModel):

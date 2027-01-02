@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from speaky_agent.runtimes.livekit.session import telegram_messages
+from speaky_agent.presentation.telegram import telegram_messages
 
 ROOT = Path(__file__).resolve().parent
 

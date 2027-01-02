@@ -6,7 +6,9 @@ import pytest
 
 from speaky_agent.domain.history import ToolCall, ToolExchange
 from speaky_agent.domain.onboarding import ProfileAnswer, Stage
-from speaky_agent.runtimes.livekit.onboarding import AppliedFacts, DialogueState, Facts
+from speaky_agent.dto.onboarding import AppliedFacts, OnboardingInput
+from speaky_agent.runtimes.livekit.dto.onboarding import Facts
+from speaky_agent.services.tools.onboarding import DialogueState
 
 from .onboarding import (
     CLARIFY,
@@ -115,7 +117,7 @@ def test_stale_step_stops_until_recovery(
     apply = DialogueState.apply
 
     async def interrupt(
-        tool: DialogueState, facts: Facts, call: ToolCall
+        tool: DialogueState, facts: OnboardingInput, call: ToolCall
     ) -> AppliedFacts:
         result = await apply(tool, facts, call)
         nonlocal stale_action_denied

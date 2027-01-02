@@ -27,7 +27,6 @@ class TurnClient(AsyncOpenAI):
                 if choice.index != 0:
                     raise ValueError("Unexpected model choice")
                 if self.finish_reason is not None:
-                    # OpenRouter repeats the terminal choice in its usage trailer.
                     delta = choice.delta.model_dump(exclude_none=True)
                     if (
                         item.usage is None

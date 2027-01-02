@@ -1,4 +1,3 @@
-import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -17,11 +16,6 @@ class ToolCall:
 class ToolExchange:
     call: ToolCall
     output: str
-
-
-def tool_output(code: str, **data: object) -> str:
-    success = code in ("SAVED", "CONFIRMED")
-    return json.dumps(dict(success=success, code=code, data=data), ensure_ascii=False)
 
 
 @dataclass(frozen=True)

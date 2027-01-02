@@ -3,8 +3,9 @@ from datetime import UTC, datetime
 import pytest
 
 from speaky_agent.domain.profile import Profile, StudentContext
-from speaky_agent.domain.trial import Schedule, resolve_schedule
-from speaky_agent.runtimes.livekit.trial import TimeChoice, TimeIssue, TrialTime
+from speaky_agent.domain.trial import Schedule, TimeIssue, resolve_schedule
+from speaky_agent.runtimes.livekit.dto.trial import TimeChoice
+from speaky_agent.services.tools.trial import TrialTime
 
 NOW = datetime(2030, 1, 1, 22, 30, tzinfo=UTC)
 
@@ -85,7 +86,7 @@ def test_clock_requires_an_unambiguous_valid_time(
     choice = TimeChoice.model_validate(
         dict(day="tomorrow", clock=clock, period=period, timezone=zone)
     )
-    assert trial.resolve(choice) == expected
+    assert trial.resolve(choice.to_input()) == expected
 
 
 def test_invalid_source_cannot_authorize_scheduling() -> None:
@@ -99,7 +100,7 @@ def test_invalid_source_cannot_authorize_scheduling() -> None:
                 clock="19:00",
                 period="24h",
                 timezone="UTC",
-            )
+            ).to_input()
         )
         == TimeIssue.INVALID
     )

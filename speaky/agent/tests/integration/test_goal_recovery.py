@@ -212,7 +212,6 @@ def legacy_goal_db(
     monkeypatch.setenv("DATABASE_URL", migration_database)
     cli(migration_database, "upgrade", "0002")
     with psycopg.connect(migration_database, autocommit=True) as db:
-        # This layout predates both Alembic and persisted goal tool outcomes.
         db.execute("DROP TABLE agent.alembic_version")
         db.execute(
             "ALTER TABLE agent.text_turns DROP COLUMN goal_call_id, DROP COLUMN goal_outcome"

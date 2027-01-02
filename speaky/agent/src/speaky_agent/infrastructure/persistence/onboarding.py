@@ -124,7 +124,6 @@ class PostgresOnboarding:
             student, stage, execution = await self._current(db, claim)
             if stage != expected or grant != execution or student != write.student:
                 raise RuntimeError("Stale profile retry")
-            # Consume the retry before sending, even if its response is lost.
             changed = await db.execute(
                 """UPDATE agent.text_turns SET profile_retry_started=true
                    WHERE student_id=%s AND profile_operation_id=%s AND profile_changes=%s
@@ -172,7 +171,6 @@ class PostgresOnboarding:
     async def pending(self, claim: Claim) -> list[Write]:
         async with self.database.transaction() as db:
             student, _, _ = await self._current(db, claim)
-            # Older versions recorded the payload but no outcome or SDK call ID.
             rows = await db.execute(
                 """SELECT t.id, t.goal_category, t.goal_text
                    FROM agent.text_turns t JOIN agent.conversations c USING (student_id)
@@ -234,7 +232,6 @@ class PostgresOnboarding:
                 if changed.rowcount != 1:
                     raise RuntimeError("Goal event does not belong to this student")
             if event is None and stage == Stage.GOAL_KNOWN:
-                # Earlier builds could attribute an existing goal to a /start.
                 await db.execute(
                     """UPDATE agent.conversations c SET goal_event=NULL
                        WHERE student_id=%s AND goal_event IS NOT NULL AND NOT EXISTS (
@@ -301,7 +298,6 @@ class PostgresOnboarding:
                         claim.turn_id,
                     ),
                 )
-            # A retry after confirmed absence can reuse an operation in an older turn.
             await db.execute(
                 """UPDATE agent.text_turns SET trial_call_turn_id=%s, trial_call_id=%s, trial_arguments=%s
                    WHERE student_id=%s AND trial_operation_id=%s AND trial_outcome='pending'""",

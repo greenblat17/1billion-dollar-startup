@@ -1,28 +1,9 @@
 from collections.abc import Callable
 from datetime import datetime
-from enum import StrEnum
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, NonNegativeInt
 
 from speaky_agent.domain.profile import StudentContext
-from speaky_agent.domain.trial import Schedule, resolve_schedule
-
-
-class TimeIssue(StrEnum):
-    INVALID = "Дата, время или часовой пояс не подтверждены"
-    PERIOD = "Неизвестно, утро или вечер"
-    ZONE = "Неизвестен часовой пояс"
-    NOW = "Сейчас начать звонок нельзя. Попроси выбрать будущее время и указать часовой пояс. Нет данных о занятости или свободных слотах"
-
-
-class TimeChoice(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    clock: str
-    period: Literal["am", "pm", "24h", "ambiguous"]
-    day: str | None = None
-    day_turns_ago: NonNegativeInt = 0
-    timezone: str | None = None
+from speaky_agent.domain.trial import Schedule, TimeIssue, resolve_schedule
+from speaky_agent.dto.trial import TimeSelection
 
 
 class TrialTime:
@@ -50,7 +31,7 @@ class TrialTime:
             return self.previous
         return TimeIssue.INVALID
 
-    def resolve(self, choice: TimeChoice) -> Schedule | TimeIssue:
+    def resolve(self, choice: TimeSelection) -> Schedule | TimeIssue:
         if choice.period == "ambiguous":
             return TimeIssue.PERIOD
         if not choice.timezone:

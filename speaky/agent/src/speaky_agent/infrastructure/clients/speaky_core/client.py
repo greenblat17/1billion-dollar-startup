@@ -16,7 +16,7 @@ from speaky_agent.domain.onboarding import (
 )
 from speaky_agent.domain.profile import Profile
 from speaky_agent.domain.trial import Lesson, Rejection, TrialWrite
-from speaky_agent.services.context import Scope
+from speaky_agent.services.scope import Scope
 
 from .dto import (
     CurrentTrial,
@@ -184,8 +184,6 @@ class CoreClient:
     async def _lookup(
         self, scope: Scope, resource: str, key: str, response: httpx2.Response | None
     ) -> httpx2.Response:
-        # The enclosing turn deadline bounds polling. An inconclusive read
-        # never permits a new write.
         while True:
             if response is not None and response.status_code == 202:
                 pending = Running.model_validate_json(response.content)

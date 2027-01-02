@@ -2,20 +2,16 @@ import asyncio
 from typing import Literal
 
 from livekit.agents import RunContext, function_tool
-from pydantic import AwareDatetime, ValidationError
+from pydantic import ValidationError
 
-from speaky_agent.domain.history import ToolCall, tool_output
-from speaky_agent.domain.onboarding import Stage, WriteFailed
-from speaky_agent.domain.trial import Schedule
+from speaky_agent.domain.history import ToolCall
+from speaky_agent.domain.onboarding import WriteFailed
+from speaky_agent.domain.trial import Schedule, TimeIssue
 from speaky_agent.prompts.onboarding import BOOK_TRIAL, TRIAL_REPLY
-from speaky_agent.services.onboarding import TrialResult
+from speaky_agent.services.tools.onboarding import DialogueState
 
-from .onboarding import DialogueState, Facts, Structured
-
-
-class TrialArguments(Structured):
-    starts_at: AwareDatetime
-    timezone: str
+from .dto.onboarding import Facts
+from .dto.trial import TrialArguments
 
 
 def _facts_schema(name: Literal["save_goal", "record_profile"]) -> dict[str, object]:
@@ -34,38 +30,16 @@ def _facts_schema(name: Literal["save_goal", "record_profile"]) -> dict[str, obj
 
 
 class OnboardingTools:
-    def __init__(
-        self,
-        state: DialogueState,
-        applied: Stage,
-    ) -> None:
+    def __init__(self, state: DialogueState) -> None:
         self.state = state
-        self.applied = applied
-        self.recorded = False
-        self.failed = False
-        self.booking: Schedule | TrialResult | None = None
         self.active: asyncio.Task[object] | None = None
-
-    @property
-    def allowed(self) -> set[str]:
-        if self.failed:
-            return set()
-        if isinstance(self.booking, Schedule):
-            return {"schedule_trial_lesson"}
-        if self.recorded:
-            return set()
-        return {"save_goal", "record_profile"}
-
-    def _reject(self, code: str) -> str:
-        self.failed = True
-        return tool_output(code)
 
     @function_tool(raw_schema=_facts_schema("save_goal"))
     async def save_goal(
         self, context: RunContext[None], raw_arguments: dict[str, object]
     ) -> str:
         if not raw_arguments.get("category"):
-            return self._reject("INVALID_GOAL")
+            return self.state.reject("INVALID_GOAL")
         return await self._record(context)
 
     @function_tool(raw_schema=_facts_schema("record_profile"))
@@ -73,25 +47,22 @@ class OnboardingTools:
         self, context: RunContext[None], raw_arguments: dict[str, object]
     ) -> str:
         if "category" in raw_arguments:
-            return self._reject("INVALID_PROFILE")
+            return self.state.reject("INVALID_PROFILE")
         return await self._record(context)
 
     async def _record(self, context: RunContext[None]) -> str:
-        if self.active or context.function_call.name not in self.allowed:
-            return self._reject("STALE_CALL")
+        if self.active or context.function_call.name not in self.state.allowed:
+            return self.state.reject("STALE_CALL")
         call = context.function_call
         self.active = asyncio.current_task()
         try:
             try:
-                facts = Facts.model_validate_json(call.arguments)
+                facts = Facts.model_validate_json(call.arguments).to_input()
             except ValidationError:
-                return self._reject("INVALID_ARGUMENTS")
-            if any(
-                index >= len(self.state.profile.self_reported_skills)
-                for index in facts.remove_skills or []
-            ):
-                return self._reject("INVALID_ARGUMENTS")
-            await self.state.workflow.guard(self.applied)
+                return self.state.reject("INVALID_ARGUMENTS")
+            if not self.state.valid_removals(facts):
+                return self.state.reject("INVALID_ARGUMENTS")
+            await self.state.workflow.guard(self.state.applied)
             try:
                 result = await self.state.apply(
                     facts, ToolCall(call.name, call.call_id, call.arguments)
@@ -101,18 +72,17 @@ class OnboardingTools:
                     await context.session.current_agent.update_instructions(
                         self.state.instructions()
                     )
-                return self._reject("UNKNOWN")
-            self.applied = result.stage
-            self.recorded = True
-            await self._apply_stage(context, facts)
+                return self.state.reject("UNKNOWN")
+            choice = self.state.advance(result.stage, facts)
+            await self._apply_stage(context, choice)
             return result.output
         finally:
             self.active = None
 
-    async def _apply_stage(self, context: RunContext[None], facts: Facts) -> None:
-        choice = self.state.schedule(facts)
+    async def _apply_stage(
+        self, context: RunContext[None], choice: Schedule | TimeIssue | None
+    ) -> None:
         if isinstance(choice, Schedule):
-            self.booking = choice
             args = TrialArguments(starts_at=choice.starts_at, timezone=choice.timezone)
             instructions = f"{BOOK_TRIAL}\n{args.model_dump_json()}"
         else:
@@ -136,31 +106,26 @@ class OnboardingTools:
         return output
 
     async def _schedule(self, context: RunContext[None]) -> str:
-        agreed = self.booking
+        agreed = self.state.booking
         if (
             self.active
             or not isinstance(agreed, Schedule)
             or self.state.step != "schedule_trial"
-            or context.function_call.name not in self.allowed
+            or context.function_call.name not in self.state.allowed
         ):
-            return self._reject("STALE_CALL")
+            return self.state.reject("STALE_CALL")
         try:
             args = TrialArguments.model_validate_json(context.function_call.arguments)
         except ValidationError:
-            return self._reject("INVALID_ARGUMENTS")
-        if (
-            args.starts_at != agreed.starts_at
-            or args.timezone != agreed.timezone
-            or agreed.starts_at <= self.state.booking.now()
-        ):
-            return self._reject("INVALID_TIME")
+            return self.state.reject("INVALID_ARGUMENTS")
         self.active = asyncio.current_task()
         try:
-            await self.state.workflow.guard(Stage.GOAL_KNOWN)
             call = context.function_call
-            self.booking = await self.state.workflow.schedule_trial(
-                agreed, ToolCall(call.name, call.call_id, call.arguments)
+            return await self.state.book(
+                agreed,
+                args.starts_at,
+                args.timezone,
+                ToolCall(call.name, call.call_id, call.arguments),
             )
-            return self.booking.output
         finally:
             self.active = None

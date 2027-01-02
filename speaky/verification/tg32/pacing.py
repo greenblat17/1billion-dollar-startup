@@ -17,7 +17,6 @@ def paced_sender(
             try:
                 await asyncio.wait_for(typing(), timeout=1)
             except (TimeoutError, httpx2.HTTPError, RuntimeError):
-                # An unavailable typing indicator must not block delivery.
                 pass
             await asyncio.sleep(min(3.0, 0.8 + len(text) / 65))
         first = False

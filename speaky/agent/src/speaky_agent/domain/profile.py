@@ -85,7 +85,6 @@ def apply_question_updates(
         if outcome is not None:
             result[topic] = outcome
         elif confirmed:
-            # A null event retires a previous outcome only after Core confirms the fact.
             result.pop(topic, None)
     return result
 

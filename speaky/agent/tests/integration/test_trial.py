@@ -217,7 +217,6 @@ def test_tomorrow_survives_midnight_and_restart() -> None:
     dialogue.now = datetime(2030, 1, 1, 21, 1, tzinfo=UTC)
     with application(core, dialogue) as api:
         reply = send(api, "4", EVENING)
-    # The fresh provider reused call-1. Both calls keep their own results.
     messages = dialogue.requests[1]["messages"]
     assert messages[2:4] == first_pair
     call, result = messages[-2:]

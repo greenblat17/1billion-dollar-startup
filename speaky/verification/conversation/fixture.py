@@ -29,7 +29,7 @@ from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.runtimes.text import Model
-from speaky_agent.services.context import Scope
+from speaky_agent.services.scope import Scope
 
 COMPOSE = Path(__file__).resolve().parents[1] / "telegram" / "compose.yaml"
 IO_TIMEOUT = 10
@@ -285,7 +285,6 @@ async def sandbox(*, observe=None, event_hooks=None) -> AsyncIterator[Lab]:
             str(cert),
             env=env,
         )
-        # Core runs as UID 65532. The enclosing temporary directory is private.
         key.chmod(0o644)
         try:
             await compose("build", "core")

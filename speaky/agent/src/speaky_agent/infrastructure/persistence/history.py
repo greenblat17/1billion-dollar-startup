@@ -76,7 +76,6 @@ class PostgresHistoryRepository:
                 trial_output,
             ) in await rows.fetchall():
                 if role == "user":
-                    # Each command follows the last input of its batch, before any reply.
                     exchanges: list[ToolExchange] = []
                     if position == 1 and output is not None:
                         exchanges.append(

@@ -67,7 +67,6 @@ def serve(
             "TEST_AGENT_MODEL": args.model,
         },
     )
-    # HTTPX uses SSL_CERT_FILE instead of its default roots. Trust both Core and OpenRouter.
     with (tls / "ca.pem").open("w") as bundle:
         bundle.write((tls / "cert.pem").read_text())
         for cert in ssl.create_default_context().get_ca_certs(binary_form=True):
@@ -148,5 +147,4 @@ if __name__ == "__main__":
         subprocess.SubprocessError,
         getpass.GetPassWarning,
     ) as exc:
-        # Docker diagnostics and HTTP exceptions can include credentials.
         raise SystemExit(f"Test bot stopped ({type(exc).__name__})") from None

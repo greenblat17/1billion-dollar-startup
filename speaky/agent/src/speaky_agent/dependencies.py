@@ -14,7 +14,8 @@ from speaky_agent.infrastructure.persistence.onboarding import PostgresOnboardin
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.runtimes.livekit.session import LiveKit
 from speaky_agent.runtimes.text import Model, TextRuntime
-from speaky_agent.services.context import ContextService, Core
+from speaky_agent.services.context import ContextService
+from speaky_agent.services.core import Core
 from speaky_agent.services.turn import TurnService
 
 

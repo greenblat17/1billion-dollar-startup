@@ -8,12 +8,12 @@ from fastapi.responses import JSONResponse
 from speaky_agent.api.dto.text import (
     CompletedResponse,
     DeliveryResponse,
+    RequestContext,
     RunningResponse,
 )
 from speaky_agent.domain.delivery import Receipt
 from speaky_agent.domain.turn import Completed, Result, TurnError, TurnState
 
-from .dependencies import RequestContext
 from .errors import error_response
 
 logger = logging.getLogger(__name__)

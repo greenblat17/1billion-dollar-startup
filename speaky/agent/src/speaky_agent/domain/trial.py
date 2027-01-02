@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -29,6 +30,13 @@ class Lesson:
     lesson_id: str
     schedule: Schedule
     status: Literal["scheduled", "in_progress"]
+
+
+class TimeIssue(StrEnum):
+    INVALID = "Дата, время или часовой пояс не подтверждены"
+    PERIOD = "Неизвестно, утро или вечер"
+    ZONE = "Неизвестен часовой пояс"
+    NOW = "Сейчас начать звонок нельзя. Попроси выбрать будущее время и указать часовой пояс. Нет данных о занятости или свободных слотах"
 
 
 type Rejection = Literal["LESSON_CONFLICT", "VALIDATION_ERROR", "TRIAL_USED"]
@@ -75,7 +83,6 @@ def resolve_schedule(
                 return None
             wall = wall.replace(hour=wall.hour % 12 + (12 if period == "pm" else 0))
         local = datetime.combine(local_day, wall, zone)
-        # Both nonexistent and repeated wall times have distinct fold offsets.
         if local.utcoffset() != local.replace(fold=1).utcoffset():
             return None
         instant = local.astimezone(UTC)
