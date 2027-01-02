@@ -111,6 +111,14 @@ make verify
 
 `make verify-boundaries` проверяет границы модулей, а `make verify-fixtures` запускает [примеры нарушений](verification/boundaries/__init__.py). Обе команды работают без Docker.
 
+В Go и Python запрещены комментарии, в том числе в тестах и проверочных скриптах. `GO-COMMENT` и `PY-COMMENT` показывают файл, строку и столбец. Исключения для Go — сгенерированные файлы, `//go:build` и `//go:embed`. В Python допускается заголовок зависимостей uv в `verification/text/verify.py`. Строковые литералы и docstring не считаются комментариями. Обоснования решений сохраняй в документации.
+
+В Core правило `CORE-ENTITY` проверяет объявления `struct`, включая локальные и анонимные. Доменные данные размещай в `internal/<модуль>/entity`, данные обмена в `internal/<модуль>/dto`. HTTP-типы, зависящие от сгенерированного `studentapi`, живут в `students/handlers/dto`, чтобы сервисы не импортировали HTTP-контракт. Для инфраструктурных типов [проверка](verification/boundaries/core.go) разрешает конкретные пары пакета и имени на верхнем уровне. При добавлении нового адаптера добавь такую пару и проверь, что она не разрешает вложенные структуры. Правило пропускает `*_test.go` и файлы со стандартной отметкой Go о генерации.
+
+В Agent [проверка размещения моделей](verification/boundaries/agent.py) обходит `agent/src/speaky_agent`. Диагностика `AGENT-DATACLASS` относится к `@dataclass`. Для моделей Pydantic, `TypedDict`, `NamedTuple` и функциональных объявлений действует `AGENT-MODEL`. Проверка учитывает явные импорты, псевдонимы и цепочки наследования между модулями. [Тесты](verification/test_verification.py) охватывают оба правила. Их запускают `verify-fixtures` и полный `verify`. Сами правила также работают в `verify-agent` и `verify-boundaries`.
+
+Размещай доменные модели в `domain/`, прикладные входы и результаты в `dto/`, схемы LiveKit в `runtimes/livekit/dto/`, HTTP-контракты в `api/dto/` и `infrastructure/clients/<клиент>/dto.py`. Для настроек разрешены `Settings` и `TextSettings` на базе `BaseSettings` в `config.py`. Для технических dataclass проверка разрешает конкретные пары модуля и имени, например `Scope` в `services/scope.py`. Оба исключения действуют только на верхнем уровне модуля.
+
 `verify-agent` и полный прогон проверяют [контракты импортов](agent/pyproject.toml) на реальных пакетах Agent.
 В изолированной копии они добавляют каждый запрещённый импорт из [перечня TG-21](verification/boundaries/agent.toml) и сверяют диагностику.
 Полный прогон также запускает [интеграционные тесты Agent](agent/tests/integration/) на одноразовой PostgreSQL 17.
