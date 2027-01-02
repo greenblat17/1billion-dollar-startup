@@ -99,12 +99,12 @@ make verify
 
 `make audit` запускает govulncheck и pip-audit по закреплённым зависимостям. CI запускает его еженедельно и по запросу. Любая находка или ошибка сканера делает audit красным. Подтверждённые High и Critical блокируют выпуск до исправления. Остальные находки разбирает владелец компонента. Для диагностики мёртвого кода Agent запусти `cd agent && uv sync --locked --no-install-project && uv run --no-sync vulture src tests`. Результат служит предупреждением. Deadcode выводит предупреждения для Core. Общая проверка включает `make smoke` и требует работающего Docker.
 
-| Статус | Проверки | Когда подключить |
+| Запуск | Проверки | Где искать |
 | --- | --- | --- |
 | NOT APPLICABLE | TypeScript strict, ESLint, Prettier, Knip, pnpm audit, Vitest/Playwright по применимости | Первое изменение Mini App, SP-03 и SP-04 |
-| ACTIVE | OpenAPI v1 [Core](core/api/openapi/text-v1.yaml) и [Agent](agent/openapi/text-v1.yaml), [общие примеры](verification/text/cases.json) | В make verify. Core проверяет генерацию всех четырёх операций Student |
-| NOT APPLICABLE | Проверки владения бизнес-фактами, переходов состояний и атомарности в работающих сервисах | Карточки, которые вводят соответствующий контракт или операцию, SP-01 и SP-02 |
-| NOT APPLICABLE | Продуктовые E2E и AI evals | TG-11, TG-12 и TG-15 по своим критериям. Harness развивается по SP-04, verify-speaky после первого рабочего вертикального среза |
+| CI и `make verify` | OpenAPI v1 [Core](core/api/openapi/text-v1.yaml) и [Agent](agent/openapi/text-v1.yaml), [общие примеры](verification/text/cases.json), интеграционные тесты Core и Agent | Job **Speaky Verify** |
+| Отдельно | Сквозные сценарии текстового диалога, знакомства и записи на пробный урок | [Карта verify-speaky](../.agents/skills/verify-speaky/features/README.md) и [стенд Telegram](verification/telegram/README.md) |
+| Отдельно | Оценки качества диалога TG-32 | [Офлайн-проверка и запуск с моделью](verification/conversation/README.md) |
 
 
 ### Границы и интеграционные тесты TG-21

@@ -8,7 +8,6 @@
 | [SP-02. Core](SP-02-core.md) | v2.0 | Архитектура Core и владение данными |
 | [SP-03. Frontend](SP-03-frontend.md) | v2.0 | Архитектура и интерфейс Mini App |
 | [SP-04. Testing](SP-04-testing.md) | v1.2 | Архитектура проверок и оценок |
-| [План переписывания и миграции](migration-plan.md) | 11 декабря 2026, без номера версии | Структура репозитория и этапы миграции |
 | Текстовый контракт [Core](../core/api/openapi/text-v1.yaml) и [Agent](../agent/openapi/text-v1.yaml) | v1 | TG-06. [HTTP-примеры](../verification/text/cases.json) и [доставка](../verification/text/delivery.json) |
 | [Инженерный стандарт](engineering-quality.md) | Черновик, без номера версии | Требования к изменениям, проверкам и доказательствам |
 

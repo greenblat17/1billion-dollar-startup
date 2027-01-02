@@ -325,6 +325,12 @@ Text Runtime и Voice Runtime координируют прикладное ис
 
 ### 4.4. Как устроен голосовой pipeline
 
+**Базовая конфигурация.** Для распознавания речи используем Soniox, для синтеза — ElevenLabs. Конкретные модели и голос остаются открытыми (O-10).
+
+**Быстрое прототипирование.** Чтобы подключить STT, LLM и TTS с одним API-ключом, используем OpenRouter. В [TG-34](https://app.notion.com/p/449045c3d576816bb0dce1096346516c) проверили связку `openai/gpt-4o-mini-transcribe` для завершённой реплики, `openai/gpt-4o-mini` для ответа и `elevenlabs/eleven-flash-v2.5` для озвучивания. LiveKit и Silero VAD остаются общими для обоих вариантов. [Результаты спайка](https://github.com/greenblat17/1billion-dollar-startup/pull/85#verification) относятся к прототипу. Soniox в этом сравнении не тестировали.
+
+Схема показывает базовую конфигурацию.
+
 ```mermaid
 flowchart LR
     U[Микрофон ученика] -->|WebRTC| I[LiveKit Server / audio input]
