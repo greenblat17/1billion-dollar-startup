@@ -1,6 +1,6 @@
 # TG-32 · Что подтвердил ученик
 
-31 декабря 2026 года. База `8c9c5d1e3b991e983c6c53cc329cfd68f28dd202` с локальными изменениями этапа 4. [Проверки](evidence/structured-checks.txt) · [Предыдущая реализация](integration.md) · [Требования к диалогу](../../docs/tg-32-onboarding-dialogues.md).
+31 декабря 2026 года. База `8c9c5d1e3b991e983c6c53cc329cfd68f28dd202` с локальными изменениями этапа 4. [Проверки](evidence/structured-checks.txt) · [Предыдущая реализация](integration.md) · [Требования к диалогу](tg-32-onboarding-dialogues.md).
 
 ## Скобка перед приглашением
 

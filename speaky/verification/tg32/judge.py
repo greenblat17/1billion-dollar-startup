@@ -17,7 +17,7 @@ def load(path):
 
 
 def references():
-    doc = (ROOT.parent.parent / "docs/tg-32-onboarding-dialogues.md").read_text()
+    doc = (ROOT / "tg-32-onboarding-dialogues.md").read_text()
     dialogs = []
     for block in re.split(r"^### \d+\. ", doc, flags=re.M)[1:]:
         turns = re.findall(r"^\*\*(.+?):\*\* (.+)$", block, re.M)

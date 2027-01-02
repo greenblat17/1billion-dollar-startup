@@ -9,7 +9,7 @@ from run import ROOT, GREETING, generate
 
 MODEL = "gpt-6.3-astra"
 EXAMPLES = (
-    (ROOT.parent.parent / "docs/tg-32-onboarding-dialogues.md")
+    (ROOT / "tg-32-onboarding-dialogues.md")
     .read_text()
     .split("## Эталонные диалоги\n", 1)[1]
 )
