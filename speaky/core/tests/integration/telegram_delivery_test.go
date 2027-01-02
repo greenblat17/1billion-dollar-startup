@@ -287,6 +287,9 @@ func TestTelegramDelivery(t *testing.T) {
 	}
 	close(d.release)
 	waitUntil(t, func() bool {
+		return value[bool](t, db, `SELECT EXISTS(SELECT 1 FROM core.telegram_deliveries WHERE message_id='m4' AND reserved_until IS NOT NULL)`)
+	})
+	waitUntil(t, func() bool {
 		return value[int](t, db, `SELECT count(*) FROM core.telegram_deliveries d
  JOIN core.river_job j ON j.id=d.job_id
  WHERE d.message_id='m4' AND d.outcome='unknown' AND d.receipt_attempts=1
