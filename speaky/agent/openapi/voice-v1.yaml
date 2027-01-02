@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
-  title: Speaky Agent voice API (TG-35 proposal)
-  version: 1.0.0-draft
+  title: Speaky Agent voice API (TG-35)
+  version: 1.0.0
 servers:
   - url: https://agent
 security:

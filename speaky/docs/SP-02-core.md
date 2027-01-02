@@ -1083,7 +1083,7 @@ Core формирует deterministic service messages; Agent — conversational
 
 Reminders Trial и Regular: −24h и −5min, plan при создании, прошедшие времена пропускаются, перед отправкой проверить актуальное время/статус/paid entitlement, отмена/перенос отменяет старые jobs и ставит новые. Roadmap delivery: summary + полный PDF, deterministic Core rendering, стабильный артефакт на retry, без необходимости открывать Mini App. Готовность Roadmap ≠ delivery. Для purchase требуется accepted обоих компонентов; grouping contract/retry scope TBD (P1-011), не блокировать обычный диалог. Хранение PDF/retention TBD, не создавать storage service без необходимости.
 
-Mini App: verify Telegram initData server-side (B1), authenticity, expiry, ownership, replay/security policy; не доверять client student_id. Mini App для voice call и учебного кабинета; public Learning APIs проверяют ownership и paid entitlement. Точные token TTL/clock skew/session binding TBD. Telegram webhook authenticity и s2s auth отдельны.
+Mini App: verify Telegram initData server-side (B1), authenticity, expiry, ownership, replay/security policy; не доверять client student_id. Mini App для voice call и учебного кабинета; public Learning APIs проверяют ownership и paid entitlement. Для голосового урока сроки и привязку входа определяет [TG-35](voice-contract.md). Telegram webhook authenticity и s2s auth отдельны.
 
 <a id="section-8"></a>
 ## 8. Data Architecture
