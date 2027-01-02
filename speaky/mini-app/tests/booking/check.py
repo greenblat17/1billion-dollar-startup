@@ -275,17 +275,26 @@ def check_join(page: Page, path: str, lesson_id: str, compose: Compose) -> None:
     )
     require(packets > 0, "No outbound RTP audio")
     print("WebRTC connected, audio packets sent", packets, "Core Ready HTTP", ready.value.status)
-    require(ready.value.status in (200, 404), "Unexpected Ready response")
-    if ready.value.status == 404:
-        page.wait_for_function("window.track?.readyState === 'ended'", timeout=5000)
-        print("Ready not yet available, microphone released")
+    require(ready.value.status == 200, f"Client Ready expected HTTP 200, got {ready.value.status}")
+    snapshot = ready.value.json()
+    session = snapshot["voice_session"]
+    require(
+        snapshot["lesson_id"] == lesson_id
+        and snapshot["started_at"] is None
+        and session is not None
+        and session["voice_session_id"] == response["voice_session_id"]
+        and session["connection_epoch"] == response["connection_epoch"]
+        and session["client_ready"] is True
+        and session["agent_ready"] is False,
+        "Ready did not confirm the joined client without a Worker",
+    )
     result = sql(
         compose,
         """SELECT l.voice_session_id FROM core.lessons l JOIN agent.voice_sessions a
         ON a.id::text=l.voice_session_id AND a.student_id=l.student_id AND a.lesson_id=l.id
         AND a.connection_epoch=l.connection_epoch AND a.conversation_id::text=l.conversation_id
         WHERE l.started_at IS NULL AND a.started_at IS NULL AND l.dispatch_id IS NOT NULL
-        AND l.room_name='speaky_' || l.voice_session_id AND NOT a.agent_ready""",
+        AND l.room_name='speaky_' || l.voice_session_id AND l.client_ready AND NOT a.agent_ready""",
     )
     require(result == response["voice_session_id"], "Core and Agent disagree on dispatch")
     print("Core and Agent share session", result, "epoch 1, dispatch recorded, started_at null")
@@ -348,7 +357,7 @@ def main() -> None:
                     command("docker", "image", "rm", tag)
             require(not any(resources(project).values()), "Project resources left behind")
             print("Cleanup verified")
-    print("PASS booking to Join")
+    print("PASS booking to Client Ready")
 
 
 if __name__ == "__main__":
