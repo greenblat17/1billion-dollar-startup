@@ -4,7 +4,9 @@
 
 package generated
 
-import ()
+import (
+	"time"
+)
 
 type CoreLessonJoin struct {
 	LessonID        string
@@ -12,4 +14,5 @@ type CoreLessonJoin struct {
 	RequestID       string
 	Intent          string
 	ConnectionEpoch int64
+	RequestedAt     time.Time
 }

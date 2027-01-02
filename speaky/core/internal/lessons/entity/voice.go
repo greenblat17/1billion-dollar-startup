@@ -54,13 +54,17 @@ type VoiceLesson struct {
 	StartedAt               *time.Time
 	Revision                int64
 	Reservation
-	DispatchID, JoinRequestID string
-	ClientReady, AgentReady   bool
-	RecoveryDeadline          *time.Time
-	StopIntentID              string
-	StopAcceptedAt            time.Time
-	Busy, Joined, Bound       bool
-	Timer                     *Timer
+	DispatchID, JoinRequestID    string
+	ClientReady, AgentReady      bool
+	RecoveryDeadline             *time.Time
+	StopIntentID                 string
+	StopAcceptedAt               time.Time
+	Busy, Joined, Bound          bool
+	Timer                        *Timer
+	StartupDeadline, EndedAt     *time.Time
+	Command, CommandID, ResultID string
+	Result                       []byte
+	DurationSeconds              int
 }
 
 func (l VoiceLesson) OpensAt() time.Time  { return l.ScheduledAt.Add(-5 * time.Minute) }
@@ -70,10 +74,19 @@ func (l VoiceLesson) CheckLogin(login Login) error {
 	if login.AuthDate.After(l.ServerTime.Add(30 * time.Second)) {
 		return AuthInvalid
 	}
-	if l.ServerTime.Sub(login.AuthDate) > 15*time.Minute && (!l.Bound || l.Status != "in_progress") {
+	if l.ServerTime.Sub(login.AuthDate) <= 15*time.Minute {
+		return nil
+	}
+	if !l.Bound {
 		return AuthExpired
 	}
-	return nil
+	if l.Status == "in_progress" {
+		return nil
+	}
+	if l.Terminal() && l.StartedAt != nil && l.EndedAt != nil && l.ServerTime.Before(l.EndedAt.Add(time.Minute)) {
+		return nil
+	}
+	return AuthExpired
 }
 
 func (l VoiceLesson) Denial() VoiceError {

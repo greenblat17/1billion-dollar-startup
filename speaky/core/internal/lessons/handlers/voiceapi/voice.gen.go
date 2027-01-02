@@ -201,6 +201,66 @@ func (e GetLessondefaultJSONResponseBodyCode) Valid() bool {
 	}
 }
 
+// Defines values for EndLessondefaultJSONResponseBodyCode.
+const (
+	EndLessondefaultJSONResponseBodyCodeACCESSDENIED         EndLessondefaultJSONResponseBodyCode = "ACCESS_DENIED"
+	EndLessondefaultJSONResponseBodyCodeAUTHEXPIRED          EndLessondefaultJSONResponseBodyCode = "AUTH_EXPIRED"
+	EndLessondefaultJSONResponseBodyCodeAUTHINVALID          EndLessondefaultJSONResponseBodyCode = "AUTH_INVALID"
+	EndLessondefaultJSONResponseBodyCodeIDEMPOTENCYCONFLICT  EndLessondefaultJSONResponseBodyCode = "IDEMPOTENCY_CONFLICT"
+	EndLessondefaultJSONResponseBodyCodeINVALIDREQUEST       EndLessondefaultJSONResponseBodyCode = "INVALID_REQUEST"
+	EndLessondefaultJSONResponseBodyCodeJOINTOOEARLY         EndLessondefaultJSONResponseBodyCode = "JOIN_TOO_EARLY"
+	EndLessondefaultJSONResponseBodyCodeJOINWINDOWEXPIRED    EndLessondefaultJSONResponseBodyCode = "JOIN_WINDOW_EXPIRED"
+	EndLessondefaultJSONResponseBodyCodeLESSONENDING         EndLessondefaultJSONResponseBodyCode = "LESSON_ENDING"
+	EndLessondefaultJSONResponseBodyCodeLESSONNOTFOUND       EndLessondefaultJSONResponseBodyCode = "LESSON_NOT_FOUND"
+	EndLessondefaultJSONResponseBodyCodeLESSONTERMINATED     EndLessondefaultJSONResponseBodyCode = "LESSON_TERMINATED"
+	EndLessondefaultJSONResponseBodyCodeRATELIMITEXCEEDED    EndLessondefaultJSONResponseBodyCode = "RATE_LIMIT_EXCEEDED"
+	EndLessondefaultJSONResponseBodyCodeRESUMEUNAVAILABLE    EndLessondefaultJSONResponseBodyCode = "RESUME_UNAVAILABLE"
+	EndLessondefaultJSONResponseBodyCodeSERVICEUNAVAILABLE   EndLessondefaultJSONResponseBodyCode = "SERVICE_UNAVAILABLE"
+	EndLessondefaultJSONResponseBodyCodeSESSIONALREADYACTIVE EndLessondefaultJSONResponseBodyCode = "SESSION_ALREADY_ACTIVE"
+	EndLessondefaultJSONResponseBodyCodeSTALEVOICESESSION    EndLessondefaultJSONResponseBodyCode = "STALE_VOICE_SESSION"
+	EndLessondefaultJSONResponseBodyCodeUPSTREAMTIMEOUT      EndLessondefaultJSONResponseBodyCode = "UPSTREAM_TIMEOUT"
+)
+
+// Valid indicates whether the value is a known member of the EndLessondefaultJSONResponseBodyCode enum.
+func (e EndLessondefaultJSONResponseBodyCode) Valid() bool {
+	switch e {
+	case EndLessondefaultJSONResponseBodyCodeACCESSDENIED:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeAUTHEXPIRED:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeAUTHINVALID:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeIDEMPOTENCYCONFLICT:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeINVALIDREQUEST:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeJOINTOOEARLY:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeJOINWINDOWEXPIRED:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeLESSONENDING:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeLESSONNOTFOUND:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeLESSONTERMINATED:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeRATELIMITEXCEEDED:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeRESUMEUNAVAILABLE:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeSERVICEUNAVAILABLE:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeSESSIONALREADYACTIVE:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeSTALEVOICESESSION:
+		return true
+	case EndLessondefaultJSONResponseBodyCodeUPSTREAMTIMEOUT:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JoinLessondefaultJSONResponseBodyCode.
 const (
 	JoinLessondefaultJSONResponseBodyCodeACCESSDENIED         JoinLessondefaultJSONResponseBodyCode = "ACCESS_DENIED"
@@ -261,6 +321,73 @@ func (e JoinLessondefaultJSONResponseBodyCode) Valid() bool {
 	}
 }
 
+// Defines values for ClientReadydefaultJSONResponseBodyCode.
+const (
+	ClientReadydefaultJSONResponseBodyCodeACCESSDENIED         ClientReadydefaultJSONResponseBodyCode = "ACCESS_DENIED"
+	ClientReadydefaultJSONResponseBodyCodeAUTHEXPIRED          ClientReadydefaultJSONResponseBodyCode = "AUTH_EXPIRED"
+	ClientReadydefaultJSONResponseBodyCodeAUTHINVALID          ClientReadydefaultJSONResponseBodyCode = "AUTH_INVALID"
+	ClientReadydefaultJSONResponseBodyCodeIDEMPOTENCYCONFLICT  ClientReadydefaultJSONResponseBodyCode = "IDEMPOTENCY_CONFLICT"
+	ClientReadydefaultJSONResponseBodyCodeINVALIDREQUEST       ClientReadydefaultJSONResponseBodyCode = "INVALID_REQUEST"
+	ClientReadydefaultJSONResponseBodyCodeJOINTOOEARLY         ClientReadydefaultJSONResponseBodyCode = "JOIN_TOO_EARLY"
+	ClientReadydefaultJSONResponseBodyCodeJOINWINDOWEXPIRED    ClientReadydefaultJSONResponseBodyCode = "JOIN_WINDOW_EXPIRED"
+	ClientReadydefaultJSONResponseBodyCodeLESSONENDING         ClientReadydefaultJSONResponseBodyCode = "LESSON_ENDING"
+	ClientReadydefaultJSONResponseBodyCodeLESSONNOTFOUND       ClientReadydefaultJSONResponseBodyCode = "LESSON_NOT_FOUND"
+	ClientReadydefaultJSONResponseBodyCodeLESSONTERMINATED     ClientReadydefaultJSONResponseBodyCode = "LESSON_TERMINATED"
+	ClientReadydefaultJSONResponseBodyCodeRATELIMITEXCEEDED    ClientReadydefaultJSONResponseBodyCode = "RATE_LIMIT_EXCEEDED"
+	ClientReadydefaultJSONResponseBodyCodeRESUMEUNAVAILABLE    ClientReadydefaultJSONResponseBodyCode = "RESUME_UNAVAILABLE"
+	ClientReadydefaultJSONResponseBodyCodeSERVICEUNAVAILABLE   ClientReadydefaultJSONResponseBodyCode = "SERVICE_UNAVAILABLE"
+	ClientReadydefaultJSONResponseBodyCodeSESSIONALREADYACTIVE ClientReadydefaultJSONResponseBodyCode = "SESSION_ALREADY_ACTIVE"
+	ClientReadydefaultJSONResponseBodyCodeSTALEVOICESESSION    ClientReadydefaultJSONResponseBodyCode = "STALE_VOICE_SESSION"
+	ClientReadydefaultJSONResponseBodyCodeUPSTREAMTIMEOUT      ClientReadydefaultJSONResponseBodyCode = "UPSTREAM_TIMEOUT"
+)
+
+// Valid indicates whether the value is a known member of the ClientReadydefaultJSONResponseBodyCode enum.
+func (e ClientReadydefaultJSONResponseBodyCode) Valid() bool {
+	switch e {
+	case ClientReadydefaultJSONResponseBodyCodeACCESSDENIED:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeAUTHEXPIRED:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeAUTHINVALID:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeIDEMPOTENCYCONFLICT:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeINVALIDREQUEST:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeJOINTOOEARLY:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeJOINWINDOWEXPIRED:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeLESSONENDING:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeLESSONNOTFOUND:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeLESSONTERMINATED:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeRATELIMITEXCEEDED:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeRESUMEUNAVAILABLE:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeSERVICEUNAVAILABLE:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeSESSIONALREADYACTIVE:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeSTALEVOICESESSION:
+		return true
+	case ClientReadydefaultJSONResponseBodyCodeUPSTREAMTIMEOUT:
+		return true
+	default:
+		return false
+	}
+}
+
+// ClientReady defines model for ClientReady.
+type ClientReady struct {
+	ConnectionEpoch Epoch `json:"connection_epoch"`
+	Ready           bool  `json:"ready"`
+	VoiceSessionId  ID    `json:"voice_session_id"`
+}
+
 // Connection defines model for Connection.
 type Connection struct {
 	Connection struct {
@@ -272,6 +399,17 @@ type Connection struct {
 	ConnectionEpoch Epoch    `json:"connection_epoch"`
 	Lesson          Snapshot `json:"lesson"`
 	VoiceSessionId  ID       `json:"voice_session_id"`
+}
+
+// End defines model for End.
+type End struct {
+	VoiceSessionId *ID `json:"voice_session_id,omitempty"`
+}
+
+// EndAccepted defines model for EndAccepted.
+type EndAccepted struct {
+	Lesson       Snapshot `json:"lesson"`
+	StopIntentId ID       `json:"stop_intent_id"`
 }
 
 // Epoch defines model for Epoch.
@@ -353,6 +491,14 @@ type PublicErrorCode string
 // GetLessondefaultJSONResponseBodyCode defines model for GetLessondefaultJSONResponseBody.Code.
 type GetLessondefaultJSONResponseBodyCode string
 
+// EndLessonParams defines parameters for EndLesson.
+type EndLessonParams struct {
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// EndLessondefaultJSONResponseBodyCode defines model for EndLessondefaultJSONResponseBody.Code.
+type EndLessondefaultJSONResponseBodyCode string
+
 // JoinLessonParams defines parameters for JoinLesson.
 type JoinLessonParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
@@ -361,8 +507,22 @@ type JoinLessonParams struct {
 // JoinLessondefaultJSONResponseBodyCode defines model for JoinLessondefaultJSONResponseBody.Code.
 type JoinLessondefaultJSONResponseBodyCode string
 
+// ClientReadyParams defines parameters for ClientReady.
+type ClientReadyParams struct {
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// ClientReadydefaultJSONResponseBodyCode defines model for ClientReadydefaultJSONResponseBody.Code.
+type ClientReadydefaultJSONResponseBodyCode string
+
+// EndLessonJSONRequestBody defines body for EndLesson for application/json ContentType.
+type EndLessonJSONRequestBody = End
+
 // JoinLessonJSONRequestBody defines body for JoinLesson for application/json ContentType.
 type JoinLessonJSONRequestBody = Join
+
+// ClientReadyJSONRequestBody defines body for ClientReady for application/json ContentType.
+type ClientReadyJSONRequestBody = ClientReady
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -370,8 +530,14 @@ type ServerInterface interface {
 	// (GET /v1/lessons/{lesson_id})
 	GetLesson(w http.ResponseWriter, r *http.Request, lessonId ID)
 
+	// (POST /v1/lessons/{lesson_id}/end)
+	EndLesson(w http.ResponseWriter, r *http.Request, lessonId ID, params EndLessonParams)
+
 	// (POST /v1/lessons/{lesson_id}/join)
 	JoinLesson(w http.ResponseWriter, r *http.Request, lessonId ID, params JoinLessonParams)
+
+	// (POST /v1/lessons/{lesson_id}/ready)
+	ClientReady(w http.ResponseWriter, r *http.Request, lessonId ID, params ClientReadyParams)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -382,8 +548,18 @@ func (_ Unimplemented) GetLesson(w http.ResponseWriter, r *http.Request, lessonI
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// (POST /v1/lessons/{lesson_id}/end)
+func (_ Unimplemented) EndLesson(w http.ResponseWriter, r *http.Request, lessonId ID, params EndLessonParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (POST /v1/lessons/{lesson_id}/join)
 func (_ Unimplemented) JoinLesson(w http.ResponseWriter, r *http.Request, lessonId ID, params JoinLessonParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /v1/lessons/{lesson_id}/ready)
+func (_ Unimplemented) ClientReady(w http.ResponseWriter, r *http.Request, lessonId ID, params ClientReadyParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -413,6 +589,60 @@ func (siw *ServerInterfaceWrapper) GetLesson(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetLesson(w, r, lessonId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EndLesson operation middleware
+func (siw *ServerInterfaceWrapper) EndLesson(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "lesson_id" -------------
+	var lessonId ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lesson_id", chi.URLParam(r, "lesson_id"), &lessonId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lesson_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EndLessonParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EndLesson(w, r, lessonId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -467,6 +697,60 @@ func (siw *ServerInterfaceWrapper) JoinLesson(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.JoinLesson(w, r, lessonId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClientReady operation middleware
+func (siw *ServerInterfaceWrapper) ClientReady(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "lesson_id" -------------
+	var lessonId ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "lesson_id", chi.URLParam(r, "lesson_id"), &lessonId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lesson_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ClientReadyParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClientReady(w, r, lessonId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -595,6 +879,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/lessons/{lesson_id}/join", wrapper.JoinLesson)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/lessons/{lesson_id}/ready", wrapper.ClientReady)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/lessons/{lesson_id}/end", wrapper.EndLesson)
 	})
 
 	return r

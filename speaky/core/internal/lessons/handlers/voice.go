@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"time"
@@ -82,6 +84,10 @@ func failure(w http.ResponseWriter, err error) {
 		return
 	}
 	if !errors.As(err, &code) {
+		for errors.Unwrap(err) != nil {
+			err = errors.Unwrap(err)
+		}
+		slog.Error("voice request failed", "cause", fmt.Sprintf("%T", err))
 		reject(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 		return
 	}
@@ -124,7 +130,12 @@ func snapshot(l entity.VoiceLesson) voiceapi.Snapshot {
 	if reason != "" {
 		out.Availability.Reason = new(string(reason))
 	}
-	if l.Session != "" {
+	if l.EndedAt != nil {
+		c := section(&out.Completion)
+		c.EndedAt = *l.EndedAt
+		c.DurationSeconds = l.DurationSeconds
+	}
+	if l.Session != "" && !l.Terminal() {
 		s := section(&out.VoiceSession)
 		s.VoiceSessionId = string(l.Session)
 		s.ConnectionEpoch = l.Epoch

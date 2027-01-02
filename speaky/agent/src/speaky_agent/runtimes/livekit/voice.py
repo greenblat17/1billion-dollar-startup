@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable
 from contextlib import AsyncExitStack
+from datetime import UTC, datetime
 from typing import Protocol
 
 from livekit import rtc
@@ -14,7 +15,7 @@ from livekit.agents import (
 )
 from livekit.plugins import elevenlabs, openai, silero, soniox
 
-from speaky_agent.domain.voice import Binding, VoiceConflict
+from speaky_agent.domain.voice import Binding, VoiceConflict, VoiceMessage
 from speaky_agent.runtimes.livekit.dto.config import Providers
 
 
@@ -191,6 +192,19 @@ class VoiceAdapter:
         self.session.input.set_audio_enabled(True)
         if greet:
             self.session.say("Привет! Я Саша. Давай поговорим.")
+
+    def history(self) -> tuple[VoiceMessage, ...]:
+        return tuple(
+            VoiceMessage(
+                item.id,
+                item.role,
+                item.text_content or "",
+                item.interrupted,
+                datetime.fromtimestamp(item.created_at, UTC),
+            )
+            for item in self.session.history.items
+            if item.type == "message" and item.role in ("user", "assistant")
+        )
 
     async def close(self) -> None:
         try:

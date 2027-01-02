@@ -5,11 +5,15 @@ import httpx2
 from pydantic import ValidationError
 
 from speaky_agent.domain.onboarding import Execution, WriteFailed
-from speaky_agent.domain.voice import VoiceJob
+from speaky_agent.domain.voice import VoiceJob, VoiceResult
 from speaky_agent.services.scope import Scope
 
 from .client import CoreClient, execution_payload, scope_headers
-from .dto import StartAck, VoiceAck
+from .dto import ResultAck, StartAck, VoiceAck
+
+
+class RejectedSignal(WriteFailed):
+    """Core has definitively rejected a mutation for this connection."""
 
 
 class VoiceCore(CoreClient):
@@ -48,6 +52,8 @@ class VoiceCore(CoreClient):
                 )
                 if response.status_code >= 500 and not attempt:
                     continue
+                if response.status_code in (403, 409):
+                    raise RejectedSignal
                 if response.status_code != 200:
                     raise WriteFailed
                 if ready is not None:
@@ -71,3 +77,39 @@ class VoiceCore(CoreClient):
             except ValidationError:
                 raise WriteFailed from None
         raise WriteFailed
+
+    async def deliver(self, result: VoiceResult) -> None:
+        key = str(result.session_id)
+        manual = result.termination_reason == "user_end"
+        payload = dict(
+            result_id=key,
+            student_id=result.student,
+            lesson_id=result.lesson_id,
+            voice_session_id=key,
+            conversation_id=str(result.conversation_id),
+            termination_reason=result.termination_reason,
+            duration_seconds=result.duration_seconds,
+            workflow_status="aborted" if manual else "failed",
+            end_stage="introduction" if result.started else "before_start",
+            required_stages_completed=False,
+            completed_stages=[],
+            farewell_delivered=False,
+            transcript_complete=False,
+            transcript_to_sequence_no=0,
+        )
+        try:
+            response = await self.client.post(
+                "/internal/core/v1/lesson-results",
+                json=payload,
+                headers={
+                    "X-Student-ID": result.student,
+                    "X-Correlation-ID": result.trace,
+                },
+            )
+            if (
+                response.status_code != 200
+                or ResultAck.model_validate_json(response.content).result_id != key
+            ):
+                raise WriteFailed
+        except (httpx2.HTTPError, ValidationError):
+            raise WriteFailed from None

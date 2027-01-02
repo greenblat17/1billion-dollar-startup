@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -6,7 +7,7 @@ import httpx2
 from speaky_agent.api.dependencies import TextDependencies
 from speaky_agent.config import Settings, TextSettings
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
-from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
+from speaky_agent.infrastructure.clients.speaky_core.voice import VoiceCore
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.delivery import PostgresDeliveries
 from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
@@ -15,6 +16,7 @@ from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.infrastructure.persistence.voice import PostgresVoice
 from speaky_agent.runtimes.livekit.session import LiveKit
 from speaky_agent.runtimes.text import Model, TextRuntime
+from speaky_agent.runtimes.voice_recovery import recover
 from speaky_agent.services.context import ContextService
 from speaky_agent.services.core import Core
 from speaky_agent.services.turn import TurnService
@@ -59,7 +61,7 @@ async def text_dependencies(
                     },
                 )
             )
-            core = CoreClient(client)
+            core = VoiceCore(client)
         if model is None:
             model = LiveKit(
                 OpenRouter(
@@ -72,12 +74,25 @@ async def text_dependencies(
         runtime = build_runtime(
             turns, core=core, model=model, timeout=config.agent_turn_timeout
         )
-        yield TextDependencies(
-            runtime=runtime,
-            token=config.core_to_agent_token.get_secret_value().encode(),
-            io_timeout=config.agent_io_timeout,
-            max_bytes=config.agent_max_body_bytes,
-            voice=PostgresVoice(database, config.voice_startup_seconds)
+        voice = (
+            PostgresVoice(database, config.voice_startup_seconds)
             if config.voice_startup_seconds
-            else None,
+            else None
         )
+        async with asyncio.TaskGroup() as group:
+            recovery = (
+                group.create_task(recover(voice, core))
+                if voice and isinstance(core, VoiceCore)
+                else None
+            )
+            try:
+                yield TextDependencies(
+                    runtime=runtime,
+                    token=config.core_to_agent_token.get_secret_value().encode(),
+                    io_timeout=config.agent_io_timeout,
+                    max_bytes=config.agent_max_body_bytes,
+                    voice=voice,
+                )
+            finally:
+                if recovery:
+                    recovery.cancel()

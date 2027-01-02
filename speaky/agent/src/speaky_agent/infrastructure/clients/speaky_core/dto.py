@@ -127,3 +127,7 @@ class StartAck(VoiceAck):
         if not isinstance(value, str) or not value.endswith("Z"):
             raise ValueError("Expected UTC")
         return value
+
+
+class ResultAck(CoreDTO):
+    result_id: str
