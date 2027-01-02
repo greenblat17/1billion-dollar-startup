@@ -77,14 +77,6 @@ func (p *Postgres) CheckConflicts(ctx context.Context, id students.StudentID, sc
 	return nil
 }
 
-type reminder struct {
-	LessonID string    `json:"lesson_id"`
-	StartsAt time.Time `json:"starts_at"`
-	RemindAt time.Time `json:"remind_at"`
-}
-
-func (reminder) Kind() string { return "lesson_reminder" }
-
 func (p *Postgres) SaveTrial(ctx context.Context, id students.StudentID, op students.OperationID, schedule entity.Schedule, reminders []time.Time) (entity.LessonID, error) {
 	tx, err := db.RequireTransaction(ctx, p.pool)
 	if err != nil {
@@ -108,7 +100,7 @@ func (p *Postgres) SaveTrial(ctx context.Context, id students.StudentID, op stud
 		return "", students.ErrIdentityMismatch
 	}
 	for _, at := range reminders {
-		args := reminder{LessonID: lessonID, StartsAt: schedule.StartsAt, RemindAt: at}
+		args := reminderArgs{LessonID: entity.LessonID(lessonID), StartsAt: schedule.StartsAt, RemindAt: at}
 		if _, err := p.jobs.InsertTx(ctx, tx, args, &river.InsertOpts{Queue: "lesson_reminders", ScheduledAt: at}); err != nil {
 			return "", fmt.Errorf("schedule lesson reminder: %w", err)
 		}

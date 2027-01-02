@@ -59,7 +59,6 @@ func TestTrialRecovery(t *testing.T) {
 	must(t, err)
 	cmd.StartsAt = start.In(time.FixedZone("MSK", 3*3600)).Format(time.RFC3339Nano)
 
-	// Drop the HTTPS connection after Core commits and before the client receives any bytes.
 	server := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		a.routes.ServeHTTP(httptest.NewRecorder(), r)
 		panic(http.ErrAbortHandler)

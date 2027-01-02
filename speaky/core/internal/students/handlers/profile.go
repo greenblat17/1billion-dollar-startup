@@ -9,6 +9,7 @@ import (
 
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/studentapi"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/handlers/dto"
 )
 
 func (h Handler) GetStudentProfile(w http.ResponseWriter, r *http.Request, id studentapi.StudentPath, params studentapi.GetStudentProfileParams) {
@@ -22,21 +23,17 @@ func (h Handler) GetStudentProfile(w http.ResponseWriter, r *http.Request, id st
 		h.writeError(ctx, w, r, err)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(struct {
-		Context studentapi.StudentContext `json:"context"`
-		Profile studentapi.StudentProfile `json:"profile"`
-	}{studentContextResponse(student), profileResponse(student.Profile)})
+	_ = json.NewEncoder(w).Encode(dto.ProfileResponse{
+		Context: studentContextResponse(student),
+		Profile: profileResponse(student.Profile),
+	})
 }
 
 func (h Handler) UpdateStudentProfile(w http.ResponseWriter, r *http.Request, id studentapi.StudentPath, params studentapi.UpdateStudentProfileParams) {
 	if !validOwner(w, r, id, params.XStudentID, params.XCorrelationID) {
 		return
 	}
-	var input struct {
-		OperationID string               `json:"operation_id"`
-		Execution   studentapi.Execution `json:"execution"`
-		Changes     json.RawMessage      `json:"changes"`
-	}
+	var input dto.ProfileUpdate
 	if !decodeCommand(r, &input) || input.OperationID == "" || input.Changes == nil {
 		InvalidRequest(w, r, nil)
 		return
@@ -77,7 +74,6 @@ func parseProfileChanges(raw json.RawMessage) (entity.ProfileChanges, bool) {
 	}
 	_, hasCEFR := fields["self_reported_cefr"]
 	cefr := input.SelfReportedCefr
-	// oapi-codegen also emits a string enum member for the schema's JSON null.
 	if cefr != nil && (!cefr.Valid() || *cefr == studentapi.ProfileChangesSelfReportedCefrLessThannil) {
 		return entity.ProfileChanges{}, false
 	}
@@ -149,11 +145,7 @@ func profileResponse(profile entity.Profile) studentapi.StudentProfile {
 		Experience:       profile.Experience, PreferredAddress: profile.PreferredAddress,
 		DesiredResult: profile.DesiredResult, Deadline: profile.Deadline, Availability: profile.Availability,
 	}
-	result.SelfReportedSkills = make([]struct {
-		Assessment  studentapi.StudentProfileSelfReportedSkillsAssessment `json:"assessment"`
-		Description string                                                `json:"description"`
-		Skill       studentapi.StudentProfileSelfReportedSkillsSkill      `json:"skill"`
-	}, len(profile.SelfReportedSkills))
+	result.SelfReportedSkills = make([]dto.ProfileSkill, len(profile.SelfReportedSkills))
 	for i, skill := range profile.SelfReportedSkills {
 		result.SelfReportedSkills[i].Skill = studentapi.StudentProfileSelfReportedSkillsSkill(skill.Skill)
 		result.SelfReportedSkills[i].Assessment = studentapi.StudentProfileSelfReportedSkillsAssessment(skill.Assessment)

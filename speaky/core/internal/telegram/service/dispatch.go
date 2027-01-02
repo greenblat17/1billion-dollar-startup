@@ -168,8 +168,6 @@ func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
 		return err
 	}
 	if d.Outcome == "" && d.ReservedUntil.IsZero() {
-		// A reservation survives crashes as an uncertain send. Wait outside the
-		// transaction, then recheck the job and student before reserving.
 		if err := s.pause(ctx, d); err != nil {
 			return err
 		}

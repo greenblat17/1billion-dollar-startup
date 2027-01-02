@@ -32,7 +32,6 @@ type TurnPlan struct {
 	DueAt    time.Time
 }
 
-// PlanBatch opens a new batch unless the latest turn can still accept messages.
 func PlanBatch(previous *Turn, now time.Time) TurnPlan {
 	due := now.Add(BatchQuietPeriod)
 	if previous == nil || previous.Kind != Batch || !now.Before(previous.DueAt) {

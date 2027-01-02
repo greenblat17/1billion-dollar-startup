@@ -60,7 +60,6 @@ func (d *Dependencies) newTelegramPoller() (*handlers.Poller, error) {
 		}
 		accept = func(ctx context.Context, u entity.Update) error {
 			if u.ChatID != entity.ChatID(chat) {
-				// Commit the update ID before advancing the poll offset, without retaining its contents.
 				u = entity.Update{BotID: u.BotID, UpdateID: u.UpdateID}
 			}
 			return svc.Accept(ctx, u)

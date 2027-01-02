@@ -133,7 +133,6 @@ func (s *Service) UpdateGoal(ctx context.Context, cmd entity.GoalWrite) (entity.
 func (s *Service) GetProfileOperationResult(ctx context.Context, student entity.StudentID, id entity.OperationID) (entity.Profile, error) {
 	var op entity.ProfileOperation
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
-		// Wait for an in-flight write before reporting an operation as absent.
 		active, err := s.repo.LockStudentForTurn(ctx, student)
 		if err != nil {
 			return err

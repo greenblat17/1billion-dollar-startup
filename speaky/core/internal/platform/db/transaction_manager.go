@@ -27,8 +27,6 @@ func RequireTransaction(ctx context.Context, pool *sql.DB) (*sql.Tx, error) {
 	return tx, nil
 }
 
-// Nested calls on the same pool join the outer transaction without a savepoint.
-// Only the outer caller commits. Callers must propagate errors to roll back.
 func (m *TransactionManager) WithinTransaction(ctx context.Context, fn func(context.Context) error) error {
 	if Transaction(ctx, m.pool) != nil {
 		return fn(ctx)

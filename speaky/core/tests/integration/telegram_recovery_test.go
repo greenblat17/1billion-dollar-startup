@@ -188,7 +188,6 @@ func TestTelegramHandover(t *testing.T) {
 	if state(t, db, second) != "running" {
 		t.Fatal("W2 did not stop inside River")
 	}
-	// The next process exits between the durable freeze and River acknowledgement.
 	w3 := child(t, fmt.Sprint(value[int64](t, db, "SELECT id FROM core.telegram_turns WHERE job_id=$1", second)))
 	err = w3.Wait()
 	var exit *exec.ExitError

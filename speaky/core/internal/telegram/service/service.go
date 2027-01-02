@@ -78,7 +78,6 @@ func (s *Service) accept(ctx context.Context, u entity.Update) error {
 		return err
 	}
 
-	// Match the worker's lock order. Eligibility may change while waiting for a turn.
 	plan := entity.TurnPlan{Kind: entity.Start, OpenedAt: now, DueAt: now}
 	if !start {
 		previous, err := s.repo.Latest(ctx, student)
@@ -102,10 +101,8 @@ var (
 	ErrDeleting             = errors.New("student pending deletion")
 )
 
-// Freeze returns a positive delay when the current job must be rescheduled.
 func (s *Service) Freeze(ctx context.Context, id entity.TurnID, job entity.JobID) (time.Duration, error) {
 	var wait time.Duration
-	// A terminal failure must be stored before the worker reports it to River.
 	var failure error
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 		turn, student, err := s.repo.LockPending(ctx, id)

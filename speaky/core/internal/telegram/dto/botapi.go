@@ -1,8 +1,8 @@
-package botapi
+package dto
 
 import "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/entity"
 
-type getUpdatesResponse struct {
+type GetUpdatesResponse struct {
 	OK     bool     `json:"ok"`
 	Result []update `json:"result"`
 }
@@ -23,7 +23,7 @@ type update struct {
 	} `json:"message"`
 }
 
-func (u update) forBot(botID entity.BotID) entity.Update {
+func (u update) ForBot(botID entity.BotID) entity.Update {
 	result := entity.Update{BotID: botID, UpdateID: entity.UpdateID(u.ID)}
 	m := u.Message
 	if m.Chat.Type == "private" && m.Chat.ID > 0 && m.From.ID == m.Chat.ID && !m.From.Bot && m.ID > 0 {
@@ -33,4 +33,25 @@ func (u update) forBot(botID entity.BotID) entity.Update {
 		result.Text = m.Text
 	}
 	return result
+}
+
+type ChatAction struct {
+	Chat   entity.ChatID `json:"chat_id"`
+	Action string        `json:"action"`
+}
+
+type SendMessage struct {
+	Chat entity.ChatID `json:"chat_id"`
+	Text string        `json:"text"`
+}
+
+type SendMessageResponse struct {
+	OK        *bool `json:"ok"`
+	ErrorCode int   `json:"error_code"`
+	Result    struct {
+		ID   int64 `json:"message_id"`
+		Chat struct {
+			ID entity.ChatID `json:"id"`
+		} `json:"chat"`
+	} `json:"result"`
 }

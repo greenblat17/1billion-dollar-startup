@@ -76,3 +76,18 @@ func Ack(r entity.Receipt) DeliveryAck {
 	}
 	return a
 }
+
+type AckResponse struct {
+	DeliveryID entity.DeliveryID     `json:"delivery_id"`
+	MessageID  entity.AgentMessageID `json:"message_id"`
+	Status     string                `json:"status"`
+}
+
+type AgentErrorResponse struct {
+	RequestID     string `json:"request_id"`
+	CorrelationID string `json:"correlation_id"`
+	Error         struct {
+		Code      string `json:"code"`
+		Retryable *bool  `json:"retryable"`
+	} `json:"error"`
+}
