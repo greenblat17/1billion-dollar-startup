@@ -1,0 +1,45 @@
+services:
+  core:
+    environment:
+      CORE_VOICE_ADDR: ":9443"
+      CORE_VOICE_TLS_CERT_FILE: /tls/cert.pem
+      CORE_VOICE_TLS_KEY_FILE: /tls/key.pem
+      CORE_VOICE_TIMEOUT: 5s
+      TELEGRAM_BOT_TOKEN: ${TG11_BOT}
+      AGENT_BASE_URL: https://agent:8000
+      CORE_TO_AGENT_TOKEN: ${CORE_TO_AGENT_TOKEN}
+      LIVEKIT_API_KEY: local
+      LIVEKIT_API_SECRET: ${RTC_SECRET}
+      LIVEKIT_AGENT_NAME: test-voice
+      LIVEKIT_URL: https://signal
+      LIVEKIT_PUBLIC_URL: wss://127.0.0.1:43942
+
+  agent:
+    environment:
+      VOICE_STARTUP_SECONDS: "30"
+
+  mini-app:
+    image: ${COMPOSE_PROJECT_NAME}-mini-app
+    build: ../../mini-app
+    networks: [default, local]
+    depends_on: [core]
+
+  signal:
+    image: nginx:1.29.4-alpine
+    networks: [default, local]
+    volumes:
+      - ${TG11_TLS}:/tls:ro
+      - ../../mini-app/tests/booking/signal.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: ["127.0.0.1:43942:443"]
+    depends_on: [rtc]
+
+  rtc:
+    image: livekit/livekit-server:v1.9.9
+    command: ["--node-ip", "127.0.0.1", "--udp-port", "43947"]
+    environment:
+      LIVEKIT_KEYS: "local: ${RTC_SECRET}"
+    networks: [local]
+    ports: ["127.0.0.1:43947:43947/udp"]
+
+networks:
+  local: {}
