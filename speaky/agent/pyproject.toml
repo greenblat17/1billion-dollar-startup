@@ -5,7 +5,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115,<1",
     "httpx2>=2,<3",
-    "livekit-agents[openai]==1.9.7",
+    "livekit-agents[openai,soniox,elevenlabs,silero]==1.9.7",
     "openai==3.76.1",
     "pydantic>=2.8,<3",
     "psycopg[binary]>=3.2.6,<4",
@@ -128,3 +128,6 @@ forbidden_modules = [
     "speaky_agent.services", "speaky_agent.config", "speaky_agent.main",
     "fastapi", "livekit", "psycopg", "pydantic", "httpx2", "openai",
 ]
+
+[tool.uv]
+required-environments = ["sys_platform == 'darwin' and platform_machine == 'x86_64'"]

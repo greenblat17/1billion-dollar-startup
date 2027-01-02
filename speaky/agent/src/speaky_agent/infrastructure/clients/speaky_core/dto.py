@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from speaky_agent.domain.onboarding import WriteFailed
 from speaky_agent.domain.profile import Observation, SelfAssessment
@@ -110,3 +110,20 @@ class TrialRejected(CoreDTO):
     request_id: str
     correlation_id: str
     error: RejectionDetail
+
+
+class VoiceAck(CoreDTO):
+    operation_id: str
+
+
+class StartAck(VoiceAck):
+    voice_session_id: str
+    connection_epoch: Annotated[int, Field(gt=0, strict=True)]
+    started_at: AwareDatetime
+
+    @field_validator("started_at", mode="before")
+    @classmethod
+    def utc(cls, value: object) -> str:
+        if not isinstance(value, str) or not value.endswith("Z"):
+            raise ValueError("Expected UTC")
+        return value

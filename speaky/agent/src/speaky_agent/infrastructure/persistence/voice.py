@@ -1,0 +1,306 @@
+from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import psycopg
+from psycopg.rows import class_row
+from psycopg.types.json import Jsonb
+
+from speaky_agent.domain.ids import StudentID
+from speaky_agent.domain.voice import (
+    Binding,
+    Control,
+    Prepare,
+    Reservation,
+    Session,
+    Stop,
+    VoiceConflict,
+    VoiceJob,
+)
+
+from .admission import lock_student
+from .database import Database
+
+
+async def _session(
+    db: psycopg.AsyncConnection, student: StudentID, session_id: UUID
+) -> Session:
+    async with db.cursor(row_factory=class_row(Session)) as cursor:
+        await cursor.execute(
+            """SELECT id AS voice_session_id, lesson_id, conversation_id, connection_epoch,
+                      agent_ready, CASE WHEN expired THEN 'failed' ELSE status END AS status,
+                      CASE WHEN expired THEN 'startup_failure' ELSE termination_reason END AS termination_reason,
+                      elapsed_ms, as_of, started_at,
+                      permitted, recovery_deadline
+               FROM (SELECT *, status='initializing' AND startup_deadline<=clock_timestamp() AS expired
+                     FROM agent.voice_sessions WHERE student_id=%s AND id=%s FOR UPDATE) AS reservation""",
+            (student, session_id),
+        )
+        state = await cursor.fetchone()
+        if state is None:
+            raise VoiceConflict("NOT_FOUND")
+        return state
+
+
+async def _operation(
+    db: psycopg.AsyncConnection,
+    student: StudentID,
+    request: Prepare | Control | Stop,
+    session_id: UUID | None = None,
+) -> UUID | None:
+    payload = asdict(request)
+    if isinstance(request, Control) and request.recovery_deadline is not None:
+        payload["recovery_deadline"] = request.recovery_deadline.isoformat()
+    key = request.request_id if isinstance(request, Prepare) else request.operation_id
+    identity = (student, type(request).__name__, key)
+    row = await (
+        await db.execute(
+            """SELECT session_id, payload FROM agent.voice_operations
+           WHERE student_id=%s AND kind=%s AND operation_id=%s""",
+            identity,
+        )
+    ).fetchone()
+    if row:
+        if row[1] != payload or (session_id and session_id != row[0]):
+            raise VoiceConflict("IDEMPOTENCY_CONFLICT")
+        return row[0]
+    if session_id:
+        await db.execute(
+            "INSERT INTO agent.voice_operations VALUES (%s,%s,%s,%s,%s)",
+            (*identity, session_id, Jsonb(payload)),
+        )
+    return None
+
+
+async def _reset(
+    db: psycopg.AsyncConnection, session_id: UUID, epoch: int, deadline: datetime
+) -> None:
+    await db.execute(
+        """UPDATE agent.voice_sessions SET connection_epoch=%s, agent_ready=false,
+                  permitted=false, status='connecting', recovery_deadline=least(recovery_deadline,%s)
+           WHERE id=%s""",
+        (epoch, deadline, session_id),
+    )
+
+
+class PostgresVoice:
+    def __init__(self, database: Database, startup_seconds: float):
+        self.database = database
+        self.startup = timedelta(seconds=startup_seconds)
+
+    async def prepare(self, request: Prepare, trace: str) -> Reservation:
+        student = request.student_id
+        async with self.database.transaction() as db:
+            await lock_student(db, student)
+            session_id = await _operation(db, student, request)
+            if session_id is None:
+                session_id = await self._reserve(db, request, trace)
+                await _operation(db, student, request, session_id)
+            row = await (
+                await db.execute(
+                    "SELECT conversation_id,workflow_instance_id FROM agent.voice_sessions WHERE id=%s",
+                    (session_id,),
+                )
+            ).fetchone()
+            assert row is not None
+            return Reservation(
+                Binding(session_id, request.connection_epoch), row[0], row[1]
+            )
+
+    async def _reserve(
+        self, db: psycopg.AsyncConnection, request: Prepare, trace: str
+    ) -> UUID:
+        row = await (
+            await db.execute(
+                """SELECT id,lesson_id,lesson_type,connection_epoch,recovery_deadline,status
+               FROM agent.voice_sessions WHERE student_id=%s AND status NOT IN ('completed','failed') FOR UPDATE""",
+                (request.student_id,),
+            )
+        ).fetchone()
+        if row:
+            current, lesson, kind, epoch, deadline, status = row
+            if (
+                request.intent != "resume"
+                or lesson != request.lesson_id
+                or kind != request.type
+                or status != "connecting"
+                or deadline is None
+                or deadline <= datetime.now(UTC)
+                or request.connection_epoch <= epoch
+            ):
+                raise VoiceConflict("SESSION_ALREADY_ACTIVE")
+            await _reset(db, current, request.connection_epoch, deadline)
+            return current
+        if request.intent == "resume":
+            raise VoiceConflict()
+        await db.execute(
+            "SELECT pg_advisory_xact_lock(2, hashtext(%s))", (request.lesson_id,)
+        )
+        previous = await (
+            await db.execute(
+                """SELECT conversation_id, workflow_instance_id, connection_epoch, student_id, lesson_type, started_at
+               FROM agent.voice_sessions WHERE lesson_id=%s ORDER BY connection_epoch DESC LIMIT 1""",
+                (request.lesson_id,),
+            )
+        ).fetchone()
+        if previous and (
+            previous[2] >= request.connection_epoch
+            or previous[3] != request.student_id
+            or previous[4] != request.type
+            or previous[5] is not None
+        ):
+            raise VoiceConflict()
+        session_id = uuid4()
+        await db.execute(
+            """INSERT INTO agent.voice_sessions(id,student_id,lesson_id,lesson_type,conversation_id,
+                   workflow_instance_id,correlation_id,connection_epoch,startup_deadline)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s)""",
+            (
+                session_id,
+                request.student_id,
+                request.lesson_id,
+                request.type,
+                previous[0] if previous else uuid4(),
+                previous[1] if previous else uuid4(),
+                trace,
+                request.connection_epoch,
+                self.startup,
+            ),
+        )
+        return session_id
+
+    async def get(self, student: StudentID, session_id: UUID) -> Session:
+        async with self.database.transaction() as db:
+            return await _session(db, student, session_id)
+
+    async def command(
+        self, student: StudentID, session_id: UUID, command: Control | Stop
+    ) -> None:
+        async with self.database.transaction() as db:
+            state = await _session(db, student, session_id)
+            if state.lesson_id != command.lesson_id:
+                raise VoiceConflict("NOT_FOUND")
+            if await _operation(db, student, command, session_id):
+                return
+            if state.termination_reason:
+                raise VoiceConflict("LESSON_ENDING")
+            if isinstance(command, Stop):
+                await db.execute(
+                    """UPDATE agent.voice_sessions SET termination_reason=%s, agent_ready=false,
+                           permitted=false,status=CASE WHEN execution_epoch IS NULL THEN 'completed' ELSE 'finalizing' END
+                       WHERE id=%s""",
+                    (command.reason, session_id),
+                )
+            elif command.recovery_deadline is not None:
+                if (
+                    command.connection_epoch < state.connection_epoch
+                    or state.status == "initializing"
+                ):
+                    raise VoiceConflict()
+                if command.connection_epoch > state.connection_epoch:
+                    await _reset(
+                        db,
+                        session_id,
+                        command.connection_epoch,
+                        command.recovery_deadline,
+                    )
+            else:
+                if command.connection_epoch != state.connection_epoch:
+                    raise VoiceConflict()
+                if not state.agent_ready or (command.action == "permit_resume") != (
+                    state.started_at is not None
+                ):
+                    raise VoiceConflict("NOT_READY")
+                await db.execute(
+                    "UPDATE agent.voice_sessions SET permitted=true WHERE id=%s",
+                    (session_id,),
+                )
+
+    async def pending(self, binding: Binding) -> bool:
+        async with self.database.transaction() as db:
+            cursor = await db.execute(
+                """SELECT 1 FROM agent.voice_sessions WHERE id=%s AND connection_epoch=%s
+                     AND status='initializing' AND startup_deadline>clock_timestamp()""",
+                (binding.voice_session_id, binding.connection_epoch),
+            )
+            return await cursor.fetchone() is not None
+
+    async def claim(self, binding: Binding) -> VoiceJob | None:
+        async with self.database.transaction() as db:
+            row = await (
+                await db.execute(
+                    """SELECT student_id,lesson_id,conversation_id,correlation_id,startup_deadline
+                   FROM agent.voice_sessions WHERE id=%s AND connection_epoch=%s
+                     AND status='initializing' AND startup_deadline>clock_timestamp()""",
+                    (binding.voice_session_id, binding.connection_epoch),
+                )
+            ).fetchone()
+            if row is None:
+                raise VoiceConflict()
+            student, lesson, conversation, trace, deadline = row
+            await lock_student(db, student)
+            busy = await db.execute(
+                "SELECT 1 FROM agent.text_turns WHERE student_id=%s AND status='running'",
+                (student,),
+            )
+            if await busy.fetchone():
+                return None
+            epoch = await (
+                await db.execute(
+                    """UPDATE agent.conversations SET execution_epoch=execution_epoch+1
+                   WHERE student_id=%s RETURNING execution_epoch""",
+                    (student,),
+                )
+            ).fetchone()
+            assert epoch is not None
+            claimed = await db.execute(
+                """UPDATE agent.voice_sessions SET status='connecting',execution_epoch=%s
+                   WHERE id=%s AND status='initializing' AND startup_deadline>clock_timestamp()""",
+                (epoch[0], binding.voice_session_id),
+            )
+            if claimed.rowcount != 1:
+                raise VoiceConflict()
+            return VoiceJob(
+                binding, student, lesson, conversation, trace, epoch[0], deadline
+            )
+
+    async def ready(self, job: VoiceJob, epoch: int, ready: bool) -> bool:
+        async with self.database.transaction() as db:
+            changed = await db.execute(
+                """UPDATE agent.voice_sessions SET agent_ready=%s, permitted=false,status='connecting'
+                   WHERE id=%s AND execution_epoch=%s AND connection_epoch=%s AND termination_reason IS NULL""",
+                (ready, job.binding.voice_session_id, job.execution_epoch, epoch),
+            )
+            return changed.rowcount == 1
+
+    async def activate(self, job: VoiceJob, epoch: int, started_at: datetime) -> bool:
+        async with self.database.transaction() as db:
+            changed = await db.execute(
+                """UPDATE agent.voice_sessions SET status='active',started_at=coalesce(started_at,%s),
+                          as_of=clock_timestamp(),recovery_deadline=NULL
+                   WHERE id=%s AND execution_epoch=%s AND connection_epoch=%s AND permitted
+                     AND status='connecting' AND (recovery_deadline IS NULL OR recovery_deadline>clock_timestamp())""",
+                (started_at, job.binding.voice_session_id, job.execution_epoch, epoch),
+            )
+            return changed.rowcount == 1
+
+    async def checkpoint(self, job: VoiceJob, epoch: int, elapsed_ms: int) -> bool:
+        async with self.database.transaction() as db:
+            changed = await db.execute(
+                """UPDATE agent.voice_sessions SET elapsed_ms=%s,as_of=clock_timestamp()
+                   WHERE id=%s AND execution_epoch=%s AND connection_epoch=%s AND status='active'""",
+                (elapsed_ms, job.binding.voice_session_id, job.execution_epoch, epoch),
+            )
+            return changed.rowcount == 1
+
+    async def finish(self, job: VoiceJob, reason: str) -> None:
+        async with self.database.transaction() as db:
+            await db.execute(
+                """UPDATE agent.voice_sessions SET agent_ready=false, permitted=false,
+                   status=CASE WHEN termination_reason='user_end' THEN 'completed' ELSE 'failed' END,
+                   termination_reason=coalesce(termination_reason,
+                       CASE WHEN started_at IS NOT NULL AND %s='startup_failure' THEN 'worker_failure'
+                            ELSE %s END)
+                   WHERE id=%s AND execution_epoch=%s AND status NOT IN ('completed','failed')""",
+                (reason, reason, job.binding.voice_session_id, job.execution_epoch),
+            )

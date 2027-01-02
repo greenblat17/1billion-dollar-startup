@@ -5,6 +5,7 @@ from fastapi import Depends, Request
 
 from speaky_agent.domain.ids import RequestID, StudentID
 from speaky_agent.runtimes.text import TextRuntime
+from speaky_agent.services.voice import VoiceSessions
 
 from .dto.text import RequestContext
 
@@ -15,6 +16,7 @@ class TextDependencies:
     token: bytes = field(repr=False)
     io_timeout: float
     max_bytes: int
+    voice: VoiceSessions | None = None
 
 
 async def get_text_dependencies(request: Request) -> TextDependencies | None:

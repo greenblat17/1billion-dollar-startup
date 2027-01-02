@@ -31,7 +31,7 @@ from .dto import (
 )
 
 
-def _execution(grant: Execution) -> dict[str, str | int]:
+def execution_payload(grant: Execution) -> dict[str, str | int]:
     return {
         "execution_id": str(grant.turn_id),
         "execution_epoch": grant.epoch,
@@ -41,7 +41,7 @@ def _execution(grant: Execution) -> dict[str, str | int]:
     }
 
 
-def _headers(scope: Scope) -> dict[str, str]:
+def scope_headers(scope: Scope) -> dict[str, str]:
     return {"X-Student-ID": scope.student, "X-Correlation-ID": scope.correlation_id}
 
 
@@ -90,13 +90,17 @@ class CoreClient:
         key = f"{grant.turn_id}:{action}"
         if action == "renew":
             key += f":{grant.expires_at.isoformat()}"
-        body = {"operation_id": key, "action": action, "execution": _execution(grant)}
+        body = {
+            "operation_id": key,
+            "action": action,
+            "execution": execution_payload(grant),
+        }
         for attempt in range(2):
             if action != "release":
                 scope.check_active()
             try:
                 response = await self.client.put(
-                    path, headers=_headers(scope), json=body
+                    path, headers=scope_headers(scope), json=body
                 )
                 if response.status_code != 200:
                     raise WriteFailed
@@ -116,19 +120,19 @@ class CoreClient:
         path = f"/internal/core/v1/students/{quote(scope.student, safe='')}"
         body: dict[str, object] = {
             "operation_id": str(write.operation_id),
-            "execution": _execution(grant),
+            "execution": execution_payload(grant),
         }
         scope.check_active()
         try:
             if isinstance(write, GoalWrite):
                 body.update(category_id=write.category, original_text=write.text)
                 response = await self.client.put(
-                    path + "/goal", headers=_headers(scope), json=body
+                    path + "/goal", headers=scope_headers(scope), json=body
                 )
             else:
                 body.update(changes=write.changes)
                 response = await self.client.patch(
-                    path + "/profile", headers=_headers(scope), json=body
+                    path + "/profile", headers=scope_headers(scope), json=body
                 )
         except httpx2.HTTPError:
             response = None
@@ -192,7 +196,7 @@ class CoreClient:
                 await asyncio.sleep(0.25)
             scope.check_active()
             response = await self.client.get(
-                f"/internal/core/v1/{resource}/{key}", headers=_headers(scope)
+                f"/internal/core/v1/{resource}/{key}", headers=scope_headers(scope)
             )
             if response.status_code != 202:
                 return response
@@ -200,7 +204,7 @@ class CoreClient:
     async def current_trial(self, scope: Scope) -> Lesson | None:
         path = f"/internal/core/v1/students/{quote(scope.student, safe='')}/trial"
         try:
-            response = await self.client.get(path, headers=_headers(scope))
+            response = await self.client.get(path, headers=scope_headers(scope))
             if _missing(scope, response):
                 return None
             response.raise_for_status()
@@ -215,7 +219,7 @@ class CoreClient:
         try:
             response = await self.client.get(
                 f"/internal/core/v1/trial-operations/{write.operation_id}",
-                headers=_headers(scope),
+                headers=scope_headers(scope),
             )
             if _missing(scope, response):
                 return None
@@ -231,10 +235,10 @@ class CoreClient:
         try:
             response = await self.client.put(
                 path,
-                headers=_headers(scope),
+                headers=scope_headers(scope),
                 json={
                     "operation_id": str(write.operation_id),
-                    "execution": _execution(grant),
+                    "execution": execution_payload(grant),
                     "starts_at": write.schedule.starts_at.astimezone(UTC)
                     .isoformat()
                     .replace("+00:00", "Z"),

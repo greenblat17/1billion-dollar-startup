@@ -200,3 +200,52 @@ Agent проверяет [выбор времени](src/speaky_agent/services/t
 После этого повторный `/start` сообщает время без новой записи и без нового финального сообщения.
 Проверяй `agent.messages.workflow_completed_at` для этого `workflow_instance_id`.
 Время завершения появляется только после `accepted` для исходной финальной реплики.
+
+## Голосовой разговор
+
+Сначала запусти API в текстовом режиме с дополнительной переменной
+`VOICE_STARTUP_SECONDS`. API применит [миграцию 0011](migrations/versions/0011_voice.py)
+и включит [внутренние методы Core](../docs/voice-contract.md). Без этой настройки
+методы голосового разговора возвращают 503. Время запуска отсчитывается от резерва
+до подтверждения старта в Core. Пока резерв действует, новый текстовый ход ждёт
+повтора запроса. Worker ждёт остановки уже начатого хода.
+
+[Worker](src/speaky_agent/worker.py) запускается отдельным процессом.
+Передай ему через окружение следующие настройки.
+
+- Та же база `DATABASE_URL`, HTTPS-адрес `CORE_URL`, исходящий `AGENT_TO_CORE_TOKEN`,
+  `AGENT_IO_TIMEOUT` и `VOICE_STARTUP_SECONDS`.
+- `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` и согласованное с Core
+  имя для явного dispatch в `LIVEKIT_AGENT_NAME`.
+- `SONIOX_API_KEY`, `VOICE_STT_MODEL`, `OPENROUTER_API_KEY`, `AGENT_MODEL`,
+  `ELEVEN_API_KEY`, `VOICE_TTS_MODEL` и `VOICE_TTS_VOICE_ID`.
+- `VOICE_LEASE_SECONDS` задаёт срок полномочий, `VOICE_RENEW_SECONDS` интервал
+  продления, `VOICE_POLL_SECONDS` период опроса команд и обновления таймера.
+  `VOICE_HARD_CAP_SECONDS` ограничивает работу с момента захвата резерва, включая
+  ожидание и паузы. Отключение и отзыв полномочий выполняются после остановки.
+  Значения для эксплуатации требуют согласования.
+
+При согласованном доступе к провайдерам запусти
+`uv run --locked python -m speaky_agent.worker start`.
+[Адаптер](src/speaky_agent/runtimes/livekit/voice.py) использует Silero VAD,
+локальную модель LiveKit v1-mini и один AgentSession на звонок. До ACK старта
+вход и выход выключены. При аварийной потере процесса или неизвестном результате
+отзыва полномочий допуск остаётся занят до сверки и подтверждения остановки.
+
+### Проверка с синтетической речью
+
+На macOS нужны `say` с голосами Milena и Samantha, Docker для отдельной PostgreSQL
+и тестовый LiveKit с переменными `LIVEKIT_URL`, `LIVEKIT_API_KEY` и `LIVEKIT_API_SECRET`.
+Из каталога Agent запусти [тест Room](tests/integration/voice_room.py).
+
+```sh
+VOICE_ROOM_RUNS=5 uv run --locked pytest -sv --tb=short tests/integration/voice_room.py
+VOICE_CAP_PROBE=1 uv run --locked pytest -sv --tb=short tests/integration/voice_room.py
+```
+
+Первый прогон проверяет тишину до ACK, перебивание, второй ответ и изоляцию звука.
+Второй оставляет в Room только чужой микрофон и ждёт тестового лимита.
+В обоих случаях работают LiveKit, Silero и API Agent. Тест управляет ответами
+Core, распознаёт две заданные реплики по форме сигнала и подставляет ответы
+модели и синтезатора. Границы реплик определяет VAD. Эти проверки не измеряют
+качество внешних провайдеров или локальной модели определения конца реплики.

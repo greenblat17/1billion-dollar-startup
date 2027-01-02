@@ -17,6 +17,7 @@ from speaky_agent.domain.turn import (
     replay_decision,
 )
 
+from .admission import lock_student
 from .database import Database
 from .turn_mapper import completed_turn, stored_input
 
@@ -70,18 +71,12 @@ class PostgresTurnRepository:
             previous = await self._read(db, turn.student_id, turn.request_id, turn)
             if previous != TurnError.MISSING:
                 return previous
-            student = (turn.student_id,)
-            await db.execute(
-                "INSERT INTO agent.conversations VALUES (%s) ON CONFLICT DO NOTHING",
-                student,
-            )
-            await db.execute(
-                "SELECT 1 FROM agent.conversations WHERE student_id=%s FOR UPDATE",
-                student,
-            )
+            await lock_student(db, turn.student_id)
             busy = await db.execute(
-                "SELECT 1 FROM agent.text_turns WHERE student_id=%s AND status='running'",
-                student,
+                """SELECT 1 FROM agent.text_turns WHERE student_id=%s AND status='running'
+                   UNION ALL SELECT 1 FROM agent.voice_sessions
+                   WHERE student_id=%s AND status NOT IN ('completed','failed')""",
+                (turn.student_id, turn.student_id),
             )
             claim = claim_turn(
                 busy=await busy.fetchone() is not None, received_at=received_at
