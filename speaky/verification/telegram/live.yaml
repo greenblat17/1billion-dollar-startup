@@ -18,6 +18,7 @@ services:
     networks: [default, external]
     environment:
       CORE_AGENT_TIMEOUT: 130s
+      TELEGRAM_MINI_APP_URL: ${TELEGRAM_MINI_APP_URL:-}
       SSL_CERT_FILE: /tls/ca.pem
 
 networks:

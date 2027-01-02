@@ -188,6 +188,15 @@ def verify_family(compose, report, family):
     report["lessons"] = json.loads(lessons)
     require(report["lessons"] and len(report["lessons"]) == 1, "Expected one trial operation")
     lesson = report["lessons"][0]
+    button = {
+        "text": "Подключиться к уроку",
+        "web_app": {"url": "https://lesson.example.test/?lesson_id=" + lesson["id"]},
+    }
+    require(
+        sends[-1].get("reply_markup") == {"inline_keyboard": [[button]]}
+        and all("reply_markup" not in send for send in sends[:-1]),
+        "Expected the booked lesson button only on the final confirmation",
+    )
     require(
         lesson["lesson_type"] == "trial" and lesson["status"] == "scheduled",
         "Expected scheduled trial",

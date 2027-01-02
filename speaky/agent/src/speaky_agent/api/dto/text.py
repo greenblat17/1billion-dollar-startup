@@ -99,6 +99,9 @@ class CompletedResponse(BaseModel):
     status: Literal["completed"] = "completed"
     workflow_instance_id: str | None
     final_message_id: str | None
+    trial_lesson_id: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @classmethod
     def from_domain(
@@ -113,6 +116,7 @@ class CompletedResponse(BaseModel):
             request_id=request_id,
             student_id=student_id,
             turn_id=result.turn_id,
+            trial_lesson_id=result.trial_lesson_id,
             messages=tuple(
                 OutputResponse(message_id=MessageID(m.message_id), text=m.text)
                 for m in result.messages

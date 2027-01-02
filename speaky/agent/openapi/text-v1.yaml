@@ -365,6 +365,10 @@ components:
               text: { type: string, minLength: 1 }
         workflow_instance_id: { $ref: '#/components/schemas/NullableID' }
         final_message_id: { $ref: '#/components/schemas/NullableID' }
+        trial_lesson_id:
+          description: Confirmed Core Trial for final_message_id only. Omitted on ordinary replies.
+          type: string
+          minLength: 1
     DeliveryAck:
       description: >
         Use the original turn request_id and Agent message_id. Include the saved

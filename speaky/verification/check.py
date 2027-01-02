@@ -81,6 +81,8 @@ def check_python_comments():
     errors = []
     for root, dirs, files in SPEAKY.walk():
         dirs[:] = [name for name in dirs if name not in IGNORED and name != "dist"]
+        if root == SPEAKY / "mini-app" and "node_modules" in dirs:
+            dirs.remove("node_modules")
         for name in sorted(files):
             if name.endswith((".py", ".pyi")):
                 errors.extend(boundaries.python_comments(root / name))
@@ -194,9 +196,27 @@ def audit(core, agent):
         raise SystemExit("Security audit reported findings or could not complete. Review both scanner results.")
 
 
+def frontend_checks(context):
+    root = context / "mini-app"
+    shutil.copytree(
+        SPEAKY / "mini-app", root,
+        ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "playwright-report", ".env*"),
+    )
+    for source in ("core/api/openapi/voice-v1.yaml", "verification/voice/cases.json"):
+        target = context / source
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(SPEAKY / source, target)
+    run(root, ["node", "--version"])
+    run(root, ["pnpm", "--version"])
+    run(root, ["pnpm", "install", "--frozen-lockfile"])
+    run(root, ["pnpm", "exec", "playwright", "install", "chromium", "--only-shell"])
+    run(root, ["pnpm", "verify"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("generate", "verify", "verify-boundaries", "verify-core", "verify-agent", "verify-fixtures", "audit"))
+    parser.add_argument("target", choices=("verify-frontend", "generate", "verify", "verify-boundaries", "verify-core", "verify-agent", "verify-fixtures", "audit"))
     target = parser.parse_args().target
     if target in {"verify", "verify-agent", "verify-boundaries", "verify-fixtures"}:
         check_python_comments()
@@ -208,6 +228,7 @@ def main():
         if target == "generate":
             generation.generate(SPEAKY / "core", run)
         if target == "audit":
+            run(SPEAKY / "mini-app", ["pnpm", "audit"])
             audit(copy_service("core", context), copy_service("agent", context))
         if target in {"verify", "verify-core", "verify-boundaries", "verify-fixtures"}:
             core = copy_service("core", context)
@@ -238,15 +259,14 @@ def main():
                 fixtures(context, agent)
             if target != "verify-boundaries":
                 boundaries.agent_fixtures(agent, run, UV)
+        if target in {"verify", "verify-frontend"}:
+            frontend_checks(context)
         if target == "verify":
-            if any(path.name != ".gitkeep" for path in (SPEAKY / "mini-app").iterdir()):
-                raise SystemExit("Mini App changed. Connect its build, lint, type and test checks before merging.")
             run(SPEAKY, ["docker", "compose", "version"])
             run(SPEAKY, ["python", "-u", "infra/smoke.py"])
             contract = SPEAKY / "verification/text"
             run(contract, ["uv", "run", "--locked", "verify.py"])
             run(contract / "go", ["go", "test", "-mod=readonly", "-count=1", "-v", "./..."])
-            print("NOT APPLICABLE: Mini App/TypeScript (first Mini App change).")
         print(f"PASS {target}")
 
 

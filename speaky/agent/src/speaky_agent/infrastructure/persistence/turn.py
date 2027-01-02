@@ -56,7 +56,19 @@ class PostgresTurnRepository:
                WHERE turn_id=%s AND role='assistant' ORDER BY sequence_no""",
             (turn_id,),
         )
-        return completed_turn(turn_id, await cursor.fetchall())
+        messages = await cursor.fetchall()
+        lesson_id = None
+        if any(workflow for _, _, workflow in messages):
+            cursor = await db.execute(
+                """SELECT t.trial_lesson_id FROM agent.text_turns t
+                   JOIN agent.conversations c USING (student_id)
+                   JOIN agent.messages m ON m.workflow_instance_id=c.onboarding_id::text
+                   WHERE m.turn_id=%s AND t.student_id=%s AND t.trial_outcome='confirmed'""",
+                (turn_id, student_id),
+            )
+            if booking := await cursor.fetchone():
+                lesson_id = booking[0]
+        return completed_turn(turn_id, messages, lesson_id)
 
     async def lookup(self, student_id: StudentID, request_id: RequestID) -> Result:
         async with self.database.transaction() as db:

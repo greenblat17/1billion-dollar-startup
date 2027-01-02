@@ -32,12 +32,14 @@ class TurnService:
         replies: Sequence[Reply],
         *,
         final_workflow_id: WorkflowID | None = None,
+        trial_lesson_id: str | None = None,
     ) -> Completed:
         proposals = sum(reply.proposal is not None for reply in replies)
         if proposals > 1 or (proposals and final_workflow_id is not None):
             raise ValueError("Only a non-final turn can propose a time")
         result = Completed(
             turn_id=claim.turn_id,
+            trial_lesson_id=trial_lesson_id,
             messages=tuple(
                 Output(
                     message_id=MessageID(str(uuid4())),

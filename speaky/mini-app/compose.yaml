@@ -1,0 +1,11 @@
+services:
+  mini-app:
+    build: .
+    ports: ["${MINI_APP_BIND:-127.0.0.1:18443}:443"]
+    environment:
+      CORE_VOICE_HOST: ${CORE_VOICE_HOST:?set Core HTTPS host and port}
+      NGINX_ENVSUBST_FILTER: ^CORE_VOICE_HOST$
+    volumes:
+      - ${MINI_APP_CERT:?set full chain path}:/etc/speaky/cert.pem:ro
+      - ${MINI_APP_KEY:?set private key path}:/etc/speaky/key.pem:ro
+      - ${CORE_VOICE_CA:?set trusted CA bundle path}:/etc/speaky/ca.pem:ro

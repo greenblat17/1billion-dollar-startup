@@ -70,6 +70,7 @@ class Output:
 class Completed:
     turn_id: UUID
     messages: tuple[Output, ...]
+    trial_lesson_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.messages:

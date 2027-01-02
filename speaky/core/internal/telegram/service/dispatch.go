@@ -34,7 +34,7 @@ type Agent interface {
 type Sender interface {
 	BotID() entity.BotID
 	Typing(context.Context, entity.ChatID)
-	Send(context.Context, entity.ChatID, string) entity.Result
+	Send(context.Context, entity.Delivery) entity.Result
 }
 
 type Dispatcher struct {
@@ -178,7 +178,7 @@ func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
 	}
 	if d.Outcome == "" {
 		sendCtx, cancel := context.WithDeadline(ctx, d.ReservedUntil)
-		result := s.bot.Send(sendCtx, d.ChatID, d.Text)
+		result := s.bot.Send(sendCtx, d)
 		cancel()
 		if err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
 			return s.repo.Record(ctx, t.Dispatch, result)

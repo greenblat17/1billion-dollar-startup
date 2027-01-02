@@ -14,8 +14,11 @@ import (
 )
 
 const addDelivery = `-- name: AddDelivery :one
-INSERT INTO core.telegram_deliveries(turn_id,position_index,message_id,body,workflow_id)
-VALUES ($1,$2,$3,$4,$5) RETURNING delivery_id
+INSERT INTO core.telegram_deliveries(turn_id,position_index,message_id,body,workflow_id,trial_lesson_id)
+VALUES ($1,$2,$3,$4,$5,(
+    SELECT l.id FROM core.lessons l JOIN core.telegram_turns t ON t.student_id=l.student_id
+    WHERE t.id=$1 AND l.id=$6::text AND l.lesson_type='trial'
+)) RETURNING delivery_id
 `
 
 type AddDeliveryParams struct {
@@ -24,6 +27,7 @@ type AddDeliveryParams struct {
 	MessageID     sql.NullString
 	Body          string
 	WorkflowID    string
+	TrialLessonID string
 }
 
 func (q *Queries) AddDelivery(ctx context.Context, arg AddDeliveryParams) (string, error) {
@@ -33,6 +37,7 @@ func (q *Queries) AddDelivery(ctx context.Context, arg AddDeliveryParams) (strin
 		arg.MessageID,
 		arg.Body,
 		arg.WorkflowID,
+		arg.TrialLessonID,
 	)
 	var delivery_id string
 	err := row.Scan(&delivery_id)
@@ -290,7 +295,7 @@ func (q *Queries) LockChat(ctx context.Context, chatID int64) error {
 }
 
 const lockDelivery = `-- name: LockDelivery :one
-SELECT d.delivery_id, d.turn_id, d.position_index, d.message_id, d.body, d.workflow_id, d.job_id, d.reserved_until, d.outcome, d.external_id, d.receipt_attempts, d.receipt_status, t.student_id,t.request_id,r.agent_turn_id,u.bot_id,u.chat_id,
+SELECT d.delivery_id, d.turn_id, d.position_index, d.message_id, d.body, d.workflow_id, d.job_id, d.reserved_until, d.outcome, d.external_id, d.receipt_attempts, d.receipt_status, d.trial_lesson_id, t.student_id,t.request_id,r.agent_turn_id,u.bot_id,u.chat_id,
     EXISTS (SELECT 1 FROM core.telegram_deliveries p JOIN core.telegram_turns prior ON prior.id=p.turn_id
         WHERE prior.student_id=t.student_id AND (p.turn_id,p.position_index)<(d.turn_id,d.position_index)
         AND p.outcome IS NULL AND p.receipt_status IS NULL) AS blocked
@@ -321,6 +326,7 @@ type LockDeliveryRow struct {
 	ExternalID      string
 	ReceiptAttempts int32
 	ReceiptStatus   sql.NullString
+	TrialLessonID   sql.NullString
 	StudentID       string
 	RequestID       string
 	AgentTurnID     sql.NullString
@@ -345,6 +351,7 @@ func (q *Queries) LockDelivery(ctx context.Context, arg LockDeliveryParams) (Loc
 		&i.ExternalID,
 		&i.ReceiptAttempts,
 		&i.ReceiptStatus,
+		&i.TrialLessonID,
 		&i.StudentID,
 		&i.RequestID,
 		&i.AgentTurnID,

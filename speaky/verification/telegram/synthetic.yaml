@@ -17,3 +17,7 @@ services:
   poll:
     depends_on:
       boundary: {condition: service_started}
+
+  worker:
+    environment:
+      TELEGRAM_MINI_APP_URL: https://lesson.example.test/

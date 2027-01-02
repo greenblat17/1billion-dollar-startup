@@ -28,9 +28,10 @@ type Reply struct {
 }
 
 type Output struct {
-	ID         AgentMessageID
-	Text       string
-	WorkflowID string
+	TrialLessonID string
+	ID            AgentMessageID
+	Text          string
+	WorkflowID    string
 }
 
 type Outcome string
@@ -76,6 +77,7 @@ type Submission struct {
 }
 
 type Delivery struct {
+	TrialLessonID string
 	Receipt
 	BotID         BotID
 	ChatID        ChatID
