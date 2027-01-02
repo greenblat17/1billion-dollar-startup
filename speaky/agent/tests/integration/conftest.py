@@ -72,7 +72,9 @@ def private_database() -> Iterator[str]:
 def db(database: str) -> Iterator[psycopg.Connection]:
     asyncio.run(Database(database, 5).migrate())
     with psycopg.connect(database, autocommit=True) as db:
-        db.execute("TRUNCATE agent.conversations, agent.text_turns, agent.messages")
+        db.execute(
+            "TRUNCATE agent.conversations, agent.text_turns, agent.messages, agent.voice_sessions, agent.voice_operations"
+        )
         yield db
 
 

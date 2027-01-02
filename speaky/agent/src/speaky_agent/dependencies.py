@@ -12,6 +12,7 @@ from speaky_agent.infrastructure.persistence.delivery import PostgresDeliveries
 from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
 from speaky_agent.infrastructure.persistence.onboarding import PostgresOnboarding
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
+from speaky_agent.infrastructure.persistence.voice import PostgresVoice
 from speaky_agent.runtimes.livekit.session import LiveKit
 from speaky_agent.runtimes.text import Model, TextRuntime
 from speaky_agent.services.context import ContextService
@@ -76,4 +77,7 @@ async def text_dependencies(
             token=config.core_to_agent_token.get_secret_value().encode(),
             io_timeout=config.agent_io_timeout,
             max_bytes=config.agent_max_body_bytes,
+            voice=PostgresVoice(database, config.voice_startup_seconds)
+            if config.voice_startup_seconds
+            else None,
         )

@@ -67,6 +67,7 @@ class TextSettings(BaseSettings):
     agent_lease_seconds: PositiveFloat
     agent_max_body_bytes: PositiveInt
     agent_model_retries: NonNegativeInt
+    voice_startup_seconds: PositiveFloat | None = None
 
     @model_validator(mode="after")
     def check_text(self) -> Self:
