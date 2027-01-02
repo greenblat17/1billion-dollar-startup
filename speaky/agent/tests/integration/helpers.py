@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 
 from speaky_agent.api.dependencies import TextDependencies, get_text_dependencies
 from speaky_agent.dependencies import build_runtime
-from speaky_agent.domain.history import ConversationItem
+from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.profile import Profile, StudentContext
-from speaky_agent.domain.turn import Batch, Start
+from speaky_agent.domain.turn import Batch, Reply, Start
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
@@ -40,13 +40,16 @@ def batch(key: str, student: str = "A") -> dict[str, Any]:
 
 class Controlled:
     def __init__(self) -> None:
-        self.lookup_goal = AsyncMock(side_effect=AssertionError)
+        self.current_trial = AsyncMock(side_effect=AssertionError)
+        self.trial_result = AsyncMock(side_effect=AssertionError)
+        self.schedule_trial = AsyncMock(side_effect=AssertionError)
+        self.lookup = AsyncMock(side_effect=AssertionError)
         self.execution = AsyncMock(side_effect=AssertionError)
         self.save = AsyncMock(side_effect=AssertionError)
         self.level = "A1"
         self.down = False
         self.fail = False
-        self.calls: list[tuple[Profile, list[ConversationItem]]] = []
+        self.calls: list[tuple[Profile, list[HistoryItem]]] = []
         self.closed = 0
         self.entered = Event()
         self.release = Event()
@@ -60,7 +63,7 @@ class Controlled:
 
     async def generate(
         self, context: StudentContext, incoming: Start | Batch, onboarding: Onboarding
-    ) -> list[str]:
+    ) -> list[Reply]:
         profile = context.profile
         self.calls.append((profile, list(context.history)))
         try:
@@ -69,7 +72,7 @@ class Controlled:
                 assert await asyncio.to_thread(self.release.wait, 15)
             if self.fail:
                 raise RuntimeError("model error")
-            return ["first", "second"]
+            return [Reply("first"), Reply("second")]
         finally:
             self.closed += 1
 
@@ -77,7 +80,10 @@ class Controlled:
 def controlled_app(runtime: TextRuntime) -> FastAPI:
     app = create_app()
     dependencies = TextDependencies(
-        runtime, token=b"test-core", io_timeout=5, max_bytes=4096
+        runtime,
+        token=b"test-core",
+        io_timeout=5,
+        max_bytes=4096,
     )
     app.dependency_overrides[get_text_dependencies] = lambda: dependencies
     return app
@@ -121,3 +127,22 @@ def outputs(db: psycopg.Connection, key: str) -> list[dict[str, str]]:
             (key,),
         )
     ]
+
+
+ACK = "/internal/agent/v1/delivery-acks"
+
+
+def accepted(turn: dict[str, Any], index: int = 0) -> dict[str, str | None]:
+    message_id = turn["messages"][index]["message_id"]
+    final = message_id == turn["final_message_id"]
+    return {
+        "student_id": turn["student_id"],
+        "request_id": turn["request_id"],
+        "turn_id": turn["turn_id"],
+        "message_id": message_id,
+        "workflow_instance_id": turn["workflow_instance_id"] if final else None,
+        "final_message_id": message_id if final else None,
+        "delivery_id": "d-" + message_id,
+        "outcome": "accepted",
+        "external_message_id": "tg-" + message_id,
+    }

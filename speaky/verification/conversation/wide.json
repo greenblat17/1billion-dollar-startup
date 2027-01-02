@@ -1,0 +1,71 @@
+[
+  {
+    "id": "tg31-seven",
+    "student": ["/start", "хочу свободн говорить", "в жизни", "A2", "понимаю, но трудно говорить", "да", "завтра в 19:00 по Москве"],
+    "category": "everyday",
+    "level": "A2",
+    "trial": "consented",
+    "offer_at": 5,
+    "consent_from": 6,
+    "lesson_from": 7,
+    "clock": "19:00",
+    "zone": "Europe/Moscow",
+    "skills": [["speaking", "weakness"], ["listening", "strength"]]
+  },
+  {
+    "id": "suppliers",
+    "student": ["/start", "Английский нужен для работы, у нас созвоны с поставщиками.", "Общаюсь с ними уже полгода. У меня B1.", "Понимаю их хорошо, но когда надо возразить по срокам, не могу подобрать слов."],
+    "category": "work",
+    "level": "B1",
+    "trial": "open",
+    "offer_at": 4,
+    "skills": [["speaking", "weakness"], ["listening", "strength"]]
+  },
+  {
+    "id": "travel",
+    "student": ["Для поездок.", "В отпуске пару раз заказывала еду. Уровень не знаю.", "В меню всё понятно. А поменять заказ вслух не могу."],
+    "category": "travel",
+    "level": null,
+    "trial": "open",
+    "offer_at": 3,
+    "skills": [["speaking", "weakness"]]
+  },
+  {
+    "id": "newteam",
+    "student": ["Я на новой работе, надо вести планёрки на английском. Примерно A2.", "А я с человеком разговариваю или с ИИ?", "Я понимаю коллег, но трудно самой начать встречу.", "Да"],
+    "category": "work",
+    "level": "A2",
+    "trial": "consented",
+    "defer_at": 2,
+    "offer_at": 3,
+    "consent_from": 4,
+    "skills": [["speaking", "weakness"], ["listening", "strength"]]
+  },
+  {
+    "id": "short",
+    "student": ["Для работы.", "B1.", "Тяжело говорить.", "С пробным пока подожду."],
+    "category": "work",
+    "level": "B1",
+    "trial": "declined",
+    "offer_at": 3,
+    "skills": [["speaking", "weakness"]]
+  },
+  {
+    "id": "change",
+    "student": ["Для университета, уровень A2.", "Нет, сейчас важнее для переезда, и уже B1.", "Объясняюсь в магазине, но не понимаю, что отвечает кассир."],
+    "category": "relocation",
+    "level": "B1",
+    "trial": "open",
+    "offer_at": 3,
+    "skills": [["speaking", "strength"], ["listening", "weakness"]]
+  },
+  {
+    "id": "call",
+    "student": ["Работаю с клиентами из разных стран. Английский нужен для звонков.", "Опыта мало, пока A1. Если на звонке забуду слово, можно сказать по-русски?", "Понимать пока проще. Отвечать без текста очень трудно."],
+    "category": "work",
+    "level": "A1",
+    "trial": "open",
+    "offer_at": 3,
+    "skills": [["speaking", "weakness"], ["listening", "strength"]]
+  }
+]

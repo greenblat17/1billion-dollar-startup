@@ -10,7 +10,7 @@ from speaky_agent.config import Settings, TextSettings
 from speaky_agent.dependencies import text_dependencies
 from speaky_agent.infrastructure.persistence.database import postgres_ready
 from speaky_agent.runtimes.text import Model
-from speaky_agent.services.context import Core
+from speaky_agent.services.core import Core
 
 
 @asynccontextmanager

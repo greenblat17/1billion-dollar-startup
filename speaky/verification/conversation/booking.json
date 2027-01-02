@@ -1,0 +1,4 @@
+[
+  {"id":"fast","student":["/start","Английский нужен для поездок, сразу на пробный.","Завтра в 7","Вечером","По Москве"],"category":"travel","level":null,"trial":"consented","consent_from":2,"lesson_from":5,"clock":"19:00","zone":"Europe/Moscow"},
+  {"id":"change","student":["Для учёбы, у меня A2.","На самом деле для работы, я B1.","Пробный пока не хочу.","/start"],"category":"work","level":"B1","trial":"declined","profile_after":[["study","A2"],["work","B1"],["work","B1"],["work","B1"]]}
+]

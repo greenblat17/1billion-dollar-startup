@@ -7,18 +7,25 @@ from fastapi.responses import JSONResponse
 
 from speaky_agent.api.dto.text import (
     CompletedResponse,
+    DeliveryResponse,
+    RequestContext,
     RunningResponse,
 )
+from speaky_agent.domain.delivery import Receipt
 from speaky_agent.domain.turn import Completed, Result, TurnError, TurnState
 
-from .dependencies import RequestContext
 from .errors import error_response
 
 logger = logging.getLogger(__name__)
 
 
-def response(ctx: RequestContext, result: Result) -> JSONResponse:
+def response(ctx: RequestContext, result: Result | Receipt) -> JSONResponse:
     match result:
+        case Receipt():
+            delivery = DeliveryResponse(
+                delivery_id=result.delivery_id, message_id=result.message_id
+            )
+            return JSONResponse(delivery.model_dump(mode="json"))
         case Completed():
             body = CompletedResponse.from_domain(
                 result, request_id=ctx.request_id, student_id=ctx.student
@@ -44,7 +51,9 @@ def response(ctx: RequestContext, result: Result) -> JSONResponse:
     assert_never(result)
 
 
-async def execute(ctx: RequestContext, operation: Awaitable[Result]) -> JSONResponse:
+async def execute(
+    ctx: RequestContext, operation: Awaitable[Result | Receipt]
+) -> JSONResponse:
     try:
         result = await operation
     except TimeoutError:
@@ -52,7 +61,7 @@ async def execute(ctx: RequestContext, operation: Awaitable[Result]) -> JSONResp
     except Exception as exc:
         frames = traceback.walk_tb(exc.__traceback__)
         logger.error(
-            "Unexpected text turn failure: %s\n%s",
+            "Unexpected text API failure: %s\n%s",
             type(exc).__name__,
             "\n".join(f"{frame.f_code.co_qualname}:{line}" for frame, line in frames),
         )

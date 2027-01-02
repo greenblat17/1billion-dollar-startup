@@ -26,17 +26,18 @@ import (
 )
 
 type dialogue struct {
-	t         *testing.T
-	db        *sql.DB
-	uid       int64
-	turns     []dto.Turn
-	firstSend chan struct{}
-	release   chan struct{}
-	mu        sync.Mutex
-	posts     []string
-	reads     []string
-	sent      []string
-	receipts  map[string][]string
+	t           *testing.T
+	db          *sql.DB
+	uid         int64
+	turns       []dto.Turn
+	firstSend   chan struct{}
+	release     chan struct{}
+	mu          sync.Mutex
+	posts       []string
+	reads       []string
+	sent        []string
+	typingAfter []int
+	receipts    map[string][]string
 }
 
 func (d *dialogue) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +133,23 @@ func (d *dialogue) ack(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (d *dialogue) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.String() == fmt.Sprintf("https://api.telegram.org/bot%d:fixture/sendChatAction", d.uid) {
+		var action struct {
+			Chat   int64  `json:"chat_id"`
+			Action string `json:"action"`
+		}
+		if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&action) != nil || action.Chat != d.uid || action.Action != "typing" {
+			d.t.Error("invalid typing action")
+		}
+		d.mu.Lock()
+		d.typingAfter = append(d.typingAfter, len(d.sent))
+		d.mu.Unlock()
+		var reserved bool
+		if err := d.db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM core.telegram_deliveries WHERE reserved_until IS NOT NULL AND outcome IS NULL)`).Scan(&reserved); err != nil || reserved {
+			d.t.Error("premature send reservation", err)
+		}
+		return nil, errors.New("typing unavailable")
+	}
 	var send struct {
 		Chat int64  `json:"chat_id"`
 		Text string `json:"text"`
@@ -269,6 +287,9 @@ func TestTelegramDelivery(t *testing.T) {
 	}
 	close(d.release)
 	waitUntil(t, func() bool {
+		return value[bool](t, db, `SELECT EXISTS(SELECT 1 FROM core.telegram_deliveries WHERE message_id='m4' AND reserved_until IS NOT NULL)`)
+	})
+	waitUntil(t, func() bool {
 		return value[int](t, db, `SELECT count(*) FROM core.telegram_deliveries d
  JOIN core.river_job j ON j.id=d.job_id
  WHERE d.message_id='m4' AND d.outcome='unknown' AND d.receipt_attempts=1
@@ -286,6 +307,9 @@ func TestTelegramDelivery(t *testing.T) {
 	stop()
 	if !slices.Equal(d.sent, []string{"one", "two", "refused", "lost", "next"}) || !slices.Equal(d.posts, []string{turns[0].RequestID, turns[1].RequestID, turns[2].RequestID}) || len(d.reads) != 1 {
 		t.Fatal("unexpected replay", d.sent, d.posts, d.reads)
+	}
+	if !slices.Equal(d.typingAfter, []int{1, 3}) {
+		t.Fatal("typing must precede only the second part of each reply", d.typingAfter)
 	}
 	for i, want := range []struct {
 		status   string

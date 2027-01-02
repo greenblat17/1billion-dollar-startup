@@ -1,0 +1,66 @@
+[
+  {
+    "id": "goal-only",
+    "student": [
+      "Готовлюсь к экзамену TOEFL. У меня B1, хочу подтянуть аудирование."
+    ],
+    "category": "exams",
+    "level": "B1",
+    "trial": "intro",
+    "skills": []
+  },
+  {
+    "id": "reason",
+    "student": [
+      "Готовлюсь к экзамену TOEFL. У меня B1, хочу подтянуть аудирование, потому что теряю нить лекции."
+    ],
+    "category": "exams",
+    "level": "B1",
+    "trial": "open",
+    "offer_at": 1,
+    "require_summary": true,
+    "skills": [
+      [
+        "listening",
+        "weakness"
+      ]
+    ]
+  },
+  {
+    "id": "deadline",
+    "student": [
+      "Готовлюсь к экзамену TOEFL. У меня B1, хочу подтянуть аудирование, потому что экзамен через месяц."
+    ],
+    "category": "exams",
+    "level": "B1",
+    "trial": "intro",
+    "skills": []
+  },
+  {
+    "id": "speaking",
+    "student": [
+      "Английский нужен по работе на совещаниях, я на уровне A2. Хочу улучшить разговорный английский."
+    ],
+    "category": "work",
+    "level": "A2",
+    "trial": "intro",
+    "skills": []
+  },
+  {
+    "id": "speaking-barrier",
+    "student": [
+      "Английский нужен по работе на совещаниях, я на уровне A2. Хочу улучшить разговорный английский, потому что мне трудно ответить без подготовки."
+    ],
+    "category": "work",
+    "level": "A2",
+    "trial": "open",
+    "offer_at": 1,
+    "require_summary": true,
+    "skills": [
+      [
+        "speaking",
+        "weakness"
+      ]
+    ]
+  }
+]

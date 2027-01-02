@@ -7,15 +7,13 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/dto"
 )
 
 const readinessTimeout = 2 * time.Second
 
 type readinessCheck func(context.Context) error
-
-type healthResponse struct {
-	Status string `json:"status"`
-}
 
 func Router(check readinessCheck) http.Handler {
 	router := chi.NewRouter()
@@ -38,5 +36,5 @@ func Router(check readinessCheck) http.Handler {
 func writeHealth(w http.ResponseWriter, code int, status string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(healthResponse{Status: status})
+	_ = json.NewEncoder(w).Encode(dto.HealthResponse{Status: status})
 }

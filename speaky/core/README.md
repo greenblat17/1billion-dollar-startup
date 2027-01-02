@@ -136,9 +136,9 @@ TG07_TEST_DATABASE_URL="$DATABASE_URL" go test -race -count=1 -v ./...
 В `receipt_status` хранится результат передачи исхода Agent. Временная ошибка
 допускает повтор того же receipt после паузы River в одну секунду.
 При отказе или исчерпании лимита Core ставит `failed` без новой отправки.
-В базовой версии Agent из TG-09 маршрут `POST /internal/agent/v1/delivery-acks`
-ещё не реализован. Его 404 завершает только receipt. Проверка TG-10 использует
-контролируемый HTTPS Agent и подменяет транспорт Bot API на границе HTTP.
+После успешного `POST /internal/agent/v1/delivery-acks` Core ставит `confirmed`.
+Это подтверждает запись исхода в [Agent](../agent/README.md#подтверждение-доставки-tg-28).
+Сам исход может быть `failed` или `unknown`.
 
 ### Проверка обработчика
 

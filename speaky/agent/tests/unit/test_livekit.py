@@ -1,4 +1,5 @@
 import asyncio
+import json
 from unittest.mock import AsyncMock
 
 import httpx2
@@ -10,8 +11,9 @@ from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import MessageID, UpdateID
 from speaky_agent.domain.onboarding import Stage
 from speaky_agent.domain.profile import Profile, StudentContext
-from speaky_agent.domain.turn import Batch, Message
+from speaky_agent.domain.turn import Batch, Message, Reply
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
+from speaky_agent.presentation.telegram import telegram_messages
 from speaky_agent.runtimes.livekit.session import LiveKit
 
 from ..provider import Provider
@@ -31,7 +33,8 @@ def test_real_livekit_session_with_synthetic_provider() -> None:
         asyncio.wait_for(
             adapter.generate(
                 StudentContext(
-                    Profile("B1", "travel"), (HistoryItem("assistant", "old draft"),)
+                    Profile("B1", "travel"),
+                    (HistoryItem("assistant", "accepted reply"),),
                 ),
                 incoming,
                 AsyncMock(restore=AsyncMock(return_value=Stage.GOAL_KNOWN)),
@@ -39,17 +42,25 @@ def test_real_livekit_session_with_synthetic_provider() -> None:
             15,
         )
     )
-    assert outputs == ["new reply"]
+    assert outputs == [Reply("new reply")]
     assert transport.closed
-    assert len(transport.requests) == 1
+    (wire,) = transport.requests
+    response = json.loads(wire)
+    assert {t["function"]["name"] for t in response["tools"]} == {
+        "save_goal",
+        "record_profile",
+    }
+    assert not response.get("response_format")
+    assert all(not m.get("tool_calls") for m in response["messages"])
     assert all(
-        value in transport.requests[0]
+        value in wire
         for value in (
             "B1",
             "travel",
-            "old draft",
+            "accepted reply",
             "latest input",
-            "Delivery is unconfirmed",
+            "Telegram принял",
+            "Неизвестно, прочитал ли их ученик",
         )
     )
 
@@ -84,3 +95,26 @@ def test_real_session_closes_on_provider_failure() -> None:
             )
         )
     assert transport.closed
+
+
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 5, 6, 9])
+def test_only_blank_lines_split_messages(count: int) -> None:
+    parts = [f"Мысль {i}. Ещё фраза? 😊\nВторая строка" for i in range(count)]
+    draft = "\r\n" + "\r\n \t\r\n\r\n".join(parts) + "\n\n"
+    assert telegram_messages(draft) == [Reply(text) for text in parts]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Скажи: «Can you help?» — «Простите. Поможете?»",
+        "Сначала поговорим.\n\nДавай попробуем?",
+        "Тебе так удобнее? Например, “Could you repeat that?”",
+        "Привет) Давай попробуем на пробном? Минут двадцать.",
+        "Когда тебе удобно: укажи дату, точное время и часовой пояс.",
+        "Я не оцениваю уровень в чате.\nА где тебе пригодится английский?",
+        '{"name":"save_goal","arguments":{"category":"study"}}',
+    ],
+)
+def test_natural_text_is_not_interpreted_as_a_command_or_classified(text: str) -> None:
+    assert telegram_messages(text) == [Reply(part) for part in text.split("\n\n")]

@@ -18,7 +18,6 @@ async def run_locked(dsn: str, action: Callable[[Connection], None]) -> None:
         poolclass=NullPool,
     )
     async with engine.begin() as connection:
-        # Serialize version discovery as well as DDL, including first startup.
         await connection.exec_driver_sql("SELECT pg_advisory_xact_lock(8799301)")
         await connection.run_sync(action)
 

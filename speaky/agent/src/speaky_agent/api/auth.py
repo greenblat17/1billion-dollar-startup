@@ -3,7 +3,8 @@ import secrets
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from .dependencies import RequestContext
+from speaky_agent.api.dto.text import RequestContext
+
 from .errors import error_response
 
 

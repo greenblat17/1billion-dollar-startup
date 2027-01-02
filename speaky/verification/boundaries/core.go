@@ -1,4 +1,3 @@
-// Check the Core source imports, including files behind build tags.
 package main
 
 import (
@@ -15,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -74,8 +74,6 @@ func forbidden(pkg, dep string, direct bool) string {
 	return ""
 }
 
-// Use the compiler's export data so aliases, method values and cross-file
-// declarations resolve to the actual SQL method, regardless of query text.
 func checkTransportSQL(dirs []string) error {
 	if len(dirs) == 0 {
 		return nil
@@ -136,6 +134,67 @@ func checkTransportSQL(dirs []string) error {
 	return nil
 }
 
+var infrastructure = map[string][]string{
+	"internal/app":                     {"Dependencies"},
+	"internal/platform/db":             {"TransactionManager", "transactionKey"},
+	"internal/lessons/repository":      {"Postgres"},
+	"internal/lessons/service":         {"Service"},
+	"internal/students/handlers":       {"Handler", "AgentHandler"},
+	"internal/students/repository":     {"Postgres"},
+	"internal/students/service":        {"Service"},
+	"internal/telegram/clients/agent":  {"Client"},
+	"internal/telegram/clients/botapi": {"Client", "Sender"},
+	"internal/telegram/handlers":       {"Poller", "intakeError"},
+	"internal/telegram/queue":          {"River"},
+	"internal/telegram/repository":     {"Postgres"},
+	"internal/telegram/service":        {"Service", "Dispatcher"},
+	"internal/telegram/worker":         {"Runner", "Freeze", "FreezeArgs", "Dispatch"},
+}
+
+func checkStructs(fs *token.FileSet, file *ast.File, pkg, path string) bool {
+	_, layer, _ := strings.Cut(strings.TrimPrefix(pkg, internal), "/")
+	if strings.HasSuffix(path, "_test.go") || ast.IsGenerated(file) ||
+		within(layer, "entity") || within(layer, "dto") || layer == "handlers/dto" {
+		return true
+	}
+
+	valid := true
+	ast.PreorderStack(file, nil, func(node ast.Node, parents []ast.Node) bool {
+		if _, ok := node.(*ast.StructType); !ok {
+			return true
+		}
+		name := "anonymous struct"
+		if spec, ok := parents[len(parents)-1].(*ast.TypeSpec); ok && spec.Type == node {
+			name = spec.Name.Name
+			if len(parents) == 3 && slices.Contains(infrastructure[pkg], name) {
+				return true
+			}
+		}
+		fmt.Printf("%s CORE-ENTITY: %s: move domain data to entity and transport data to dto\n", fs.PositionFor(node.Pos(), false), name)
+		valid = false
+		return true
+	})
+	return valid
+}
+
+func checkComments(positions *token.FileSet, file *ast.File) bool {
+	if ast.IsGenerated(file) {
+		return true
+	}
+	valid := true
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			pos := positions.PositionFor(comment.Pos(), false)
+			if pos.Column == 1 && (strings.HasPrefix(comment.Text, "//go:embed ") || strings.HasPrefix(comment.Text, "//go:build ")) {
+				continue
+			}
+			fmt.Printf("%s GO-COMMENT: remove the comment\n", pos)
+			valid = false
+		}
+	}
+	return valid
+}
+
 type edge struct{ pkg, file, dep string }
 
 func main() {
@@ -147,11 +206,15 @@ func main() {
 		fmt.Fprintln(os.Stderr, "expected Core module path")
 		os.Exit(1)
 	}
+	commentsOnly := os.Args[1] == "--comments-only"
 	module := os.Args[1] + "/"
 	failed := false
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if commentsOnly && d.IsDir() && path != "." && strings.HasPrefix(d.Name(), ".") {
+			return filepath.SkipDir
 		}
 		if d.IsDir() && (d.Name() == "handlers" || d.Name() == "clients") {
 			transportDirs = append(transportDirs, "./"+filepath.ToSlash(path)+"/...")
@@ -160,9 +223,19 @@ func main() {
 			return nil
 		}
 		pkg := filepath.ToSlash(filepath.Dir(path))
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		positions := token.NewFileSet()
+		file, err := parser.ParseFile(positions, path, nil, parser.ParseComments)
 		if err != nil {
 			return err
+		}
+		if !checkComments(positions, file) {
+			failed = true
+		}
+		if commentsOnly {
+			return nil
+		}
+		if !checkStructs(positions, file, pkg, path) {
+			failed = true
 		}
 		if within(pkg, "cmd") {
 			if d.Name() != "main.go" || file.Name.Name != "main" {
@@ -218,7 +291,6 @@ func main() {
 				failed = true
 				return
 			}
-			// Domain operations encapsulate SQL. Handlers may call those operations.
 			if within(item.pkg, "internal/platform") || within(item.pkg, "internal/app") || !strings.HasPrefix(item.pkg, internal) || strings.Contains(item.pkg+"/", "/handlers/") {
 				return
 			}
@@ -233,7 +305,7 @@ func main() {
 	if failed {
 		os.Exit(1)
 	}
-	if !importsOnly {
+	if !importsOnly && !commentsOnly {
 		if err := checkTransportSQL(transportDirs); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

@@ -1,4 +1,7 @@
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -22,6 +25,7 @@ from .turn_mapper import completed_turn, stored_input
 class PostgresTurnRepository:
     database: Database
     lease: float
+    now: Callable[[], datetime] | None = None
 
     async def _read(
         self,
@@ -47,7 +51,7 @@ class PostgresTurnRepository:
         if decision is not None:
             return decision
         cursor = await db.execute(
-            """SELECT message_id, body FROM agent.messages
+            """SELECT message_id, body, workflow_instance_id FROM agent.messages
                WHERE turn_id=%s AND role='assistant' ORDER BY sequence_no""",
             (turn_id,),
         )
@@ -58,6 +62,7 @@ class PostgresTurnRepository:
             return await self._read(db, student_id, request_id)
 
     async def admit(self, turn: Turn) -> Claim | Result:
+        received_at = self.now() if self.now else datetime.now(UTC)
         async with self.database.transaction() as db:
             await db.execute(
                 "SELECT pg_advisory_xact_lock(1, hashtext(%s))", (turn.request_id,)
@@ -78,18 +83,21 @@ class PostgresTurnRepository:
                 "SELECT 1 FROM agent.text_turns WHERE student_id=%s AND status='running'",
                 student,
             )
-            claim = claim_turn(busy=await busy.fetchone() is not None)
+            claim = claim_turn(
+                busy=await busy.fetchone() is not None, received_at=received_at
+            )
             if isinstance(claim, TurnError):
                 return claim
             await db.execute(
-                """INSERT INTO agent.text_turns (id,request_id,student_id,input,status,owner,expires_at)
-                   VALUES (%s,%s,%s,%s,'running',%s,clock_timestamp()+%s*interval '1 second')""",
+                """INSERT INTO agent.text_turns (id,request_id,student_id,input,status,owner,received_at,expires_at)
+                   VALUES (%s,%s,%s,%s,'running',%s,%s,clock_timestamp()+%s*interval '1 second')""",
                 (
                     claim.turn_id,
                     turn.request_id,
                     turn.student_id,
                     Jsonb(stored_input(turn.input)),
                     claim.owner,
+                    claim.received_at,
                     self.lease,
                 ),
             )
@@ -109,10 +117,21 @@ class PostgresTurnRepository:
     async def complete(self, claim: Claim, result: Completed) -> None:
         async with self.database.transaction() as db:
             for output in result.messages:
+                proposal = output.proposal
                 await db.execute(
-                    """INSERT INTO agent.messages (turn_id,role,message_id,body)
-                       VALUES (%s,'assistant',%s,%s)""",
-                    (claim.turn_id, output.message_id, output.text),
+                    """INSERT INTO agent.messages (turn_id,role,message_id,body,workflow_instance_id,
+                          question_topic,question_digest,proposed_at,proposed_zone)
+                       VALUES (%s,'assistant',%s,%s,%s,%s,%s,%s,%s)""",
+                    (
+                        claim.turn_id,
+                        output.message_id,
+                        output.text,
+                        output.workflow_instance_id,
+                        "confirm_time" if proposal else None,
+                        sha256(output.text.encode()).digest() if proposal else None,
+                        proposal.starts_at if proposal else None,
+                        proposal.timezone if proposal else None,
+                    ),
                 )
             updated = await db.execute(
                 """UPDATE agent.text_turns SET status='completed',owner=NULL
@@ -133,7 +152,6 @@ class PostgresTurnRepository:
     async def close_interrupted_turns(self) -> None:
         """Only during exclusive startup, before accepting requests."""
         async with self.database.transaction() as db:
-            # Wait out any final commit from the stopped process before taking a snapshot.
             await db.execute("LOCK TABLE agent.text_turns IN SHARE ROW EXCLUSIVE MODE")
             await db.execute(
                 "UPDATE agent.text_turns SET status='failed', owner=NULL WHERE status='running'"

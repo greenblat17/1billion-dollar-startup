@@ -1,0 +1,145 @@
+"""Reproduce the invitation and time regression against disposable Core and Agent."""
+
+import argparse
+import asyncio
+import json
+from datetime import UTC, datetime
+
+from pydantic import SecretStr
+from verification.conversation.fixture import sandbox
+from verification.tg32.integration import Bridge
+
+from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
+from speaky_agent.runtimes.livekit.session import LiveKit
+
+NOW = datetime(2030, 1, 1, 22, 30, tzinfo=UTC)
+START = datetime(2030, 1, 2, 15, tzinfo=UTC)
+INVITE = (
+    "Тогда не обязательно искать слабое место заранее) Давай попробуем пообщаться на пробном уроке?"
+)
+PROPOSAL = "Подойдёт 02.01.2030 в 18:00 (Europe/Moscow)?"
+
+
+def record(kind, answer):
+    return {
+        "kind": kind,
+        "output": answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False),
+    }
+
+
+async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Fix only the invitation and clock, run the other calls via Sol",
+    )
+    live = parser.parse_args().live
+    async with sandbox() as lab:
+        student = await lab.register()
+        bridge = Bridge("gpt-6.2-sol", offline=not live)
+        model = LiveKit(
+            OpenRouter(SecretStr("local-bridge"), bridge.transport_model, 90 if live else 15, 0, bridge),
+            now=lambda: NOW,
+        )
+
+        accepted_ids = []
+
+        async def send(text, facts, reply=None, *, book=False):
+            draft = reply
+            if live:
+                bridge.replay = [record("reply", draft)] if reply == INVITE else []
+            else:
+                command = dict(
+                    name="save_goal" if facts.get("category") else "record_profile",
+                    arguments=facts,
+                )
+                bridge.replay = [record("model", command)]
+                if book:
+                    bridge.replay.append(record("model", dict(
+                        name="schedule_trial_lesson",
+                        arguments=dict(starts_at=START.isoformat(), timezone="Europe/Moscow"),
+                    )))
+                    draft = "Ответ провайдера не заменяет подтверждение Core."
+                bridge.replay.append(record("reply", draft))
+            bridge.calls.clear()
+            row = await lab.turn(student, text, model, now=model.now)
+            accepted_ids.extend(row["message_ids"])
+            assert not bridge.replay
+            if reply:
+                assert not row["lesson"]
+                if reply != PROPOSAL:
+                    assert row["messages"] == bridge.calls[-1]["output"].split("\n\n")
+                if not live or reply == INVITE:
+                    assert row["reply"] == reply
+            print(json.dumps({"input": text, **row}, ensure_ascii=False, default=str), flush=True)
+            return row
+
+        if not live:
+            bridge.replay = [record("model", "Привет! Для чего тебе английский?")]
+            direct = await lab.turn(student, "Привет!", model, now=model.now)
+            assert direct["messages"] == ["Привет! Для чего тебе английский?"]
+            assert not bridge.replay and len(bridge.calls) == 1
+            accepted_ids.extend(direct["message_ids"])
+        offer = await send(
+            "Для путешествий. Не знаю, что хуже получается.",
+            dict(category="travel"),
+            INVITE,
+        )
+        assert offer["trial"] == "intro"
+        yes = await send(
+            "да давай",
+            dict(trial="accept"),
+            "Когда удобно?",
+        )
+        assert yes["trial"] == "consented"
+        await send(
+            "А сейчас?",
+            dict(start_now=True),
+            "Из чата начать звонок нельзя. Во сколько удобно позже и в каком часовом поясе?",
+        )
+        await send(
+            "18 00 мск",
+            dict(
+                schedule=dict(
+                    clock="18:00",
+                    period="24h",
+                    timezone="Europe/Moscow",
+                )
+            ),
+            PROPOSAL,
+        )
+        booked = await send("да", dict(confirm_time=True), book=True)
+        assert "02.01.2030 в 18:00 (Europe/Moscow)" in booked["reply"]
+        bridge.calls.clear()
+        repeated = await lab.turn(student, "да", model, now=model.now)
+        accepted_ids.extend(repeated["message_ids"])
+        assert len(accepted_ids) == len(set(accepted_ids))
+        assert not bridge.calls and repeated["booking"] == booked["booking"]
+        assert booked["message_ids"] == [booked["final_message_id"]]
+        assert not repeated["final_message_id"]
+        print(json.dumps({"input": "да", **repeated}, ensure_ascii=False, default=str))
+        async with lab.seed.transaction() as db:
+            rows = await db.execute(
+                """SELECT l.id, l.starts_at, l.timezone, l.duration_minutes, count(o.operation_id)
+                FROM core.lessons l LEFT JOIN core.trial_operations o ON o.lesson_id=l.id
+                WHERE l.student_id=%s GROUP BY l.id""",
+                (student,),
+            )
+            (lesson,) = await rows.fetchall()
+            assert str(lesson[0]) == booked["booking"]["lesson_id"]
+            assert lesson[1:] == (START, "Europe/Moscow", 20, 1)
+        async with lab.agent.transaction() as db:
+            rows = await db.execute(
+                """SELECT array_agg(m.message_id ORDER BY m.sequence_no),
+                       array_agg(m.message_id) FILTER (WHERE m.workflow_completed_at IS NOT NULL)
+                FROM agent.messages m JOIN agent.text_turns t ON m.turn_id=t.id
+                WHERE t.student_id=%s AND m.role='assistant' AND m.delivery_status='accepted'""",
+                (student,),
+            )
+            assert await rows.fetchone() == (accepted_ids, [booked["final_message_id"]])
+        print("PASS one Core lesson, one operation,", len(accepted_ids), "accepted messages, one completion", lesson)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

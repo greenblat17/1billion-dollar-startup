@@ -1,22 +1,28 @@
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
-from uuid import UUID
 
-from .onboarding import Category
+from .trial import Schedule
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    call_id: str
+    arguments: str
+
+
+@dataclass(frozen=True)
+class ToolExchange:
+    call: ToolCall
+    output: str
 
 
 @dataclass(frozen=True)
 class HistoryItem:
     role: Literal["user", "assistant"]
     text: str
-
-
-@dataclass(frozen=True)
-class GoalExchange:
-    call_id: str
-    operation_id: UUID
-    category: Category
-    confirmed: bool
-
-
-type ConversationItem = HistoryItem | GoalExchange
+    received_at: datetime | None = None
+    proposal: Schedule | None = None
+    delivery_complete: bool = True
+    exchanges: tuple[ToolExchange, ...] = ()

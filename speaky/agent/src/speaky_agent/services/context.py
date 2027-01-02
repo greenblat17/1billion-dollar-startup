@@ -1,18 +1,20 @@
 from typing import Protocol
 
-from speaky_agent.domain.history import ConversationItem
+from speaky_agent.domain.history import HistoryItem
 from speaky_agent.domain.ids import StudentID
-from speaky_agent.domain.profile import Profile, StudentContext
+from speaky_agent.domain.profile import (
+    QuestionOutcomes,
+    StudentContext,
+    TrialState,
+)
 
-from .onboarding import GoalCore
-
-
-class Core(GoalCore, Protocol):
-    async def context(self, student_id: StudentID, correlation_id: str) -> Profile: ...
+from .core import Core
 
 
 class HistoryRepository(Protocol):
-    async def history(self, student_id: StudentID) -> list[ConversationItem]: ...
+    async def history(
+        self, student_id: StudentID
+    ) -> tuple[list[HistoryItem], TrialState, QuestionOutcomes]: ...
 
 
 class ContextService:
@@ -22,5 +24,5 @@ class ContextService:
 
     async def load(self, student_id: StudentID, correlation_id: str) -> StudentContext:
         profile = await self.core.context(student_id, correlation_id)
-        history = await self.history_repository.history(student_id)
-        return StudentContext(profile, tuple(history))
+        history, trial, outcomes = await self.history_repository.history(student_id)
+        return StudentContext(profile, tuple(history), trial, outcomes)

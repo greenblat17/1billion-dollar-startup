@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
 
@@ -18,15 +19,17 @@ from speaky_agent.infrastructure.persistence.onboarding import PostgresOnboardin
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.runtimes.livekit.session import LiveKit
 
-from .test_onboarding import (
+from .onboarding import (
+    EXPERIENCE,
     GOAL,
     GREETING,
-    NEXT,
+    LEVEL,
     Dialogue,
     StudentAPI,
     application,
     send,
 )
+from .test_migrations import cli
 
 
 @pytest.mark.usefixtures("text_env")
@@ -124,13 +127,15 @@ def test_restore_goal_call(
     if core.unavailable:
         with application(core, dialogue) as retry:
             send(retry, "still-unknown", "/start", status=503)
-        assert len(dialogue.requests) == 2
+        assert len(dialogue.requests) == 3
         assert db.execute("SELECT goal_event FROM agent.conversations").fetchall() == [
             (None,)
         ]
     core.unavailable = False
     with application(core, dialogue) as restarted:
-        assert send(restarted, "3", "/start") == NEXT
+        expected = EXPERIENCE if interruption == "none" else LEVEL
+        dialogue.replies["/start"] = expected
+        assert send(restarted, "3", "/start") == expected
     assert len(core.writes) == 1
     assert core.calls.count("lookup") == int(interruption != "none")
     key = core.result["operation_id"]
@@ -139,20 +144,36 @@ def test_restore_goal_call(
     ).fetchall() == [(key,)]
     assert db.execute("""SELECT id::text, goal_call_id, goal_category, goal_outcome
         FROM agent.text_turns WHERE request_id='2'""").fetchall() == [
-        (key, "call_save", "work", "confirmed")
+        (key, "call-2", "work", "confirmed")
     ]
     messages: list[dict[str, Any]] = dialogue.requests[-1]["messages"]
-    assert [m["role"] for m in messages].count("tool") == 1
-    index = next(i for i, m in enumerate(messages) if m["role"] == "tool")
-    call = messages[index - 1]["tool_calls"][0]
-    assert messages[index - 2]["content"] == GOAL
-    assert call["id"] == messages[index]["tool_call_id"] == "call_save"
-    assert call["function"]["name"] == "save_goal"
-    assert json.loads(call["function"]["arguments"]) == {"category": "work"}
-    assert "confirmed by Core" in messages[index]["content"]
+    (call,) = [m for m in messages if m.get("tool_calls")]
+    (result,) = [m for m in messages if m["role"] == "tool"]
+    assert messages[3:6] == [dict(role="user", content=GOAL), call, result]
+    (function,) = call["tool_calls"]
+    assert function["id"] == result["tool_call_id"] == "call-2"
+    assert function["function"] == dict(
+        name="save_goal", arguments=json.dumps(dict(category="work"))
+    )
+    assert json.loads(result["content"]) == dict(
+        success=True,
+        code="SAVED",
+        data=dict(goal="work", profile_fields=[], trial="intro"),
+    )
+    if interruption == "none":
+        assert [call, result] == dialogue.requests[2]["messages"][-2:]
+    assert (
+        GOAL in messages[0]["content"]
+        and '"goal_category": "work"' in messages[0]["content"]
+    )
+    assert [m["content"] for m in messages if m["role"] == "user"] == [
+        "/start",
+        GOAL,
+        "/start",
+    ]
     assert messages[-1]["content"] == "/start"
     if interruption == "none":
-        assert messages[index + 1]["content"] == NEXT
+        assert messages[-2]["content"] == LEVEL
     assert not dialogue.requests[-1].get("tools")
 
 
@@ -177,22 +198,31 @@ def test_existing_core_goal_has_no_local_event(
         "goal": {"goal_id": "existing", "category_id": "work", "original_text": GOAL}
     }
     with application(core, dialogue) as api:
-        assert send(api, "1", "/start") == NEXT
+        assert send(api, "1", "/start") == LEVEL
     assert db.execute(
         "SELECT onboarding_version,goal_event FROM agent.conversations"
     ).fetchall() == [(1, None)]
     assert not core.calls and not dialogue.requests[-1].get("tools")
 
 
-@pytest.mark.usefixtures("text_env")
+@pytest.fixture
+def legacy_goal_db(
+    text_env: None, migration_database: str, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[psycopg.Connection]:
+    monkeypatch.setenv("DATABASE_URL", migration_database)
+    cli(migration_database, "upgrade", "0002")
+    with psycopg.connect(migration_database, autocommit=True) as db:
+        db.execute("DROP TABLE agent.alembic_version")
+        db.execute(
+            "ALTER TABLE agent.text_turns DROP COLUMN goal_call_id, DROP COLUMN goal_outcome"
+        )
+        yield db
+
+
 def test_upgrade_recovers_legacy_command_without_inventing_call_id(
-    db: psycopg.Connection,
+    legacy_goal_db: psycopg.Connection,
 ) -> None:
-    # This layout predates both Alembic and persisted goal tool outcomes.
-    db.execute("DROP TABLE agent.alembic_version")
-    db.execute(
-        "ALTER TABLE agent.text_turns DROP COLUMN goal_call_id, DROP COLUMN goal_outcome"
-    )
+    db = legacy_goal_db
     original = uuid4()
     core, dialogue = StudentAPI(), Dialogue()
     core.writes.append({"operation_id": str(original)})
@@ -209,7 +239,7 @@ def test_upgrade_recovers_legacy_command_without_inventing_call_id(
         (original, GOAL),
     )
     with application(core, dialogue) as api:
-        assert send(api, "1", "/start") == NEXT
+        assert send(api, "1", "/start") == LEVEL
     assert core.calls == ["lookup"]
     assert db.execute("SELECT goal_event FROM agent.conversations").fetchall() == [
         (original,)

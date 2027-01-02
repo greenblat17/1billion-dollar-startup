@@ -58,11 +58,7 @@ func (c *Client) Ack(ctx context.Context, r entity.Receipt) error {
 	if err != nil {
 		return err
 	}
-	var response struct {
-		DeliveryID entity.DeliveryID     `json:"delivery_id"`
-		MessageID  entity.AgentMessageID `json:"message_id"`
-		Status     string                `json:"status"`
-	}
+	var response dto.AckResponse
 	status, err := c.call(ctx, "/delivery-acks", r.RequestID, r.StudentID, body, &response)
 	if err != nil {
 		return err
@@ -106,14 +102,7 @@ func (c *Client) call(ctx context.Context, path, requestID, student string, body
 		}
 		return status, nil
 	}
-	var failed struct {
-		RequestID     string `json:"request_id"`
-		CorrelationID string `json:"correlation_id"`
-		Error         struct {
-			Code      string `json:"code"`
-			Retryable *bool  `json:"retryable"`
-		} `json:"error"`
-	}
+	var failed dto.AgentErrorResponse
 	if dec.Decode(&failed) == nil && failed.RequestID == requestID && failed.CorrelationID == requestID && failed.Error.Retryable != nil {
 		if status == http.StatusNotFound && failed.Error.Code == "NOT_FOUND" {
 			return status, entity.ErrNotFound

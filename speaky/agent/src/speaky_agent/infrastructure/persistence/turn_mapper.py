@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 from uuid import UUID
 
-from speaky_agent.domain.ids import MessageID
+from speaky_agent.domain.ids import MessageID, WorkflowID
 from speaky_agent.domain.turn import Batch, Completed, Output, Start
 
 
@@ -25,8 +25,13 @@ def stored_input(incoming: Start | Batch) -> dict[str, object]:
     }
 
 
-def completed_turn(turn_id: UUID, rows: Iterable[tuple[str, str]]) -> Completed:
+def completed_turn(
+    turn_id: UUID, rows: Iterable[tuple[str, str, WorkflowID | None]]
+) -> Completed:
     return Completed(
         turn_id=turn_id,
-        messages=tuple(Output(message_id=MessageID(i), text=t) for i, t in rows),
+        messages=tuple(
+            Output(message_id=MessageID(i), text=t, workflow_instance_id=workflow)
+            for i, t, workflow in rows
+        ),
     )

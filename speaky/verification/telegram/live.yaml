@@ -1,0 +1,24 @@
+services:
+  agent:
+    networks: [default, external]
+    environment:
+      SSL_CERT_FILE: /tls/ca.pem
+      AGENT_MODEL: ${TEST_AGENT_MODEL:?select an OpenRouter model}
+      AGENT_IO_TIMEOUT: "45"
+      AGENT_TURN_TIMEOUT: "120"
+      AGENT_LEASE_SECONDS: "150"
+
+  poll:
+    networks: [default, external]
+    environment:
+      SSL_CERT_FILE: /tls/ca.pem
+      TELEGRAM_POLL_TIMEOUT: 20s
+
+  worker:
+    networks: [default, external]
+    environment:
+      CORE_AGENT_TIMEOUT: 130s
+      SSL_CERT_FILE: /tls/ca.pem
+
+networks:
+  external:

@@ -1,0 +1,169 @@
+{
+  "case": "wrong-expectation",
+  "project": "tg11-5d2cbbf8422cec59",
+  "status": "FAIL",
+  "chat": 769484236,
+  "fact": "Nori2e03039d",
+  "revision": "8c9c5d1e3b991e983c6c53cc329cfd68f28dd202",
+  "versions": {
+    "python": "3.12.10",
+    "compose": "2.22.0-desktop.2",
+    "docker": "24.0.6",
+    "postgres": "postgres (PostgreSQL) 17.8 (Debian 17.8-1.pgdg12+1)"
+  },
+  "resources": {
+    "container": [
+      "tg11-5d2cbbf8422cec59-worker-1",
+      "tg11-5d2cbbf8422cec59-poll-1",
+      "tg11-5d2cbbf8422cec59-agent-1",
+      "tg11-5d2cbbf8422cec59-core-1",
+      "tg11-5d2cbbf8422cec59-migrate-1",
+      "tg11-5d2cbbf8422cec59-postgres-1",
+      "tg11-5d2cbbf8422cec59-boundary-1"
+    ],
+    "network": [
+      "tg11-5d2cbbf8422cec59_default"
+    ],
+    "volume": [
+      "tg11-5d2cbbf8422cec59_data"
+    ],
+    "image": [
+      "tg11-5d2cbbf8422cec59-agent:latest",
+      "tg11-5d2cbbf8422cec59-core:latest"
+    ]
+  },
+  "history": [
+    {
+      "update_id": 1,
+      "chat_id": 769484236,
+      "student_id": "deb1fc00-5b4d-46ca-b3bc-f5e8fb42823d",
+      "request_id": "5c2665a2-66ec-4388-a4d9-3722e0d00ee3",
+      "agent_turn_id": "15ce89fe-19cf-473e-a15d-50717a79458f",
+      "freeze_job": 1,
+      "agent_job": 2,
+      "delivery_job": 3,
+      "received_at": "2026-12-31T12:02:24.993269+00:00",
+      "asked_topics": [],
+      "trial_decision": null,
+      "trial_outcome": null,
+      "trial_lesson_id": null,
+      "workflow_completed_at": null,
+      "student": "/start",
+      "assistant": "Hello!",
+      "message_id": "2a84fdcf-14ad-4557-b329-1682d9acdccb",
+      "delivery_id": "9be9f108-4312-4733-aa22-2d52c576de1d",
+      "agent_delivery_id": "9be9f108-4312-4733-aa22-2d52c576de1d",
+      "agent_outcome": "accepted",
+      "agent_external_id": "201",
+      "outcome": "accepted",
+      "external_id": "201",
+      "receipt_status": "confirmed",
+      "delivery_job_state": "completed"
+    },
+    {
+      "update_id": 2,
+      "chat_id": 769484236,
+      "student_id": "deb1fc00-5b4d-46ca-b3bc-f5e8fb42823d",
+      "request_id": "915703c5-01cf-420c-8a82-912619c74da3",
+      "agent_turn_id": "c0852519-b312-4f96-b0f6-7d095a4ac1bb",
+      "freeze_job": 4,
+      "agent_job": 5,
+      "delivery_job": 6,
+      "received_at": "2026-12-31T12:02:30.177756+00:00",
+      "asked_topics": [],
+      "trial_decision": null,
+      "trial_outcome": null,
+      "trial_lesson_id": null,
+      "workflow_completed_at": null,
+      "student": "My pet is named Nori2e03039d",
+      "assistant": "I will remember.",
+      "message_id": "8575a869-aed0-451d-b7cd-58f40aed571e",
+      "delivery_id": "0456f74c-e43d-47ca-a984-e34fd3b260c9",
+      "agent_delivery_id": "0456f74c-e43d-47ca-a984-e34fd3b260c9",
+      "agent_outcome": "accepted",
+      "agent_external_id": "202",
+      "outcome": "accepted",
+      "external_id": "202",
+      "receipt_status": "confirmed",
+      "delivery_job_state": "completed"
+    },
+    {
+      "update_id": 3,
+      "chat_id": 769484236,
+      "student_id": "deb1fc00-5b4d-46ca-b3bc-f5e8fb42823d",
+      "request_id": "2abdaedf-1933-47ed-9c7b-106a43896da7",
+      "agent_turn_id": "11d7b103-1f1f-499c-a6e1-677072db08b1",
+      "freeze_job": 7,
+      "agent_job": 8,
+      "delivery_job": 9,
+      "received_at": "2026-12-31T12:02:34.41829+00:00",
+      "asked_topics": [],
+      "trial_decision": null,
+      "trial_outcome": null,
+      "trial_lesson_id": null,
+      "workflow_completed_at": null,
+      "student": "What is my pet's name?",
+      "assistant": "Your pet is named Nori2e03039d",
+      "message_id": "f7162e6f-2a20-497b-b7b2-b63118e45924",
+      "delivery_id": "7dd5c64a-fd1b-4a31-876f-e747c16b1448",
+      "agent_delivery_id": "7dd5c64a-fd1b-4a31-876f-e747c16b1448",
+      "agent_outcome": "accepted",
+      "agent_external_id": "203",
+      "outcome": "accepted",
+      "external_id": "203",
+      "receipt_status": "confirmed",
+      "delivery_job_state": "completed"
+    }
+  ],
+  "telegram": [
+    {
+      "message_id": 201,
+      "chat": {
+        "id": 769484236
+      },
+      "text": "Hello!"
+    },
+    {
+      "message_id": 202,
+      "chat": {
+        "id": 769484236
+      },
+      "text": "I will remember."
+    },
+    {
+      "message_id": 203,
+      "chat": {
+        "id": 769484236
+      },
+      "text": "Your pet is named Nori2e03039d"
+    }
+  ],
+  "model_inputs": [
+    [
+      "/start"
+    ],
+    [
+      "/start",
+      "My pet is named Nori2e03039d"
+    ],
+    [
+      "/start",
+      "My pet is named Nori2e03039d",
+      "What is my pet's name?"
+    ]
+  ],
+  "delivery_ack_404": 0,
+  "extraction_inputs": [
+    [
+      "/start",
+      "My pet is named Nori2e03039d"
+    ],
+    [
+      "/start",
+      "My pet is named Nori2e03039d",
+      "What is my pet's name?"
+    ]
+  ],
+  "cleanup": "verified",
+  "reason": "Expected pet name wrong"
+}

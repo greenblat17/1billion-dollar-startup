@@ -6,6 +6,7 @@ package studentapi
 import (
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
@@ -80,30 +81,219 @@ func (e GoalCategory) Valid() bool {
 	}
 }
 
+// Defines values for ProfileChangesSelfReportedCefr.
+const (
+	ProfileChangesSelfReportedCefrA1          ProfileChangesSelfReportedCefr = "A1"
+	ProfileChangesSelfReportedCefrA2          ProfileChangesSelfReportedCefr = "A2"
+	ProfileChangesSelfReportedCefrB1          ProfileChangesSelfReportedCefr = "B1"
+	ProfileChangesSelfReportedCefrB2          ProfileChangesSelfReportedCefr = "B2"
+	ProfileChangesSelfReportedCefrC1          ProfileChangesSelfReportedCefr = "C1"
+	ProfileChangesSelfReportedCefrC2          ProfileChangesSelfReportedCefr = "C2"
+	ProfileChangesSelfReportedCefrFromScratch ProfileChangesSelfReportedCefr = "from_scratch"
+	ProfileChangesSelfReportedCefrLessThannil ProfileChangesSelfReportedCefr = "<nil>"
+)
+
+// Valid indicates whether the value is a known member of the ProfileChangesSelfReportedCefr enum.
+func (e ProfileChangesSelfReportedCefr) Valid() bool {
+	switch e {
+	case ProfileChangesSelfReportedCefrA1:
+		return true
+	case ProfileChangesSelfReportedCefrA2:
+		return true
+	case ProfileChangesSelfReportedCefrB1:
+		return true
+	case ProfileChangesSelfReportedCefrB2:
+		return true
+	case ProfileChangesSelfReportedCefrC1:
+		return true
+	case ProfileChangesSelfReportedCefrC2:
+		return true
+	case ProfileChangesSelfReportedCefrFromScratch:
+		return true
+	case ProfileChangesSelfReportedCefrLessThannil:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProfileChangesSelfReportedSkillsAssessment.
+const (
+	ProfileChangesSelfReportedSkillsAssessmentStrength ProfileChangesSelfReportedSkillsAssessment = "strength"
+	ProfileChangesSelfReportedSkillsAssessmentWeakness ProfileChangesSelfReportedSkillsAssessment = "weakness"
+)
+
+// Valid indicates whether the value is a known member of the ProfileChangesSelfReportedSkillsAssessment enum.
+func (e ProfileChangesSelfReportedSkillsAssessment) Valid() bool {
+	switch e {
+	case ProfileChangesSelfReportedSkillsAssessmentStrength:
+		return true
+	case ProfileChangesSelfReportedSkillsAssessmentWeakness:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProfileChangesSelfReportedSkillsSkill.
+const (
+	ProfileChangesSelfReportedSkillsSkillGrammar    ProfileChangesSelfReportedSkillsSkill = "grammar"
+	ProfileChangesSelfReportedSkillsSkillListening  ProfileChangesSelfReportedSkillsSkill = "listening"
+	ProfileChangesSelfReportedSkillsSkillSpeaking   ProfileChangesSelfReportedSkillsSkill = "speaking"
+	ProfileChangesSelfReportedSkillsSkillVocabulary ProfileChangesSelfReportedSkillsSkill = "vocabulary"
+)
+
+// Valid indicates whether the value is a known member of the ProfileChangesSelfReportedSkillsSkill enum.
+func (e ProfileChangesSelfReportedSkillsSkill) Valid() bool {
+	switch e {
+	case ProfileChangesSelfReportedSkillsSkillGrammar:
+		return true
+	case ProfileChangesSelfReportedSkillsSkillListening:
+		return true
+	case ProfileChangesSelfReportedSkillsSkillSpeaking:
+		return true
+	case ProfileChangesSelfReportedSkillsSkillVocabulary:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StudentContextCurrentCefr.
 const (
-	A1          StudentContextCurrentCefr = "A1"
-	A2          StudentContextCurrentCefr = "A2"
-	B1          StudentContextCurrentCefr = "B1"
-	B2          StudentContextCurrentCefr = "B2"
-	C1          StudentContextCurrentCefr = "C1"
-	LessThannil StudentContextCurrentCefr = "<nil>"
+	StudentContextCurrentCefrA1          StudentContextCurrentCefr = "A1"
+	StudentContextCurrentCefrA2          StudentContextCurrentCefr = "A2"
+	StudentContextCurrentCefrB1          StudentContextCurrentCefr = "B1"
+	StudentContextCurrentCefrB2          StudentContextCurrentCefr = "B2"
+	StudentContextCurrentCefrC1          StudentContextCurrentCefr = "C1"
+	StudentContextCurrentCefrLessThannil StudentContextCurrentCefr = "<nil>"
 )
 
 // Valid indicates whether the value is a known member of the StudentContextCurrentCefr enum.
 func (e StudentContextCurrentCefr) Valid() bool {
 	switch e {
-	case A1:
+	case StudentContextCurrentCefrA1:
 		return true
-	case A2:
+	case StudentContextCurrentCefrA2:
 		return true
-	case B1:
+	case StudentContextCurrentCefrB1:
 		return true
-	case B2:
+	case StudentContextCurrentCefrB2:
 		return true
-	case C1:
+	case StudentContextCurrentCefrC1:
 		return true
-	case LessThannil:
+	case StudentContextCurrentCefrLessThannil:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StudentProfileSelfReportedCefr.
+const (
+	StudentProfileSelfReportedCefrA1          StudentProfileSelfReportedCefr = "A1"
+	StudentProfileSelfReportedCefrA2          StudentProfileSelfReportedCefr = "A2"
+	StudentProfileSelfReportedCefrB1          StudentProfileSelfReportedCefr = "B1"
+	StudentProfileSelfReportedCefrB2          StudentProfileSelfReportedCefr = "B2"
+	StudentProfileSelfReportedCefrC1          StudentProfileSelfReportedCefr = "C1"
+	StudentProfileSelfReportedCefrC2          StudentProfileSelfReportedCefr = "C2"
+	StudentProfileSelfReportedCefrFromScratch StudentProfileSelfReportedCefr = "from_scratch"
+	StudentProfileSelfReportedCefrLessThannil StudentProfileSelfReportedCefr = "<nil>"
+)
+
+// Valid indicates whether the value is a known member of the StudentProfileSelfReportedCefr enum.
+func (e StudentProfileSelfReportedCefr) Valid() bool {
+	switch e {
+	case StudentProfileSelfReportedCefrA1:
+		return true
+	case StudentProfileSelfReportedCefrA2:
+		return true
+	case StudentProfileSelfReportedCefrB1:
+		return true
+	case StudentProfileSelfReportedCefrB2:
+		return true
+	case StudentProfileSelfReportedCefrC1:
+		return true
+	case StudentProfileSelfReportedCefrC2:
+		return true
+	case StudentProfileSelfReportedCefrFromScratch:
+		return true
+	case StudentProfileSelfReportedCefrLessThannil:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StudentProfileSelfReportedSkillsAssessment.
+const (
+	StudentProfileSelfReportedSkillsAssessmentStrength StudentProfileSelfReportedSkillsAssessment = "strength"
+	StudentProfileSelfReportedSkillsAssessmentWeakness StudentProfileSelfReportedSkillsAssessment = "weakness"
+)
+
+// Valid indicates whether the value is a known member of the StudentProfileSelfReportedSkillsAssessment enum.
+func (e StudentProfileSelfReportedSkillsAssessment) Valid() bool {
+	switch e {
+	case StudentProfileSelfReportedSkillsAssessmentStrength:
+		return true
+	case StudentProfileSelfReportedSkillsAssessmentWeakness:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StudentProfileSelfReportedSkillsSkill.
+const (
+	StudentProfileSelfReportedSkillsSkillGrammar    StudentProfileSelfReportedSkillsSkill = "grammar"
+	StudentProfileSelfReportedSkillsSkillListening  StudentProfileSelfReportedSkillsSkill = "listening"
+	StudentProfileSelfReportedSkillsSkillSpeaking   StudentProfileSelfReportedSkillsSkill = "speaking"
+	StudentProfileSelfReportedSkillsSkillVocabulary StudentProfileSelfReportedSkillsSkill = "vocabulary"
+)
+
+// Valid indicates whether the value is a known member of the StudentProfileSelfReportedSkillsSkill enum.
+func (e StudentProfileSelfReportedSkillsSkill) Valid() bool {
+	switch e {
+	case StudentProfileSelfReportedSkillsSkillGrammar:
+		return true
+	case StudentProfileSelfReportedSkillsSkillListening:
+		return true
+	case StudentProfileSelfReportedSkillsSkillSpeaking:
+		return true
+	case StudentProfileSelfReportedSkillsSkillVocabulary:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrialLessonLessonType.
+const (
+	Trial TrialLessonLessonType = "trial"
+)
+
+// Valid indicates whether the value is a known member of the TrialLessonLessonType enum.
+func (e TrialLessonLessonType) Valid() bool {
+	switch e {
+	case Trial:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrialLessonStatus.
+const (
+	InProgress TrialLessonStatus = "in_progress"
+	Scheduled  TrialLessonStatus = "scheduled"
+)
+
+// Valid indicates whether the value is a known member of the TrialLessonStatus enum.
+func (e TrialLessonStatus) Valid() bool {
+	switch e {
+	case InProgress:
+		return true
+	case Scheduled:
 		return true
 	default:
 		return false
@@ -140,6 +330,36 @@ func (e OperationRunningStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProfileSavedStatus.
+const (
+	ProfileSavedStatusCompleted ProfileSavedStatus = "completed"
+)
+
+// Valid indicates whether the value is a known member of the ProfileSavedStatus enum.
+func (e ProfileSavedStatus) Valid() bool {
+	switch e {
+	case ProfileSavedStatusCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrialSavedStatus.
+const (
+	TrialSavedStatusCompleted TrialSavedStatus = "completed"
+)
+
+// Valid indicates whether the value is a known member of the TrialSavedStatus enum.
+func (e TrialSavedStatus) Valid() bool {
+	switch e {
+	case TrialSavedStatusCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetOperationResult200JSONResponseBodyStatus.
 const (
 	GetOperationResult200JSONResponseBodyStatusCompleted GetOperationResult200JSONResponseBodyStatus = "completed"
@@ -164,6 +384,36 @@ const (
 func (e GetOperationResult202JSONResponseBodyStatus) Valid() bool {
 	switch e {
 	case GetOperationResult202JSONResponseBodyStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetProfileOperationResult200JSONResponseBodyStatus.
+const (
+	GetProfileOperationResult200JSONResponseBodyStatusCompleted GetProfileOperationResult200JSONResponseBodyStatus = "completed"
+)
+
+// Valid indicates whether the value is a known member of the GetProfileOperationResult200JSONResponseBodyStatus enum.
+func (e GetProfileOperationResult200JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case GetProfileOperationResult200JSONResponseBodyStatusCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetProfileOperationResult202JSONResponseBodyStatus.
+const (
+	GetProfileOperationResult202JSONResponseBodyStatusRunning GetProfileOperationResult202JSONResponseBodyStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the GetProfileOperationResult202JSONResponseBodyStatus enum.
+func (e GetProfileOperationResult202JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case GetProfileOperationResult202JSONResponseBodyStatusRunning:
 		return true
 	default:
 		return false
@@ -198,6 +448,72 @@ func (e UpdateGoal202JSONResponseBodyStatus) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// Defines values for UpdateStudentProfile200JSONResponseBodyStatus.
+const (
+	UpdateStudentProfile200JSONResponseBodyStatusCompleted UpdateStudentProfile200JSONResponseBodyStatus = "completed"
+)
+
+// Valid indicates whether the value is a known member of the UpdateStudentProfile200JSONResponseBodyStatus enum.
+func (e UpdateStudentProfile200JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case UpdateStudentProfile200JSONResponseBodyStatusCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UpdateStudentProfile202JSONResponseBodyStatus.
+const (
+	UpdateStudentProfile202JSONResponseBodyStatusRunning UpdateStudentProfile202JSONResponseBodyStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the UpdateStudentProfile202JSONResponseBodyStatus enum.
+func (e UpdateStudentProfile202JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case UpdateStudentProfile202JSONResponseBodyStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ScheduleTrial200JSONResponseBodyStatus.
+const (
+	ScheduleTrial200JSONResponseBodyStatusCompleted ScheduleTrial200JSONResponseBodyStatus = "completed"
+)
+
+// Valid indicates whether the value is a known member of the ScheduleTrial200JSONResponseBodyStatus enum.
+func (e ScheduleTrial200JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case ScheduleTrial200JSONResponseBodyStatusCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetTrialOperationResult200JSONResponseBodyStatus.
+const (
+	GetTrialOperationResult200JSONResponseBodyStatusCompleted GetTrialOperationResult200JSONResponseBodyStatus = "completed"
+)
+
+// Valid indicates whether the value is a known member of the GetTrialOperationResult200JSONResponseBodyStatus enum.
+func (e GetTrialOperationResult200JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case GetTrialOperationResult200JSONResponseBodyStatusCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// CurrentTrial defines model for CurrentTrial.
+type CurrentTrial struct {
+	Lesson    TrialLesson `json:"lesson"`
+	StudentId ID          `json:"student_id"`
 }
 
 // Error defines model for Error.
@@ -268,6 +584,34 @@ type GoalWrite struct {
 // ID defines model for ID.
 type ID = string
 
+// ProfileChanges Omitted fields stay unchanged. Preserve the student's words in text fields. A skipped question or refusal alone never triggers a write.
+type ProfileChanges struct {
+	Availability     *string `json:"availability,omitempty"`
+	Deadline         *string `json:"deadline,omitempty"`
+	DesiredResult    *string `json:"desired_result,omitempty"`
+	Experience       *string `json:"experience,omitempty"`
+	PreferredAddress *string `json:"preferred_address,omitempty"`
+
+	// SelfReportedCefr Explicit self-assessment only. from_scratch means «с нуля». Null means unknown and clears a previous claim on explicit retraction. Do not map from_scratch or C2 to a computed or catalog level.
+	SelfReportedCefr *ProfileChangesSelfReportedCefr `json:"self_reported_cefr"`
+
+	// SelfReportedSkills Replace the whole list when supplied. Preserve unrelated observations when correcting one. The same skill may have both assessments.
+	SelfReportedSkills *[]struct {
+		Assessment  ProfileChangesSelfReportedSkillsAssessment `json:"assessment"`
+		Description string                                     `json:"description"`
+		Skill       ProfileChangesSelfReportedSkillsSkill      `json:"skill"`
+	} `json:"self_reported_skills,omitempty"`
+}
+
+// ProfileChangesSelfReportedCefr Explicit self-assessment only. from_scratch means «с нуля». Null means unknown and clears a previous claim on explicit retraction. Do not map from_scratch or C2 to a computed or catalog level.
+type ProfileChangesSelfReportedCefr string
+
+// ProfileChangesSelfReportedSkillsAssessment defines model for ProfileChanges.SelfReportedSkills.Assessment.
+type ProfileChangesSelfReportedSkillsAssessment string
+
+// ProfileChangesSelfReportedSkillsSkill defines model for ProfileChanges.SelfReportedSkills.Skill.
+type ProfileChangesSelfReportedSkillsSkill string
+
 // StudentContext defines model for StudentContext.
 type StudentContext struct {
 	// CurrentCefr Computed level only. Null means no computed level.
@@ -284,6 +628,68 @@ type StudentContext struct {
 
 // StudentContextCurrentCefr Computed level only. Null means no computed level.
 type StudentContextCurrentCefr string
+
+// StudentProfile Self-reported facts. Omit unknown optional text fields.
+type StudentProfile struct {
+	Availability     *string `json:"availability,omitempty"`
+	Deadline         *string `json:"deadline,omitempty"`
+	DesiredResult    *string `json:"desired_result,omitempty"`
+	Experience       *string `json:"experience,omitempty"`
+	PreferredAddress *string `json:"preferred_address,omitempty"`
+
+	// SelfReportedCefr Explicit self-assessment only. from_scratch means «с нуля». Null means unknown and clears a previous claim on explicit retraction. Do not map from_scratch or C2 to a computed or catalog level.
+	SelfReportedCefr *StudentProfileSelfReportedCefr `json:"self_reported_cefr"`
+
+	// SelfReportedSkills Replace the whole list when supplied. Preserve unrelated observations when correcting one. The same skill may have both assessments.
+	SelfReportedSkills []struct {
+		Assessment  StudentProfileSelfReportedSkillsAssessment `json:"assessment"`
+		Description string                                     `json:"description"`
+		Skill       StudentProfileSelfReportedSkillsSkill      `json:"skill"`
+	} `json:"self_reported_skills"`
+}
+
+// StudentProfileSelfReportedCefr Explicit self-assessment only. from_scratch means «с нуля». Null means unknown and clears a previous claim on explicit retraction. Do not map from_scratch or C2 to a computed or catalog level.
+type StudentProfileSelfReportedCefr string
+
+// StudentProfileSelfReportedSkillsAssessment defines model for StudentProfile.SelfReportedSkills.Assessment.
+type StudentProfileSelfReportedSkillsAssessment string
+
+// StudentProfileSelfReportedSkillsSkill defines model for StudentProfile.SelfReportedSkills.Skill.
+type StudentProfileSelfReportedSkillsSkill string
+
+// TrialLesson defines model for TrialLesson.
+type TrialLesson struct {
+	DurationMinutes int32                 `json:"duration_minutes"`
+	LessonId        ID                    `json:"lesson_id"`
+	LessonType      TrialLessonLessonType `json:"lesson_type"`
+
+	// StartsAt Confirmed instant in UTC.
+	StartsAt time.Time         `json:"starts_at"`
+	Status   TrialLessonStatus `json:"status"`
+	Timezone string            `json:"timezone"`
+}
+
+// TrialLessonLessonType defines model for TrialLesson.LessonType.
+type TrialLessonLessonType string
+
+// TrialLessonStatus defines model for TrialLesson.Status.
+type TrialLessonStatus string
+
+// TrialWrite defines model for TrialWrite.
+type TrialWrite struct {
+	// DurationMinutes Trusted planned duration in minutes. The MVP typically uses 20.
+	DurationMinutes int32 `json:"duration_minutes"`
+
+	// Execution Trusted Agent claim outside model arguments. Goal writes never grant or extend it.
+	Execution   Execution `json:"execution"`
+	OperationId ID        `json:"operation_id"`
+
+	// StartsAt RFC 3339 to microseconds. Use UTC Z or a local offset valid in timezone at this instant.
+	StartsAt string `json:"starts_at"`
+
+	// Timezone Confirmed IANA timezone, e.g. Europe/Moscow. UTC is valid.
+	Timezone string `json:"timezone"`
+}
 
 // CorrelationID defines model for CorrelationID.
 type CorrelationID = ID
@@ -360,6 +766,19 @@ type OperationRunning struct {
 // OperationRunningStatus defines model for OperationRunning.Status.
 type OperationRunningStatus string
 
+// ProfileSaved defines model for ProfileSaved.
+type ProfileSaved struct {
+	OperationId ID `json:"operation_id"`
+
+	// Profile Self-reported facts. Omit unknown optional text fields.
+	Profile   StudentProfile     `json:"profile"`
+	Status    ProfileSavedStatus `json:"status"`
+	StudentId ID                 `json:"student_id"`
+}
+
+// ProfileSavedStatus defines model for ProfileSaved.Status.
+type ProfileSavedStatus string
+
 // RateLimited defines model for RateLimited.
 type RateLimited struct {
 	CorrelationId ID `json:"correlation_id"`
@@ -377,6 +796,17 @@ type ServiceUnavailable struct {
 	} `json:"error"`
 	RequestId ID `json:"request_id"`
 }
+
+// TrialSaved defines model for TrialSaved.
+type TrialSaved struct {
+	Lesson      TrialLesson      `json:"lesson"`
+	OperationId ID               `json:"operation_id"`
+	Status      TrialSavedStatus `json:"status"`
+	StudentId   ID               `json:"student_id"`
+}
+
+// TrialSavedStatus defines model for TrialSaved.Status.
+type TrialSavedStatus string
 
 // Unauthenticated defines model for Unauthenticated.
 type Unauthenticated struct {
@@ -420,6 +850,21 @@ type GetOperationResult200JSONResponseBodyStatus string
 // GetOperationResult202JSONResponseBodyStatus defines model for GetOperationResult202JSONResponseBody.Status.
 type GetOperationResult202JSONResponseBodyStatus string
 
+// GetProfileOperationResultParams defines parameters for GetProfileOperationResult.
+type GetProfileOperationResultParams struct {
+	// XCorrelationID Trace reference for this call. Excluded from business payload comparison.
+	XCorrelationID CorrelationID `json:"X-Correlation-ID"`
+
+	// XStudentID The authenticated caller supplies the internal Student ID from trusted state. Check it against the request and persisted ownership before returning any result.
+	XStudentID StudentID `json:"X-Student-ID"`
+}
+
+// GetProfileOperationResult200JSONResponseBodyStatus defines model for GetProfileOperationResult200JSONResponseBody.Status.
+type GetProfileOperationResult200JSONResponseBodyStatus string
+
+// GetProfileOperationResult202JSONResponseBodyStatus defines model for GetProfileOperationResult202JSONResponseBody.Status.
+type GetProfileOperationResult202JSONResponseBodyStatus string
+
 // GetStudentContextParams defines parameters for GetStudentContext.
 type GetStudentContextParams struct {
 	// XCorrelationID Trace reference for this call. Excluded from business payload comparison.
@@ -453,17 +898,93 @@ type UpdateGoal200JSONResponseBodyStatus string
 // UpdateGoal202JSONResponseBodyStatus defines model for UpdateGoal202JSONResponseBody.Status.
 type UpdateGoal202JSONResponseBodyStatus string
 
+// GetStudentProfileParams defines parameters for GetStudentProfile.
+type GetStudentProfileParams struct {
+	// XCorrelationID Trace reference for this call. Excluded from business payload comparison.
+	XCorrelationID CorrelationID `json:"X-Correlation-ID"`
+
+	// XStudentID The authenticated caller supplies the internal Student ID from trusted state. Check it against the request and persisted ownership before returning any result.
+	XStudentID StudentID `json:"X-Student-ID"`
+}
+
+// UpdateStudentProfileJSONBody defines body for UpdateStudentProfile for application/json ContentType.
+type UpdateStudentProfileJSONBody struct {
+	// Changes Omitted fields stay unchanged. Preserve the student's words in text fields. A skipped question or refusal alone never triggers a write.
+	Changes ProfileChanges `json:"changes"`
+
+	// Execution Trusted Agent claim outside model arguments. Goal writes never grant or extend it.
+	Execution   Execution `json:"execution"`
+	OperationId ID        `json:"operation_id"`
+}
+
+// UpdateStudentProfileParams defines parameters for UpdateStudentProfile.
+type UpdateStudentProfileParams struct {
+	// XCorrelationID Trace reference for this call. Excluded from business payload comparison.
+	XCorrelationID CorrelationID `json:"X-Correlation-ID"`
+
+	// XStudentID The authenticated caller supplies the internal Student ID from trusted state. Check it against the request and persisted ownership before returning any result.
+	XStudentID StudentID `json:"X-Student-ID"`
+}
+
+// UpdateStudentProfile200JSONResponseBodyStatus defines model for UpdateStudentProfile200JSONResponseBody.Status.
+type UpdateStudentProfile200JSONResponseBodyStatus string
+
+// UpdateStudentProfile202JSONResponseBodyStatus defines model for UpdateStudentProfile202JSONResponseBody.Status.
+type UpdateStudentProfile202JSONResponseBodyStatus string
+
+// GetCurrentTrialParams defines parameters for GetCurrentTrial.
+type GetCurrentTrialParams struct {
+	// XCorrelationID Trace reference for this call. Excluded from business payload comparison.
+	XCorrelationID CorrelationID `json:"X-Correlation-ID"`
+
+	// XStudentID The authenticated caller supplies the internal Student ID from trusted state. Check it against the request and persisted ownership before returning any result.
+	XStudentID StudentID `json:"X-Student-ID"`
+}
+
+// ScheduleTrialParams defines parameters for ScheduleTrial.
+type ScheduleTrialParams struct {
+	// XCorrelationID Trace reference for this call. Excluded from business payload comparison.
+	XCorrelationID CorrelationID `json:"X-Correlation-ID"`
+
+	// XStudentID The authenticated caller supplies the internal Student ID from trusted state. Check it against the request and persisted ownership before returning any result.
+	XStudentID StudentID `json:"X-Student-ID"`
+}
+
+// ScheduleTrial200JSONResponseBodyStatus defines model for ScheduleTrial200JSONResponseBody.Status.
+type ScheduleTrial200JSONResponseBodyStatus string
+
+// GetTrialOperationResultParams defines parameters for GetTrialOperationResult.
+type GetTrialOperationResultParams struct {
+	// XCorrelationID Trace reference for this call. Excluded from business payload comparison.
+	XCorrelationID CorrelationID `json:"X-Correlation-ID"`
+
+	// XStudentID The authenticated caller supplies the internal Student ID from trusted state. Check it against the request and persisted ownership before returning any result.
+	XStudentID StudentID `json:"X-Student-ID"`
+}
+
+// GetTrialOperationResult200JSONResponseBodyStatus defines model for GetTrialOperationResult200JSONResponseBody.Status.
+type GetTrialOperationResult200JSONResponseBodyStatus string
+
 // UpdateExecutionJSONRequestBody defines body for UpdateExecution for application/json ContentType.
 type UpdateExecutionJSONRequestBody = ExecutionWrite
 
 // UpdateGoalJSONRequestBody defines body for UpdateGoal for application/json ContentType.
 type UpdateGoalJSONRequestBody = GoalWrite
 
+// UpdateStudentProfileJSONRequestBody defines body for UpdateStudentProfile for application/json ContentType.
+type UpdateStudentProfileJSONRequestBody UpdateStudentProfileJSONBody
+
+// ScheduleTrialJSONRequestBody defines body for ScheduleTrial for application/json ContentType.
+type ScheduleTrialJSONRequestBody = TrialWrite
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetOperationResult Recover the result of a goal write after a lost response
 	// (GET /internal/core/v1/operations/{operation_id})
 	GetOperationResult(w http.ResponseWriter, r *http.Request, operationId ID, params GetOperationResultParams)
+	// GetProfileOperationResult Recover a profile write after a lost response (TG-24)
+	// (GET /internal/core/v1/profile-operations/{operation_id})
+	GetProfileOperationResult(w http.ResponseWriter, r *http.Request, operationId ID, params GetProfileOperationResultParams)
 	// GetStudentContext Read the current student context for the text pilot
 	// (GET /internal/core/v1/students/{student_id}/context)
 	GetStudentContext(w http.ResponseWriter, r *http.Request, studentId StudentPath, params GetStudentContextParams)
@@ -473,6 +994,21 @@ type ServerInterface interface {
 	// UpdateGoal Save the student's current goal
 	// (PUT /internal/core/v1/students/{student_id}/goal)
 	UpdateGoal(w http.ResponseWriter, r *http.Request, studentId StudentPath, params UpdateGoalParams)
+	// GetStudentProfile Read the full onboarding context in one snapshot (TG-24)
+	// (GET /internal/core/v1/students/{student_id}/profile)
+	GetStudentProfile(w http.ResponseWriter, r *http.Request, studentId StudentPath, params GetStudentProfileParams)
+	// UpdateStudentProfile Save only facts explicitly reported by the student (TG-24)
+	// (PATCH /internal/core/v1/students/{student_id}/profile)
+	UpdateStudentProfile(w http.ResponseWriter, r *http.Request, studentId StudentPath, params UpdateStudentProfileParams)
+	// GetCurrentTrial Read the scheduled or in-progress Trial. Return 404 if none is active.
+	// (GET /internal/core/v1/students/{student_id}/trial)
+	GetCurrentTrial(w http.ResponseWriter, r *http.Request, studentId StudentPath, params GetCurrentTrialParams)
+	// ScheduleTrial Create one Trial at the agreed future instant
+	// (PUT /internal/core/v1/students/{student_id}/trial)
+	ScheduleTrial(w http.ResponseWriter, r *http.Request, studentId StudentPath, params ScheduleTrialParams)
+	// GetTrialOperationResult Recover the original scheduleTrial result for this student
+	// (GET /internal/core/v1/trial-operations/{operation_id})
+	GetTrialOperationResult(w http.ResponseWriter, r *http.Request, operationId ID, params GetTrialOperationResultParams)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -481,6 +1017,12 @@ type Unimplemented struct{}
 // GetOperationResult Recover the result of a goal write after a lost response
 // (GET /internal/core/v1/operations/{operation_id})
 func (_ Unimplemented) GetOperationResult(w http.ResponseWriter, r *http.Request, operationId ID, params GetOperationResultParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetProfileOperationResult Recover a profile write after a lost response (TG-24)
+// (GET /internal/core/v1/profile-operations/{operation_id})
+func (_ Unimplemented) GetProfileOperationResult(w http.ResponseWriter, r *http.Request, operationId ID, params GetProfileOperationResultParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -499,6 +1041,36 @@ func (_ Unimplemented) UpdateExecution(w http.ResponseWriter, r *http.Request, s
 // UpdateGoal Save the student's current goal
 // (PUT /internal/core/v1/students/{student_id}/goal)
 func (_ Unimplemented) UpdateGoal(w http.ResponseWriter, r *http.Request, studentId StudentPath, params UpdateGoalParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStudentProfile Read the full onboarding context in one snapshot (TG-24)
+// (GET /internal/core/v1/students/{student_id}/profile)
+func (_ Unimplemented) GetStudentProfile(w http.ResponseWriter, r *http.Request, studentId StudentPath, params GetStudentProfileParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateStudentProfile Save only facts explicitly reported by the student (TG-24)
+// (PATCH /internal/core/v1/students/{student_id}/profile)
+func (_ Unimplemented) UpdateStudentProfile(w http.ResponseWriter, r *http.Request, studentId StudentPath, params UpdateStudentProfileParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetCurrentTrial Read the scheduled or in-progress Trial. Return 404 if none is active.
+// (GET /internal/core/v1/students/{student_id}/trial)
+func (_ Unimplemented) GetCurrentTrial(w http.ResponseWriter, r *http.Request, studentId StudentPath, params GetCurrentTrialParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ScheduleTrial Create one Trial at the agreed future instant
+// (PUT /internal/core/v1/students/{student_id}/trial)
+func (_ Unimplemented) ScheduleTrial(w http.ResponseWriter, r *http.Request, studentId StudentPath, params ScheduleTrialParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTrialOperationResult Recover the original scheduleTrial result for this student
+// (GET /internal/core/v1/trial-operations/{operation_id})
+func (_ Unimplemented) GetTrialOperationResult(w http.ResponseWriter, r *http.Request, operationId ID, params GetTrialOperationResultParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -579,6 +1151,83 @@ func (siw *ServerInterfaceWrapper) GetOperationResult(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOperationResult(w, r, operationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProfileOperationResult operation middleware
+func (siw *ServerInterfaceWrapper) GetProfileOperationResult(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "operation_id" -------------
+	var operationId ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operation_id", chi.URLParam(r, "operation_id"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetProfileOperationResultParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Correlation-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Correlation-ID")]; found {
+		var XCorrelationID CorrelationID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Correlation-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Correlation-ID", valueList[0], &XCorrelationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Correlation-ID", Err: err})
+			return
+		}
+
+		params.XCorrelationID = XCorrelationID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Correlation-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Correlation-ID", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Student-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Student-ID")]; found {
+		var XStudentID StudentID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Student-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Student-ID", valueList[0], &XStudentID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Student-ID", Err: err})
+			return
+		}
+
+		params.XStudentID = XStudentID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Student-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Student-ID", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProfileOperationResult(w, r, operationId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -819,6 +1468,391 @@ func (siw *ServerInterfaceWrapper) UpdateGoal(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetStudentProfile operation middleware
+func (siw *ServerInterfaceWrapper) GetStudentProfile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "student_id" -------------
+	var studentId StudentPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "student_id", chi.URLParam(r, "student_id"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "student_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetStudentProfileParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Correlation-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Correlation-ID")]; found {
+		var XCorrelationID CorrelationID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Correlation-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Correlation-ID", valueList[0], &XCorrelationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Correlation-ID", Err: err})
+			return
+		}
+
+		params.XCorrelationID = XCorrelationID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Correlation-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Correlation-ID", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Student-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Student-ID")]; found {
+		var XStudentID StudentID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Student-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Student-ID", valueList[0], &XStudentID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Student-ID", Err: err})
+			return
+		}
+
+		params.XStudentID = XStudentID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Student-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Student-ID", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStudentProfile(w, r, studentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateStudentProfile operation middleware
+func (siw *ServerInterfaceWrapper) UpdateStudentProfile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "student_id" -------------
+	var studentId StudentPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "student_id", chi.URLParam(r, "student_id"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "student_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateStudentProfileParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Correlation-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Correlation-ID")]; found {
+		var XCorrelationID CorrelationID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Correlation-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Correlation-ID", valueList[0], &XCorrelationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Correlation-ID", Err: err})
+			return
+		}
+
+		params.XCorrelationID = XCorrelationID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Correlation-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Correlation-ID", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Student-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Student-ID")]; found {
+		var XStudentID StudentID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Student-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Student-ID", valueList[0], &XStudentID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Student-ID", Err: err})
+			return
+		}
+
+		params.XStudentID = XStudentID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Student-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Student-ID", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateStudentProfile(w, r, studentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCurrentTrial operation middleware
+func (siw *ServerInterfaceWrapper) GetCurrentTrial(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "student_id" -------------
+	var studentId StudentPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "student_id", chi.URLParam(r, "student_id"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "student_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCurrentTrialParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Correlation-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Correlation-ID")]; found {
+		var XCorrelationID CorrelationID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Correlation-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Correlation-ID", valueList[0], &XCorrelationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Correlation-ID", Err: err})
+			return
+		}
+
+		params.XCorrelationID = XCorrelationID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Correlation-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Correlation-ID", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Student-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Student-ID")]; found {
+		var XStudentID StudentID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Student-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Student-ID", valueList[0], &XStudentID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Student-ID", Err: err})
+			return
+		}
+
+		params.XStudentID = XStudentID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Student-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Student-ID", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCurrentTrial(w, r, studentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ScheduleTrial operation middleware
+func (siw *ServerInterfaceWrapper) ScheduleTrial(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "student_id" -------------
+	var studentId StudentPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "student_id", chi.URLParam(r, "student_id"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "student_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ScheduleTrialParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Correlation-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Correlation-ID")]; found {
+		var XCorrelationID CorrelationID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Correlation-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Correlation-ID", valueList[0], &XCorrelationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Correlation-ID", Err: err})
+			return
+		}
+
+		params.XCorrelationID = XCorrelationID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Correlation-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Correlation-ID", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Student-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Student-ID")]; found {
+		var XStudentID StudentID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Student-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Student-ID", valueList[0], &XStudentID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Student-ID", Err: err})
+			return
+		}
+
+		params.XStudentID = XStudentID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Student-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Student-ID", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ScheduleTrial(w, r, studentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTrialOperationResult operation middleware
+func (siw *ServerInterfaceWrapper) GetTrialOperationResult(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "operation_id" -------------
+	var operationId ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operation_id", chi.URLParam(r, "operation_id"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operation_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTrialOperationResultParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Correlation-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Correlation-ID")]; found {
+		var XCorrelationID CorrelationID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Correlation-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Correlation-ID", valueList[0], &XCorrelationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Correlation-ID", Err: err})
+			return
+		}
+
+		params.XCorrelationID = XCorrelationID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Correlation-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Correlation-ID", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Student-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Student-ID")]; found {
+		var XStudentID StudentID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Student-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Student-ID", valueList[0], &XStudentID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Student-ID", Err: err})
+			return
+		}
+
+		params.XStudentID = XStudentID
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Student-ID is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Student-ID", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTrialOperationResult(w, r, operationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -935,6 +1969,24 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/internal/core/v1/students/{student_id}/context", wrapper.GetStudentContext)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/internal/core/v1/students/{student_id}/profile", wrapper.GetStudentProfile)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/internal/core/v1/students/{student_id}/profile", wrapper.UpdateStudentProfile)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/internal/core/v1/profile-operations/{operation_id}", wrapper.GetProfileOperationResult)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/internal/core/v1/students/{student_id}/trial", wrapper.GetCurrentTrial)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/internal/core/v1/students/{student_id}/trial", wrapper.ScheduleTrial)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/internal/core/v1/trial-operations/{operation_id}", wrapper.GetTrialOperationResult)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/internal/core/v1/students/{student_id}/goal", wrapper.UpdateGoal)

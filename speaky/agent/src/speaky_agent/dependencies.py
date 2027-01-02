@@ -8,12 +8,14 @@ from speaky_agent.config import Settings, TextSettings
 from speaky_agent.infrastructure.clients.openrouter.client import OpenRouter
 from speaky_agent.infrastructure.clients.speaky_core.client import CoreClient
 from speaky_agent.infrastructure.persistence.database import Database
+from speaky_agent.infrastructure.persistence.delivery import PostgresDeliveries
 from speaky_agent.infrastructure.persistence.history import PostgresHistoryRepository
 from speaky_agent.infrastructure.persistence.onboarding import PostgresOnboarding
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.runtimes.livekit.session import LiveKit
 from speaky_agent.runtimes.text import Model, TextRuntime
-from speaky_agent.services.context import ContextService, Core
+from speaky_agent.services.context import ContextService
+from speaky_agent.services.core import Core
 from speaky_agent.services.turn import TurnService
 
 
@@ -26,6 +28,7 @@ def build_runtime(
         model=model,
         timeout=timeout,
         onboarding=PostgresOnboarding(turns.database, turns.lease),
+        deliveries=PostgresDeliveries(turns.database),
     )
 
 
@@ -37,7 +40,11 @@ async def text_dependencies(
         settings.database_url.get_secret_value(), config.agent_io_timeout
     )
     await database.migrate()
-    turns = PostgresTurnRepository(database, config.agent_lease_seconds)
+    turns = PostgresTurnRepository(
+        database,
+        config.agent_lease_seconds,
+        now=model.now if isinstance(model, LiveKit) else None,
+    )
     await turns.close_interrupted_turns()
     async with AsyncExitStack() as stack:
         if core is None:

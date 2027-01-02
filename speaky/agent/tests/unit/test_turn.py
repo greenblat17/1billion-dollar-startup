@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -47,13 +48,20 @@ def test_cleanup_failure_preserves_cancellation(
             entered.set()
             await asyncio.Event().wait()
 
-        claim = Claim(uuid4(), uuid4())
+        claim = Claim(uuid4(), uuid4(), datetime.now(UTC))
         repo = AsyncMock()
         repo.admit.return_value = claim
         repo.fail.side_effect = ConnectionError("private db failure")
         context = AsyncMock()
         context.load.side_effect = load
-        runtime = TextRuntime(TurnService(repo), context, AsyncMock(), 10, AsyncMock())
+        runtime = TextRuntime(
+            turns=TurnService(repo),
+            context=context,
+            model=AsyncMock(),
+            timeout=10,
+            onboarding=AsyncMock(),
+            deliveries=AsyncMock(),
+        )
         turn = Turn(
             RequestID("r"), StudentID("s"), Start(UpdateID("1"), MessageID("2"))
         )

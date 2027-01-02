@@ -5,6 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from .ids import StudentID
+from .profile import ProfileChanges, QuestionUpdates, TrialState
 
 
 class Stage(IntEnum):
@@ -35,3 +36,20 @@ class GoalWrite:
 
 class WriteFailed(Exception):
     """The runtime cannot confirm the write to the student."""
+
+
+@dataclass(frozen=True)
+class ProfileWrite:
+    student: StudentID
+    operation_id: UUID
+    changes: ProfileChanges
+
+
+@dataclass(frozen=True)
+class ProfileAnswer:
+    changes: ProfileChanges
+    trial_decision: TrialState | None
+    question_updates: QuestionUpdates
+
+
+type Write = GoalWrite | ProfileWrite

@@ -80,6 +80,7 @@ type Delivery struct {
 	BotID         BotID
 	ChatID        ChatID
 	Text          string
+	PositionIndex int32
 	ReservedUntil time.Time
 	Attempts      int32
 	Blocked       bool

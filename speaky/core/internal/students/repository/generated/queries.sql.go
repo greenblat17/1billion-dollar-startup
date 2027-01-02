@@ -8,7 +8,10 @@ package generated
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
+
+	"github.com/sqlc-dev/pqtype"
 )
 
 const createIfAbsent = `-- name: CreateIfAbsent :exec
@@ -64,18 +67,27 @@ func (q *Queries) LockStudentForTurn(ctx context.Context, id string) (bool, erro
 }
 
 const readContext = `-- name: ReadContext :one
-SELECT s.id, s.current_cefr, g.id AS goal_id, g.category_id, g.original_text
+SELECT s.id, s.current_cefr, g.id AS goal_id, g.category_id, g.original_text,
+       s.self_reported_cefr, s.self_reported_skills, s.experience, s.preferred_address,
+       s.desired_result, s.deadline, s.availability
 FROM core.students AS s
 LEFT JOIN core.learning_goals AS g ON g.student_id = s.id AND g.active
 WHERE s.id = $1 AND s.deletion_requested_at IS NULL
 `
 
 type ReadContextRow struct {
-	ID           string
-	CurrentCefr  sql.NullString
-	GoalID       sql.NullString
-	CategoryID   sql.NullString
-	OriginalText sql.NullString
+	ID                 string
+	CurrentCefr        sql.NullString
+	GoalID             sql.NullString
+	CategoryID         sql.NullString
+	OriginalText       sql.NullString
+	SelfReportedCefr   sql.NullString
+	SelfReportedSkills json.RawMessage
+	Experience         sql.NullString
+	PreferredAddress   sql.NullString
+	DesiredResult      sql.NullString
+	Deadline           sql.NullString
+	Availability       sql.NullString
 }
 
 func (q *Queries) ReadContext(ctx context.Context, id string) (ReadContextRow, error) {
@@ -87,6 +99,13 @@ func (q *Queries) ReadContext(ctx context.Context, id string) (ReadContextRow, e
 		&i.GoalID,
 		&i.CategoryID,
 		&i.OriginalText,
+		&i.SelfReportedCefr,
+		&i.SelfReportedSkills,
+		&i.Experience,
+		&i.PreferredAddress,
+		&i.DesiredResult,
+		&i.Deadline,
+		&i.Availability,
 	)
 	return i, err
 }
@@ -123,6 +142,23 @@ func (q *Queries) ReadGoalOperation(ctx context.Context, operationID string) (Co
 		&i.GoalID,
 		&i.CategoryID,
 		&i.OriginalText,
+	)
+	return i, err
+}
+
+const readProfileOperation = `-- name: ReadProfileOperation :one
+SELECT o.operation_id, o.student_id, o.changes, o.profile FROM core.profile_operations o JOIN core.students s ON s.id = o.student_id
+WHERE operation_id = $1 AND s.deletion_requested_at IS NULL
+`
+
+func (q *Queries) ReadProfileOperation(ctx context.Context, operationID string) (CoreProfileOperation, error) {
+	row := q.db.QueryRowContext(ctx, readProfileOperation, operationID)
+	var i CoreProfileOperation
+	err := row.Scan(
+		&i.OperationID,
+		&i.StudentID,
+		&i.Changes,
+		&i.Profile,
 	)
 	return i, err
 }
@@ -185,6 +221,32 @@ func (q *Queries) RecordGoal(ctx context.Context, arg RecordGoalParams) (int64, 
 	return result.RowsAffected()
 }
 
+const recordProfile = `-- name: RecordProfile :execrows
+INSERT INTO core.profile_operations (operation_id, student_id, changes, profile)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (operation_id) DO NOTHING
+`
+
+type RecordProfileParams struct {
+	OperationID string
+	StudentID   string
+	Changes     json.RawMessage
+	Profile     json.RawMessage
+}
+
+func (q *Queries) RecordProfile(ctx context.Context, arg RecordProfileParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordProfile,
+		arg.OperationID,
+		arg.StudentID,
+		arg.Changes,
+		arg.Profile,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setExecution = `-- name: SetExecution :exec
 UPDATE core.students SET execution_id = $2, execution_epoch = $3, lease_expires_at = $4
 WHERE id = $1
@@ -203,6 +265,45 @@ func (q *Queries) SetExecution(ctx context.Context, arg SetExecutionParams) erro
 		arg.ExecutionID,
 		arg.ExecutionEpoch,
 		arg.LeaseExpiresAt,
+	)
+	return err
+}
+
+const updateProfile = `-- name: UpdateProfile :exec
+UPDATE core.students SET
+    self_reported_cefr = CASE WHEN $1::boolean THEN $2::text ELSE self_reported_cefr END,
+    self_reported_skills = COALESCE($3::jsonb, self_reported_skills),
+    experience = COALESCE($4::text, experience),
+    preferred_address = COALESCE($5::text, preferred_address),
+    desired_result = COALESCE($6::text, desired_result),
+    deadline = COALESCE($7::text, deadline),
+    availability = COALESCE($8::text, availability)
+WHERE id = $9
+`
+
+type UpdateProfileParams struct {
+	HasCefr          bool
+	Cefr             sql.NullString
+	Skills           pqtype.NullRawMessage
+	Experience       sql.NullString
+	PreferredAddress sql.NullString
+	DesiredResult    sql.NullString
+	Deadline         sql.NullString
+	Availability     sql.NullString
+	StudentID        string
+}
+
+func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) error {
+	_, err := q.db.ExecContext(ctx, updateProfile,
+		arg.HasCefr,
+		arg.Cefr,
+		arg.Skills,
+		arg.Experience,
+		arg.PreferredAddress,
+		arg.DesiredResult,
+		arg.Deadline,
+		arg.Availability,
+		arg.StudentID,
 	)
 	return err
 }

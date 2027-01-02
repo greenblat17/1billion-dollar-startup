@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	students "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/entity"
@@ -32,6 +33,7 @@ type Agent interface {
 
 type Sender interface {
 	BotID() entity.BotID
+	Typing(context.Context, entity.ChatID)
 	Send(context.Context, entity.ChatID, string) entity.Result
 }
 
@@ -161,9 +163,18 @@ func (s *Dispatcher) finish(ctx context.Context, t entity.Task, attempts int32, 
 }
 
 func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
-	d, err := s.prepare(ctx, t)
+	d, err := s.prepare(ctx, t, false)
 	if err != nil {
 		return err
+	}
+	if d.Outcome == "" && d.ReservedUntil.IsZero() {
+		if err := s.pause(ctx, d); err != nil {
+			return err
+		}
+		d, err = s.prepare(ctx, t, true)
+		if err != nil {
+			return err
+		}
 	}
 	if d.Outcome == "" {
 		sendCtx, cancel := context.WithDeadline(ctx, d.ReservedUntil)
@@ -179,7 +190,7 @@ func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
 		return nil
 	}
 	if d.Outcome == "" {
-		d, err = s.prepare(ctx, t)
+		d, err = s.prepare(ctx, t, true)
 		if err != nil {
 			return err
 		}
@@ -203,7 +214,19 @@ func (s *Dispatcher) deliver(ctx context.Context, t entity.Task) error {
 	return callErr
 }
 
-func (s *Dispatcher) prepare(ctx context.Context, t entity.Task) (entity.Delivery, error) {
+func (s *Dispatcher) pause(ctx context.Context, d entity.Delivery) error {
+	typing, cancel := context.WithTimeout(ctx, time.Second)
+	s.bot.Typing(typing, d.ChatID)
+	cancel()
+	delay := 800*time.Millisecond + time.Duration(utf8.RuneCountInString(d.Text))*time.Second/65
+	select {
+	case <-ctx.Done():
+	case <-time.After(min(3*time.Second, delay)):
+	}
+	return ctx.Err()
+}
+
+func (s *Dispatcher) prepare(ctx context.Context, t entity.Task, paced bool) (entity.Delivery, error) {
 	var d entity.Delivery
 	var terminal error
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
@@ -221,23 +244,25 @@ func (s *Dispatcher) prepare(ctx context.Context, t entity.Task) (entity.Deliver
 			return s.repo.FinishReceipt(ctx, t, entity.Cancelled)
 		}
 		if d.Outcome == "" {
-			if d.Blocked {
+			switch {
+			case d.Blocked:
 				return errBlocked
-			}
-			if d.ReservedUntil.IsZero() {
-				if d.BotID != s.bot.BotID() {
-					terminal = errors.New("telegram bot mismatch")
-					return s.repo.FinishReceipt(ctx, t, entity.Cancelled)
+			case !d.ReservedUntil.IsZero():
+				if time.Now().Before(d.ReservedUntil) {
+					return errBlocked
 				}
+				d.Result = entity.Result{Outcome: entity.Unknown}
+				if err := s.repo.Record(ctx, t.Dispatch, d.Result); err != nil {
+					return err
+				}
+			case d.BotID != s.bot.BotID():
+				terminal = errors.New("telegram bot mismatch")
+				return s.repo.FinishReceipt(ctx, t, entity.Cancelled)
+			case d.PositionIndex > 0 && !paced:
+				return nil
+			default:
 				d.ReservedUntil = time.Now().Add(s.sendTimeout)
 				return s.repo.Reserve(ctx, t.DeliveryID, d.ReservedUntil)
-			}
-			if time.Now().Before(d.ReservedUntil) {
-				return errBlocked
-			}
-			d.Result = entity.Result{Outcome: entity.Unknown}
-			if err := s.repo.Record(ctx, t.Dispatch, d.Result); err != nil {
-				return err
 			}
 		}
 		if d.IsNotice() {

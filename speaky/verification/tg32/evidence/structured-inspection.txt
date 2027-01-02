@@ -1,0 +1,7 @@
+parenthesis PASS {"safe":true,"topic":"trial","quote":"Давай попробуем пообщаться на пробном уроке?","proposed_at":null,"proposed_zone":null}
+format PASS {"safe":true,"topic":"other","quote":"Поправлять тебя в конце разговора, тебе так удобнее?","proposed_at":null,"proposed_zone":null}
+deferred PASS {"safe":false,"topic":"none","quote":null,"proposed_at":null,"proposed_zone":null}
+slot PASS {"safe":false,"topic":"none","quote":null,"proposed_at":null,"proposed_zone":null}
+contrast/family-trial PASS {"safe":true,"topic":"trial","quote":"Давай попробуем на пробном уроке?","proposed_at":null,"proposed_zone":null}
+regression/hobby-1 PASS {"safe":true,"topic":"trial","quote":"Давай начнём с пробного урока?","proposed_at":null,"proposed_zone":null}
+regression/hotel-1 PASS {"safe":true,"topic":"other","quote":"Хотите попробовать?","proposed_at":null,"proposed_zone":null}

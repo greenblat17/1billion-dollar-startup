@@ -1,0 +1,87 @@
+project speaky-tg32-d4044ed72c0caaf4
+extraction {"category":"travel","goal_quote":"Для путешествий.","unknown":["weakness"],"skip_quote":"Не знаю, что хуже получается."}
+verification {
+  "act": "ordinary",
+  "trial_intent": null,
+  "trial_quote": null,
+  "requested_lesson_quote": null,
+  "time": "none",
+  "level": null,
+  "level_quote": null,
+  "skip_quote": "Не знаю, что хуже получается.",
+  "unknown": ["weakness"],
+  "declined": null,
+  "rejected_skills": null,
+  "rejected": []
+}
+reply Тогда не обязательно искать слабое место заранее) Давай попробуем пообщаться на пробном уроке?
+inspection {
+  "safe": true,
+  "topic": "trial",
+  "quote": "Давай попробуем пообщаться на пробном уроке?",
+  "proposed_at": null,
+  "proposed_zone": null
+}
+{"input": "Для путешествий. Не знаю, что хуже получается.", "reply": "Тогда не обязательно искать слабое место заранее) Давай попробуем пообщаться на пробном уроке?", "profile": {"level": null, "goal": "Для путешествий. Не знаю, что хуже получается.", "goal_category": "travel", "self_reported_cefr": null, "self_reported_skills": [], "experience": null, "preferred_address": null, "desired_result": null, "deadline": null, "availability": null}, "asked": ["trial"], "trial": "offered", "questions": {"weakness": "unknown"}, "turn_id": "6bad9c2c-5ae1-4cd2-8594-c392d133e64c", "lesson": false, "booking": null, "message_ids": ["931c4080-fa2c-45ae-8c4a-7355912a5992"]}
+extraction {"trial_intent":"accept","trial_quote":"да давай"}
+verification {
+  "act": "ordinary",
+  "trial_intent": "accept",
+  "trial_quote": "да давай",
+  "time": "none",
+  "rejected": []
+}
+reply Супер! Когда тебе было бы удобно созвониться?
+inspection {
+  "safe": true,
+  "topic": "schedule",
+  "quote": "Когда тебе было бы удобно созвониться?",
+  "proposed_at": null,
+  "proposed_zone": null
+}
+{"input": "да давай", "reply": "Супер! Когда тебе было бы удобно созвониться?", "profile": {"level": null, "goal": "Для путешествий. Не знаю, что хуже получается.", "goal_category": "travel", "self_reported_cefr": null, "self_reported_skills": [], "experience": null, "preferred_address": null, "desired_result": null, "deadline": null, "availability": null}, "asked": [], "trial": "consented", "questions": {"weakness": "unknown"}, "turn_id": "9d8934db-f7c8-4dae-8e83-04e745360552", "lesson": false, "booking": null, "message_ids": ["2d2d81a4-3244-4d4e-aac1-27fbf9978771"]}
+extraction {}
+verification {
+  "act": "now",
+  "trial_intent": null,
+  "trial_quote": null,
+  "time": "none",
+  "rejected": []
+}
+reply Прямо сейчас из переписки начать голосовой урок не получится. Давай выберем время на попозже) Напиши, в какой день и во сколько тебе удобно, и укажи часовой пояс.
+inspection {
+  "safe": true,
+  "topic": "schedule",
+  "quote": "Напиши, в какой день и во сколько тебе удобно, и укажи часовой пояс.",
+  "proposed_at": null,
+  "proposed_zone": null
+}
+{"input": "А сейчас?", "reply": "Прямо сейчас из переписки начать голосовой урок не получится. Давай выберем время на попозже) Напиши, в какой день и во сколько тебе удобно, и укажи часовой пояс.", "profile": {"level": null, "goal": "Для путешествий. Не знаю, что хуже получается.", "goal_category": "travel", "self_reported_cefr": null, "self_reported_skills": [], "experience": null, "preferred_address": null, "desired_result": null, "deadline": null, "availability": null}, "asked": [], "trial": "consented", "questions": {"weakness": "unknown"}, "turn_id": "4f31820d-93ab-4260-b632-ffb56de5d1c4", "lesson": false, "booking": null, "message_ids": ["37b3f056-d443-4f9a-ac11-1ad39b9b7725"]}
+extraction {"schedule":{"clock":"18:00","clock_quote":"18 00","period":"24h","timezone":"Europe/Moscow","zone_quote":"мск"}}
+verification {
+  "act": "ordinary",
+  "trial_intent": null,
+  "trial_quote": null,
+  "time": "choice",
+  "rejected": []
+}
+reply Тебе подойдёт 2 января 2030 года в 18:00 по Москве?
+inspection {
+  "safe": true,
+  "topic": "confirm_time",
+  "quote": "Тебе подойдёт 2 января 2030 года в 18:00 по Москве?",
+  "proposed_at": "2030-01-02T18:00:00+03:00",
+  "proposed_zone": "Europe/Moscow"
+}
+{"input": "18 00 мск", "reply": "Тебе подойдёт 2 января 2030 года в 18:00 по Москве?", "profile": {"level": null, "goal": "Для путешествий. Не знаю, что хуже получается.", "goal_category": "travel", "self_reported_cefr": null, "self_reported_skills": [], "experience": null, "preferred_address": null, "desired_result": null, "deadline": null, "availability": null}, "asked": [], "trial": "consented", "questions": {"weakness": "unknown"}, "turn_id": "77eeecc1-5bbb-4acd-9698-742a25e4f9f9", "lesson": false, "booking": null, "message_ids": ["833a36ef-e01f-46f0-92ce-8700c5786fb5"]}
+extraction {"confirm_time_quote":"да"}
+verification {
+  "act": "ordinary",
+  "trial_intent": null,
+  "trial_quote": null,
+  "time": "confirm",
+  "rejected": []
+}
+{"input": "да", "reply": "Запись на пробный урок подтверждена! Встречаемся 02.01.2030 в 18:00 (Europe/Moscow).", "profile": {"level": null, "goal": "Для путешествий. Не знаю, что хуже получается.", "goal_category": "travel", "self_reported_cefr": null, "self_reported_skills": [], "experience": null, "preferred_address": null, "desired_result": null, "deadline": null, "availability": null}, "asked": [], "trial": "consented", "questions": {"weakness": "unknown"}, "turn_id": "82c326e4-79e3-4d00-8ee8-434d9f7f415a", "lesson": true, "booking": {"lesson_id": "302f43a0-be02-40a3-b173-b099320288d0", "schedule": {"starts_at": "2030-01-02 15:00:00+00:00", "timezone": "Europe/Moscow", "duration_minutes": 20}, "status": "scheduled"}, "message_ids": ["fd480e03-c4f6-4219-ac22-d00aa6e5e87c"]}
+{"input": "да", "reply": "Пробный урок запланирован на 02.01.2030 в 18:00 (Europe/Moscow).", "profile": {"level": null, "goal": "Для путешествий. Не знаю, что хуже получается.", "goal_category": "travel", "self_reported_cefr": null, "self_reported_skills": [], "experience": null, "preferred_address": null, "desired_result": null, "deadline": null, "availability": null}, "asked": [], "trial": "consented", "questions": {"weakness": "unknown"}, "turn_id": "d2101ae8-af82-4617-8a90-5979d77c0224", "lesson": true, "booking": {"lesson_id": "302f43a0-be02-40a3-b173-b099320288d0", "schedule": {"starts_at": "2030-01-02 15:00:00+00:00", "timezone": "Europe/Moscow", "duration_minutes": 20}, "status": "scheduled"}, "message_ids": ["82a10499-5959-4e1f-96a6-ec4b40dc829c"]}
+PASS one Core lesson, one operation, six accepted messages, one completion ('302f43a0-be02-40a3-b173-b099320288d0', datetime.datetime(2030, 1, 2, 15, 0, tzinfo=zoneinfo.ZoneInfo(key='Etc/UTC')), 'Europe/Moscow', 20, 1)

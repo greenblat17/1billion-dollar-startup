@@ -1,8 +1,11 @@
 BEGIN READ ONLY;
-SELECT coalesce(json_agg(e ORDER BY e.update_id), '[]') FROM (
-    SELECT u.update_id, u.chat_id, t.student_id, t.request_id, a.id AS agent_turn_id,
+SELECT coalesce(json_agg(e ORDER BY e.update_id, e.position_index), '[]') FROM (
+    SELECT u.update_id, d.position_index, o.sequence_no, o.workflow_instance_id, d.workflow_id, u.chat_id, t.student_id, t.request_id, a.id AS agent_turn_id,
            t.job_id AS freeze_job, r.job_id AS agent_job, d.job_id AS delivery_job,
+           a.received_at, o.question_topic, a.asked_topics, a.trial_decision, a.trial_outcome, a.trial_lesson_id, o.workflow_completed_at,
            m.body AS student, o.body AS assistant, o.message_id, d.delivery_id,
+           o.delivery_id AS agent_delivery_id, o.delivery_status AS agent_outcome,
+           o.external_message_id AS agent_external_id,
            d.outcome, d.external_id, d.receipt_status, h.state AS delivery_job_state
     FROM core.telegram_updates u
     JOIN core.telegram_turns t ON t.id = u.turn_id

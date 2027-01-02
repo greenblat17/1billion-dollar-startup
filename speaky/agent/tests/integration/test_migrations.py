@@ -26,11 +26,11 @@ def test_concurrent_first_start(migration_database: str) -> None:
         await asyncio.gather(database.migrate(), database.migrate())
 
     asyncio.run(start())
-    assert "0002 (head)" in cli(migration_database, "current")
+    assert "0010 (head)" in cli(migration_database, "current")
     with psycopg.connect(migration_database) as db:
         assert db.execute(
             "SELECT version_num FROM agent.alembic_version"
-        ).fetchall() == [("0002",)]
+        ).fetchall() == [("0010",)]
         assert db.execute(
             "SELECT to_regclass('public.alembic_version')"
         ).fetchone() == (None,)
@@ -61,14 +61,14 @@ def test_adopt_unversioned_database(migration_database: str, revision: str) -> N
     with psycopg.connect(migration_database) as db:
         assert db.execute(
             "SELECT version_num FROM agent.alembic_version"
-        ).fetchall() == [("0002",)]
+        ).fetchall() == [("0010",)]
         rows = db.execute("""
-            SELECT body, execution_epoch, goal_outcome, goal_text
+            SELECT body, execution_epoch, goal_outcome, goal_text, received_at
             FROM agent.messages m JOIN agent.text_turns t ON m.turn_id = t.id
             JOIN agent.conversations USING (student_id)
         """).fetchall()
         assert rows == (
-            [("hello", 7, "confirmed", "work")]
+            [("hello", 7, "confirmed", "work", None)]
             if revision == "0002"
-            else [("hello", 0, None, None)]
+            else [("hello", 0, None, None, None)]
         )

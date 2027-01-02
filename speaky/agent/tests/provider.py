@@ -13,6 +13,7 @@ class Provider(httpx2.AsyncBaseTransport):
         if request.method != "POST":
             return httpx2.Response(200)
         self.requests.append((await request.aread()).decode())
+        content = "new reply"
         events = [
             {
                 "id": "chatcmpl-test",
@@ -22,7 +23,13 @@ class Provider(httpx2.AsyncBaseTransport):
                 "choices": [{"index": 0, "delta": delta, "finish_reason": reason}],
             }
             for delta, reason in [
-                ({"role": "assistant", "content": "new reply"}, None),
+                (
+                    {
+                        "role": "assistant",
+                        "content": content,
+                    },
+                    None,
+                ),
                 ({}, self.ending),
             ]
         ]

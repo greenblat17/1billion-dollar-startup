@@ -1,0 +1,68 @@
+Speaky TG-32 / 2026-12-31 / local, synthetic data only
+Base 8c9c5d1e3b991e983c6c53cc329cfd68f28dd202 plus uncommitted changes
+macOS 26.6.2, Docker 24.0.6, Compose 2.22.0-desktop.2, uv 0.7.8, Python 3.12.10, codex-cli 0.180.0
+Selected output. Raw local logs in /tmp/sasha-parts.1uUiG70t
+
+make -C speaky verify
+Ran 18 tests in 0.038s
+=== RUN   TestTelegramDelivery
+telegram_delivery_test.go:256: AC-2: POST timeout, GET original request 419c6736-6ca5-4ed0-870d-c89ef69721de; m1 and m2 committed before restart, no send
+telegram_delivery_test.go:281: AC-1: second reply saved before first acceptance; sends one, two, refused, lost in order
+telegram_delivery_test.go:312: AC-3: accepted 101/102, refused failed, timeout unknown; identical receipt after restart; 404 once and 503 capped at 3; no repeated send or generation
+--- PASS: TestTelegramDelivery (19.72s)
+All checks passed!
+0 errors, 0 warnings, 0 informations
+Contracts: 6 kept, 0 broken.
+[agent] $ uv run --no-sync pytest -q
+414 passed in 61.36s (0:01:01)
+[agent] $ uv run --no-sync pytest -v tests/integration
+tests/integration/test_multipart.py::test_accept_only_the_delivered_invitation_after_restart[all] PASSED [ 11%]
+tests/integration/test_multipart.py::test_accept_only_the_delivered_invitation_after_restart[question_only] PASSED [ 12%]
+tests/integration/test_multipart.py::test_accept_only_the_delivered_invitation_after_restart[no_ack] PASSED [ 12%]
+tests/integration/test_multipart.py::test_accept_only_the_delivered_invitation_after_restart[unknown] PASSED [ 13%]
+tests/integration/test_multipart.py::test_accept_only_the_delivered_invitation_after_restart[failed] PASSED [ 13%]
+tests/integration/test_multipart.py::test_accept_only_the_delivered_invitation_after_restart[late] PASSED [ 13%]
+tests/integration/test_multipart.py::test_booking_depends_on_the_time_question_not_the_explanation[accepted] PASSED [ 14%]
+tests/integration/test_multipart.py::test_booking_depends_on_the_time_question_not_the_explanation[unknown] PASSED [ 14%]
+tests/integration/test_multipart.py::test_booking_depends_on_the_time_question_not_the_explanation[no_ack] PASSED [ 14%]
+======================= 284 passed in 399.14s (0:06:39) ========================
+0 errors, 0 warnings, 0 informations
+Contracts: 6 kept, 0 broken.
+Contracts: 6 kept, 0 broken.
+Contracts: 6 kept, 0 broken.
+PASS Python: 64 exchanges, turn replay, goal ordering and receipts
+PASS verify
+
+Selected Agent tests: pytest -q tests/integration/test_multipart.py tests/unit/test_livekit.py
+81 passed in 15.31s
+AST check: no re or regex imports in 46 Agent source files.
+
+Local Core and Agent, fixed clock, synthetic model / probe_clock.py
+PASS one Core lesson, one operation, 6 accepted messages, one completion ('aa4c4907-5d99-493c-b71c-a1e11cb1747a', datetime.datetime(2030, 1, 2, 15, 0, tzinfo=zoneinfo.ZoneInfo(key='Etc/UTC')), 'Europe/Moscow', 20, 1)
+
+Sol via Codex CLI, local SSE, isolated Core/Agent and synthetic Telegram receipts
+family / 5 turns, 16 calls, message counts [1, 1, 2, 1, 1], lesson 6173e5bf-32ce-44ee-9830-dbc961946fe9
+clock / 6 turns, 20 calls, message counts [1, 2, 1, 1, 1, 1], lesson 324045f2-041b-4e69-8a5f-768132d7a389
+
+Telegram driver / normal and COMPOSE_COMPATIBILITY=1. The three negative controls require exit 1.
+compat-dialogue tg11-dcdc739a4c159f6b PASS  cleanup=verified
+compat-family tg11-add10aecf4389e96 PASS  cleanup=verified
+normal-dialogue tg11-511a1516a385728a PASS  cleanup=verified
+normal-disconnect tg11-8c1e3777ef15ac73 FAIL getUpdates transport failed cleanup=verified
+normal-family tg11-b0531d55528a941a PASS  cleanup=verified
+normal-unreadable tg11-43bca6f4b664fd9e FAIL getUpdates decode failed cleanup=verified
+normal-wrong-expectation tg11-da8719cb6bd6966b FAIL Expected pet name wrong cleanup=verified
+
+SHA256 of source and evidence
+165c843a0387c268d2563f5b3fe45d1c0a219ee0b3708393764129ab6bc02f21  agent/src/speaky_agent/domain/profile.py
+2f7f1d55c834350a1e63bba2251df9cc45ce99368e311cb5dc102ad156eb9b59  agent/src/speaky_agent/domain/turn.py
+38349791ce2ac19a187e17cb4de77768921da1bcc331687ee6d89f0b73896b50  agent/src/speaky_agent/runtimes/livekit/onboarding.py
+e8688922df196e8c053ae15cbec54e327cc5a2e7a72c7d3e9b91c4a6e2c95b10  agent/src/speaky_agent/runtimes/livekit/sasha.txt
+6f6eec206600be0eee319c68a3038be8050ff62a796b8ab319d4f35170bcd8f9  agent/src/speaky_agent/runtimes/livekit/session.py
+b06558aedcf63ac013f40cc44a7b60b6eb6e7b8baa5ad79b9fdc9a82bf8b49fe  agent/src/speaky_agent/runtimes/text.py
+05c4d45781ca4892e55b2e8841bcfef846e015d8fa37437d889a4b5be5e0686b  agent/src/speaky_agent/services/onboarding.py
+ea67692cf845bd71fc8b165f82947a6fda6de7ba26d51f109e194a28f73b9bd4  agent/src/speaky_agent/services/turn.py
+56094a363e136c88fc0515ee2e994f6994d4423f60929d1182c6562513e2a0be  agent/tests/integration/test_multipart.py
+759b2b2e671e48e7470647bc41c6d2ecddc4ff4ba2ca10f0cde78099b8a414af  agent/tests/unit/test_livekit.py
+e2710dd90129bf923030f7f35363625e1c5aba4a6e4781e76c068a3a88451f7a  verification/tg32/evidence/multipart-sol.jsonl
+0aad3e232e1ca273201b9227fba448bb8a77ddd9595b8ce748ef823bd62d45d5  verification/tg32/evidence/multipart-telegram.json

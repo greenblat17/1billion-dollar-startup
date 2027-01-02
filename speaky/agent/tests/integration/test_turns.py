@@ -12,10 +12,12 @@ from speaky_agent.domain.turn import Batch, Completed, Message, Turn
 from speaky_agent.main import create_app
 
 from .helpers import (
+    ACK,
     HEADERS,
     MESSAGES,
     URL,
     Controlled,
+    accepted,
     batch,
     client,
     controlled_runtime,
@@ -65,13 +67,19 @@ def test_admission_order_and_isolation(database: str, db: psycopg.Connection) ->
             adapter.release.set()
         first = running.result()
     assert first.status_code == 200 and first.json()["messages"] == outputs(db, "A1")
+    for index in (1, 0):
+        assert api.post(ACK, json=accepted(first.json(), index)).status_code == 200
     adapter.level = "B1"
     assert api.post(URL, json=batch("A2")).status_code == 200
+    row = db.execute(
+        "SELECT received_at FROM agent.text_turns WHERE request_id='A1'"
+    ).fetchone()
+    assert row and row[0] is not None
     assert adapter.calls[-1] == (
         Profile("B1", "A"),
         [
-            HistoryItem("user", "I want"),
-            HistoryItem("user", "to learn"),
+            HistoryItem("user", "I want", row[0]),
+            HistoryItem("user", "to learn", row[0]),
             HistoryItem("assistant", "first"),
             HistoryItem("assistant", "second"),
         ],

@@ -11,6 +11,7 @@ import tempfile
 import tomllib
 
 import boundaries
+from boundaries.agent import model_violations
 import generation
 import postgres
 
@@ -76,6 +77,17 @@ def copy_service(name, context):
     return root
 
 
+def check_python_comments():
+    errors = []
+    for root, dirs, files in SPEAKY.walk():
+        dirs[:] = [name for name in dirs if name not in IGNORED and name != "dist"]
+        for name in sorted(files):
+            if name.endswith((".py", ".pyi")):
+                errors.extend(boundaries.python_comments(root / name))
+    if errors:
+        raise SystemExit("\n".join(errors))
+
+
 def core_dependencies(root):
     module = json.loads(run(root, ["go", "mod", "edit", "-json"], capture=True).stdout)
     replacements = [item["New"] for item in module.get("Replace") or []]
@@ -127,7 +139,6 @@ def agent_checks(root):
 
 
 def fixtures(context, agent):
-    # A synthetic module makes these imports resolvable so depguard must reject them.
     core = context / "go-fixtures"
     core.mkdir()
     shutil.copyfile(SPEAKY / "core/.golangci.yml", core / ".golangci.yml")
@@ -187,6 +198,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("generate", "verify", "verify-boundaries", "verify-core", "verify-agent", "verify-fixtures", "audit"))
     target = parser.parse_args().target
+    if target in {"verify", "verify-agent", "verify-boundaries", "verify-fixtures"}:
+        check_python_comments()
+        violations = list(model_violations(SPEAKY / "agent/src/speaky_agent"))
+        if violations:
+            raise SystemExit("\n".join(violations))
     with tempfile.TemporaryDirectory(prefix="speaky-check-") as directory:
         context = Path(directory)
         if target == "generate":
@@ -198,6 +214,7 @@ def main():
             core_dependencies(core)
             binary = context / "check-imports"
             run(core, ["go", "build", "-o", str(binary), str(boundaries.HERE / "core.go")])
+            run(SPEAKY, [str(binary), "--comments-only"])
             if target != "verify-fixtures":
                 run(core, [str(binary), postgres.MODULE])
             if target in {"verify", "verify-fixtures"}:

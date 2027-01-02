@@ -2,8 +2,8 @@ from collections.abc import Sequence
 from typing import Protocol
 from uuid import uuid4
 
-from speaky_agent.domain.ids import MessageID, RequestID, StudentID
-from speaky_agent.domain.turn import Claim, Completed, Output, Result, Turn
+from speaky_agent.domain.ids import MessageID, RequestID, StudentID, WorkflowID
+from speaky_agent.domain.turn import Claim, Completed, Output, Reply, Result, Turn
 
 
 class TurnRepository(Protocol):
@@ -26,11 +26,28 @@ class TurnService:
     async def fail(self, claim: Claim) -> None:
         await self.repository.fail(claim)
 
-    async def complete(self, claim: Claim, texts: Sequence[str]) -> Completed:
+    async def complete(
+        self,
+        claim: Claim,
+        replies: Sequence[Reply],
+        *,
+        final_workflow_id: WorkflowID | None = None,
+    ) -> Completed:
+        proposals = sum(reply.proposal is not None for reply in replies)
+        if proposals > 1 or (proposals and final_workflow_id is not None):
+            raise ValueError("Only a non-final turn can propose a time")
         result = Completed(
             turn_id=claim.turn_id,
             messages=tuple(
-                Output(message_id=MessageID(str(uuid4())), text=text) for text in texts
+                Output(
+                    message_id=MessageID(str(uuid4())),
+                    text=reply.text,
+                    proposal=reply.proposal,
+                    workflow_instance_id=final_workflow_id
+                    if index == len(replies) - 1
+                    else None,
+                )
+                for index, reply in enumerate(replies)
             ),
         )
         await self.repository.complete(claim, result)

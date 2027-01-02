@@ -30,7 +30,6 @@ func (p *Poller) Poll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// An offset acknowledges the previous poll. Telegram can restart numbering after a week of inactivity.
 	p.offset = 0
 	for i, u := range updates {
 		if u.UpdateID <= 0 || i > 0 && u.UpdateID <= updates[i-1].UpdateID {

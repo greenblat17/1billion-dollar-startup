@@ -11,7 +11,7 @@ from starlette.types import Receive, Scope, Send
 
 from speaky_agent.domain.ids import MessageID
 from speaky_agent.domain.profile import StudentContext
-from speaky_agent.domain.turn import Batch, Claim, Completed, Output, Start
+from speaky_agent.domain.turn import Batch, Claim, Completed, Output, Reply, Start
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
 from speaky_agent.main import create_app
@@ -37,7 +37,7 @@ def interrupted_request(database: str, stage: str, pipe: Connection) -> None:
             context: StudentContext,
             incoming: Start | Batch,
             onboarding: Onboarding,
-        ) -> list[str]:
+        ) -> list[Reply]:
             pipe.send("model")
             if stage == "running":
                 await asyncio.Event().wait()
@@ -85,10 +85,10 @@ def test_crash_and_restart(
                 "second",
             ]
         row = db.execute(
-            "SELECT id,owner,status FROM agent.text_turns WHERE request_id='lost'"
+            "SELECT id,owner,status,received_at FROM agent.text_turns WHERE request_id='lost'"
         ).fetchone()
         assert row and row[2] == ("running" if stage == "expired" else stage)
-        claim = Claim(row[0], row[1])
+        claim = Claim(row[0], row[1], row[3])
         if stage != "completed":
             if stage == "expired":
                 db.execute(

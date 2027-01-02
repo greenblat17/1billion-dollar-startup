@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/dto"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/entity"
 )
 
@@ -27,28 +28,39 @@ func NewSender(token string, timeout time.Duration, transport http.RoundTripper)
 		return nil, errors.New("invalid TELEGRAM_BOT_TOKEN or TELEGRAM_SEND_TIMEOUT")
 	}
 	if transport == nil {
-		// A fresh HTTP/1 connection cannot replay a send on a stale connection or HTTP/2 stream.
 		protocols := new(http.Protocols)
 		protocols.SetHTTP1(true)
 		transport = &http.Transport{Protocols: protocols, DisableKeepAlives: true}
 	}
-	return &Sender{botID: entity.BotID(id), endpoint: "https://api.telegram.org/bot" + token + "/sendMessage", http: http.Client{
+	return &Sender{botID: entity.BotID(id), endpoint: "https://api.telegram.org/bot" + token + "/", http: http.Client{
 		Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
 }
 
 func (s *Sender) BotID() entity.BotID { return s.botID }
 
+func (s *Sender) Typing(ctx context.Context, chat entity.ChatID) {
+	body, err := json.Marshal(dto.ChatAction{Chat: chat, Action: "typing"})
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint+"sendChatAction", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err := s.http.Do(req); err == nil {
+		_ = resp.Body.Close()
+	}
+}
+
 func (s *Sender) Send(ctx context.Context, chat entity.ChatID, text string) entity.Result {
 	unknown := entity.Result{Outcome: entity.Unknown}
-	body, err := json.Marshal(struct {
-		Chat entity.ChatID `json:"chat_id"`
-		Text string        `json:"text"`
-	}{chat, text})
+	body, err := json.Marshal(dto.SendMessage{Chat: chat, Text: text})
 	if err != nil {
 		return entity.Result{Outcome: entity.Failed}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint+"sendMessage", bytes.NewReader(body))
 	if err != nil {
 		return entity.Result{Outcome: entity.Failed}
 	}
@@ -59,16 +71,7 @@ func (s *Sender) Send(ctx context.Context, chat entity.ChatID, text string) enti
 		return unknown
 	}
 	defer func() { _ = resp.Body.Close() }()
-	var reply struct {
-		OK        *bool `json:"ok"`
-		ErrorCode int   `json:"error_code"`
-		Result    struct {
-			ID   int64 `json:"message_id"`
-			Chat struct {
-				ID entity.ChatID `json:"id"`
-			} `json:"chat"`
-		} `json:"result"`
-	}
+	var reply dto.SendMessageResponse
 	dec := json.NewDecoder(resp.Body)
 	if dec.Decode(&reply) != nil || dec.Decode(new(any)) != io.EOF || reply.OK == nil {
 		return unknown

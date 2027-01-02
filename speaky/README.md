@@ -15,6 +15,10 @@
 
 ## Локальный запуск
 
+Для диалога через очереди Core и HTTP Agent выбери [изолированный сценарий
+или выделенного бота с OpenRouter](verification/telegram/README.md).
+Ниже описан запуск базовых сервисов без Telegram.
+
 Нужны Docker с Compose v2, Make, OpenSSL и curl. Из корня чистого checkout выполни
 `cd speaky`, затем один раз `make env`. Команда создаёт локальный `.env` по
 [шаблону](.env.example) со случайными паролями и ключом LiveKit. Существующий
@@ -79,6 +83,8 @@ Agent вызывает [GET Student Context](core/api/openapi/text-v1.yaml) с B
 
 ## Проверки
 
+[Качество знакомства с Сашей](verification/conversation/README.md) проверяем на синтетических диалогах. Офлайн-тесты входят в verify. Сравнение с реальными моделями запускаем отдельно с бюджетом.
+
 Для полного прогона нужны Docker Compose v2 и [sqlc v1.20.0](https://github.com/sqlc-dev/sqlc/releases/tag/v1.20.0) в PATH. Проверь версию командой `sqlc version`. Установи Go версии из [core/go.mod](core/go.mod), uv 0.7.8 и Python из [agent/.python-version](agent/.python-version). Например, для установки uv через pipx используй `pipx install uv==0.7.8`. Из каталога `speaky/`:
 
 ```sh
@@ -104,6 +110,14 @@ make verify
 ### Границы и интеграционные тесты TG-21
 
 `make verify-boundaries` проверяет границы модулей, а `make verify-fixtures` запускает [примеры нарушений](verification/boundaries/__init__.py). Обе команды работают без Docker.
+
+В Go и Python запрещены комментарии, в том числе в тестах и проверочных скриптах. `GO-COMMENT` и `PY-COMMENT` показывают файл, строку и столбец. Исключения для Go — сгенерированные файлы, `//go:build` и `//go:embed`. В Python допускается заголовок зависимостей uv в `verification/text/verify.py`. Строковые литералы и docstring не считаются комментариями. Обоснования решений сохраняй в документации.
+
+В Core правило `CORE-ENTITY` проверяет объявления `struct`, включая локальные и анонимные. Доменные данные размещай в `internal/<модуль>/entity`, данные обмена в `internal/<модуль>/dto`. HTTP-типы, зависящие от сгенерированного `studentapi`, живут в `students/handlers/dto`, чтобы сервисы не импортировали HTTP-контракт. Для инфраструктурных типов [проверка](verification/boundaries/core.go) разрешает конкретные пары пакета и имени на верхнем уровне. При добавлении нового адаптера добавь такую пару и проверь, что она не разрешает вложенные структуры. Правило пропускает `*_test.go` и файлы со стандартной отметкой Go о генерации.
+
+В Agent [проверка размещения моделей](verification/boundaries/agent.py) обходит `agent/src/speaky_agent`. Диагностика `AGENT-DATACLASS` относится к `@dataclass`. Для моделей Pydantic, `TypedDict`, `NamedTuple` и функциональных объявлений действует `AGENT-MODEL`. Проверка учитывает явные импорты, псевдонимы и цепочки наследования между модулями. [Тесты](verification/test_verification.py) охватывают оба правила. Их запускают `verify-fixtures` и полный `verify`. Сами правила также работают в `verify-agent` и `verify-boundaries`.
+
+Размещай доменные модели в `domain/`, прикладные входы и результаты в `dto/`, схемы LiveKit в `runtimes/livekit/dto/`, HTTP-контракты в `api/dto/` и `infrastructure/clients/<клиент>/dto.py`. Для настроек разрешены `Settings` и `TextSettings` на базе `BaseSettings` в `config.py`. Для технических dataclass проверка разрешает конкретные пары модуля и имени, например `Scope` в `services/scope.py`. Оба исключения действуют только на верхнем уровне модуля.
 
 `verify-agent` и полный прогон проверяют [контракты импортов](agent/pyproject.toml) на реальных пакетах Agent.
 В изолированной копии они добавляют каждый запрещённый импорт из [перечня TG-21](verification/boundaries/agent.toml) и сверяют диагностику.

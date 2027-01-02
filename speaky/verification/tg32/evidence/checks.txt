@@ -1,0 +1,73 @@
+Local verification · 2026-12-31 · macOS · uv 0.7.8 · Python 3.12.10 · Docker Desktop
+Base 8c9c5d1e3b991e983c6c53cc329cfd68f28dd202 plus working tree changes
+The full run used an isolated copy taken before the final invitation, time clarification and validation refinements.
+Focused reruns overlap the full suite. Counts must not be added.
+
+make -C speaky verify (exit 0)
+388 passed in 74.26s (0:01:14)
+263 passed in 597.11s (0:09:57)
+LiveKit ListRooms 200, rooms=0
+agent persisted 42
+core persisted 42
+SIGTERM exit 0
+PASS Python: 64 exchanges, turn replay, goal ordering and receipts
+ok  	github.com/greenblat17/1billion-dollar-startup/speaky/verification/text/go	2.020s
+PASS verify
+
+Reruns from speaky/agent during refinement
+uv run --locked pytest -q tests/unit tests/integration/test_trial_offer.py tests/integration/test_goal_level.py
+521 passed in 357.64s (0:05:57)
+uv run --locked pytest -q tests/unit/test_trial.py tests/integration/test_trial.py
+47 passed in 120.51s (0:02:00)
+
+Final working tree
+uv run --locked pytest -q tests/unit tests/integration/test_trial_offer.py -k "invalid_extraction or goal_in_a_request or family_invitation_after_restart or trial_format_question or unverified_claim or invitation_keeps"
+29 passed, 484 deselected in 25.25s
+uv run --locked pytest -q
+396 passed in 12.76s
+uv run --locked pyright
+0 errors, 0 warnings, 0 informations
+uv run --locked lint-imports --no-cache
+Contracts: 6 kept, 0 broken.
+uv run --locked ruff format --check .
+83 files already formatted
+uv run --locked ruff check .
+All checks passed!
+git diff --check (exit 0)
+
+Repository root
+uv run --offline --no-project --python 3.12.10 python -m unittest -v speaky.verification.conversation.test_conversation
+Ran 16 tests in 0.026s
+
+OK
+
+Offline replay of trial-v2 regression.py (12 saved dialogues), exit 0. No new model calls.
+probe_delivery.py verified exact text for family-trial (314 characters, trial), hobby-1 (224, trial), hotel-1 (359, no explicit invitation).
+
+Telegram boundary reports, synthetic HTTPS endpoints
+telegram-compatibility.json tg11-3b6c3faa412f5fe8 PASS  cleanup=verified ACK_404=0
+telegram-dialogue.json tg11-1acc3119bc4c6d44 PASS  cleanup=verified ACK_404=0
+telegram-family.json tg11-1ce3d2d31fb4936d PASS  cleanup=verified ACK_404=0
+telegram-wrong-expectation.json tg11-5d2cbbf8422cec59 FAIL Expected pet name wrong cleanup=verified ACK_404=0
+The wrong-expectation control exited 1 as intended. It returned the correct synthetic pet name.
+Verified distinct student IDs, chats, facts, containers, networks, images and volumes across the four runs.
+
+Live gpt-6.2-sol through Codex CLI and local SSE bridge. No OpenRouter or external Telegram calls.
+live.jsonl project speaky-tg32-22e72d02b0e5aaa1 26 fresh calls, 15 fresh replies, cleanup verified
+clarification.jsonl project speaky-tg32-7f40993c9e78cdb7 2 fresh calls, 1 fresh replies, cleanup verified
+second-yes.jsonl project speaky-tg32-8f46e2b622194f20 2 fresh calls, 1 fresh replies, cleanup verified
+repeat.jsonl project speaky-tg32-60b2321969a94a8a 13 fresh calls, 6 fresh replies, cleanup verified
+direct.jsonl project speaky-tg32-9012e2164d1d605e 6 fresh calls, 3 fresh replies, cleanup verified
+
+SHA-256 of the current production files changed for this task
+52b35910d24139862689bad1188df9f83c7f02f1fb91fedc0ce90f68ed2058da  agent/src/speaky_agent/domain/history.py
+6274a574417c5a1ecfa4b1012b5861723234ff5ac6d2ef488752660b82916b6c  agent/src/speaky_agent/domain/onboarding.py
+bc239c2412340d51c1ff8099bc339a76ae8ff89724f1faa0acbe803cb19be3cd  agent/src/speaky_agent/domain/profile.py
+d77d38aff90cfa7201fec41c51032b113e470bc8a68886b1e1b9a2c9c713734f  agent/src/speaky_agent/infrastructure/clients/openrouter/client.py
+a8c7630096e4cf042011e9775bcbbb12eb53c946c627aa3c3a6d489066d592aa  agent/src/speaky_agent/infrastructure/persistence/history.py
+a55d8952453d1a1f8c989b9924e16772e63bd16d567036f2270137ec1a327355  agent/src/speaky_agent/runtimes/livekit/onboarding.py
+ebabf1b2dcf5d4d2ed15c403a3d71d776ec81420f05dcd3bfeeb55b378fd6278  agent/src/speaky_agent/runtimes/livekit/sasha.txt
+e6c01f80dba242c043506fa18d4dc65af2b1964bc90539fe8758e6bb1eac38f2  agent/src/speaky_agent/runtimes/livekit/session.py
+753443066d51933deecda6081174b29b1a55e8607d31f9bfde4f7d5c31ff07bc  agent/src/speaky_agent/runtimes/livekit/trial.py
+1736bf5dc29f4636f17b22613c43c9474069ae371c24dc69f5f880c25fca511e  agent/src/speaky_agent/services/context.py
+6620e0bbc4bec26064ede821ec91d51448c6166aad9498fb9bc246fe0a6be06a  agent/src/speaky_agent/services/onboarding.py

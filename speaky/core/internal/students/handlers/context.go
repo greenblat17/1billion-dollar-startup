@@ -13,9 +13,12 @@ import (
 
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/studentapi"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/handlers/dto"
 )
 
 type StudentService interface {
+	UpdateProfile(context.Context, entity.ProfileWrite) (entity.Profile, error)
+	GetProfileOperationResult(context.Context, entity.StudentID, entity.OperationID) (entity.Profile, error)
 	UpdateExecution(context.Context, entity.ExecutionCommand) error
 	UpdateGoal(context.Context, entity.GoalWrite) (entity.Goal, error)
 	GetOperationResult(context.Context, entity.StudentID, entity.OperationID) (entity.Goal, error)
@@ -104,11 +107,7 @@ func studentContextResponse(profile entity.StudentContext) studentapi.StudentCon
 		CurrentCefr: (*studentapi.StudentContextCurrentCefr)(profile.CurrentCEFR),
 	}
 	if goal := profile.Goal; goal != nil {
-		body.Goal = &struct {
-			CategoryId   string `json:"category_id"`
-			GoalId       string `json:"goal_id"`
-			OriginalText string `json:"original_text"`
-		}{
+		body.Goal = &dto.Goal{
 			CategoryId:   goal.CategoryID,
 			GoalId:       goal.GoalID,
 			OriginalText: goal.OriginalText,

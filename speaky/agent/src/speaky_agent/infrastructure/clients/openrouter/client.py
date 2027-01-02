@@ -10,6 +10,11 @@ class TurnClient(AsyncOpenAI):
     """One turn per client. LiveKit 1.9.7 drops the provider finish reason."""
 
     finish_reason: str | None = None
+    has_tool_delta: bool = False
+
+    def reset_stream(self) -> None:
+        self.finish_reason = None
+        self.has_tool_delta = False
 
     def _process_response_data[T](
         self, *, data: object, cast_to: type[T], response: httpx2.Response
@@ -22,7 +27,6 @@ class TurnClient(AsyncOpenAI):
                 if choice.index != 0:
                     raise ValueError("Unexpected model choice")
                 if self.finish_reason is not None:
-                    # OpenRouter repeats the terminal choice in its usage trailer.
                     delta = choice.delta.model_dump(exclude_none=True)
                     if (
                         item.usage is None
@@ -32,6 +36,8 @@ class TurnClient(AsyncOpenAI):
                         or delta
                     ):
                         raise ValueError("Unexpected choice after model output")
+                if choice.delta.tool_calls:
+                    self.has_tool_delta = True
                 self.finish_reason = choice.finish_reason
         return item
 

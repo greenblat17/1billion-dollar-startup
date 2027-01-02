@@ -1,8 +1,10 @@
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum, auto
 from uuid import UUID, uuid4
 
-from .ids import MessageID, RequestID, StudentID, UpdateID
+from .ids import MessageID, RequestID, StudentID, UpdateID, WorkflowID
+from .trial import Schedule
 
 
 @dataclass(frozen=True)
@@ -47,9 +49,17 @@ class Turn:
 
 
 @dataclass(frozen=True)
+class Reply:
+    text: str
+    proposal: Schedule | None = None
+
+
+@dataclass(frozen=True)
 class Output:
     message_id: MessageID
     text: str
+    workflow_instance_id: WorkflowID | None = None
+    proposal: Schedule | None = None
 
     def __post_init__(self) -> None:
         if not self.message_id or not self.text:
@@ -70,6 +80,7 @@ class Completed:
 class Claim:
     turn_id: UUID
     owner: UUID
+    received_at: datetime
 
 
 class TurnState(Enum):
@@ -108,7 +119,7 @@ def replay_decision(
             raise ValueError("Unknown turn status")
 
 
-def claim_turn(*, busy: bool) -> Claim | TurnError:
+def claim_turn(*, busy: bool, received_at: datetime) -> Claim | TurnError:
     if busy:
         return TurnError.BUSY
-    return Claim(uuid4(), uuid4())
+    return Claim(uuid4(), uuid4(), received_at)

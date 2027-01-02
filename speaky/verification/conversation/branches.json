@@ -1,0 +1,6 @@
+[
+  {"id":"counter","student":["Для работы, у меня A2.","А как проходит пробный урок?"],"category":"work","level":"A2","trial":"open"},
+  {"id":"difficulty","student":["Для работы, у меня A2.","Как только нужно возразить начальнику, слова пропадают."],"category":"work","level":"A2","trial":"open"},
+  {"id":"brief","student":["Для работы, у меня A2.","Слушать легко."],"category":"work","level":"A2","trial":"open"},
+  {"id":"stop","student":["Для работы, у меня A2.","Остановись, больше вопросов не хочу."],"category":"work","level":"A2","trial":"stopped"}
+]

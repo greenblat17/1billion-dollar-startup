@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	studentservice "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/service"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/clients/agent"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/clients/botapi"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/entity"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/handlers"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/queue"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/repository"
@@ -38,9 +40,7 @@ func NewDependencies(pool *sql.DB) *Dependencies {
 }
 
 func (d *Dependencies) newPrivateServer() (*http.Server, error) {
-	return httpserver.NewPrivate(os.Getenv, func(token string, timeout time.Duration) http.Handler {
-		return AgentRoutes(d.Students, token, timeout)
-	})
+	return httpserver.NewPrivate(os.Getenv, d.NewAgentRoutes)
 }
 
 func (d *Dependencies) newTelegramPoller() (*handlers.Poller, error) {
@@ -52,11 +52,28 @@ func (d *Dependencies) newTelegramPoller() (*handlers.Poller, error) {
 	if err != nil {
 		return nil, err
 	}
-	return handlers.NewPoller(os.Getenv("TELEGRAM_BOT_TOKEN"), timeout, nil, svc.Accept)
+	accept := svc.Accept
+	if raw, restricted := os.LookupEnv("TELEGRAM_ALLOWED_CHAT_ID"); restricted {
+		chat, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || chat <= 0 {
+			return nil, errors.New("invalid TELEGRAM_ALLOWED_CHAT_ID")
+		}
+		accept = func(ctx context.Context, u entity.Update) error {
+			if u.ChatID != entity.ChatID(chat) {
+				u = entity.Update{BotID: u.BotID, UpdateID: u.UpdateID}
+			}
+			return svc.Accept(ctx, u)
+		}
+	}
+	return handlers.NewPoller(os.Getenv("TELEGRAM_BOT_TOKEN"), timeout, nil, accept)
+}
+
+func (d *Dependencies) producer() (*river.Client[*sql.Tx], error) {
+	return river.NewClient(riverdatabasesql.New(d.pool), &river.Config{Schema: "core", PollOnly: true})
 }
 
 func (d *Dependencies) telegramRepository() (*repository.Postgres, error) {
-	producer, err := river.NewClient(riverdatabasesql.New(d.pool), &river.Config{Schema: "core", PollOnly: true})
+	producer, err := d.producer()
 	if err != nil {
 		return nil, err
 	}

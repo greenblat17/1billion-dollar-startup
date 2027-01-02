@@ -87,7 +87,8 @@ name = "Keep domain models independent of services, adapters and transport libra
 type = "forbidden"
 source_modules = ["speaky_agent.domain"]
 forbidden_modules = [
-    "speaky_agent.api", "speaky_agent.runtimes", "speaky_agent.infrastructure", "speaky_agent.services",
+    "speaky_agent.dto",
+    "speaky_agent.api", "speaky_agent.runtimes", "speaky_agent.infrastructure", "speaky_agent.services", "speaky_agent.presentation",
     "speaky_agent.config", "speaky_agent.main", "fastapi", "livekit", "psycopg",
     "pydantic", "httpx2", "openai",
 ]
@@ -106,4 +107,24 @@ forbidden_modules = [
     "speaky_agent.api", "speaky_agent.runtimes", "speaky_agent.infrastructure",
     "speaky_agent.main", "speaky_agent.config", "fastapi", "livekit", "psycopg",
     "pydantic", "httpx2", "openai",
+]
+
+[[tool.importlinter.contracts]]
+name = "Keep application DTOs independent of services, API and adapters"
+type = "forbidden"
+source_modules = ["speaky_agent.dto"]
+forbidden_modules = [
+    "speaky_agent.api", "speaky_agent.runtimes", "speaky_agent.infrastructure",
+    "speaky_agent.services", "speaky_agent.config", "speaky_agent.main",
+    "speaky_agent.presentation", "livekit", "pydantic",
+]
+
+[[tool.importlinter.contracts]]
+name = "Keep reply formatting independent of services, SDKs and transport"
+type = "forbidden"
+source_modules = ["speaky_agent.presentation"]
+forbidden_modules = [
+    "speaky_agent.api", "speaky_agent.runtimes", "speaky_agent.infrastructure",
+    "speaky_agent.services", "speaky_agent.config", "speaky_agent.main",
+    "fastapi", "livekit", "psycopg", "pydantic", "httpx2", "openai",
 ]

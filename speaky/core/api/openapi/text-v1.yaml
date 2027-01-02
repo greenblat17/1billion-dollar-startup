@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Speaky Core text API
-  version: 1.1.0
-  description: Private Agent calls over TLS. Core owns the student profile and goal.
+  version: 1.3.0
+  description: Private Agent calls over TLS. Core owns the student profile, goal and Trial booking.
 servers:
   - url: https://core
 security:
@@ -29,6 +29,189 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/core/v1/students/{student_id}/profile:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationID'
+      - $ref: '#/components/parameters/StudentID'
+      - $ref: '#/components/parameters/StudentPath'
+    get:
+      operationId: getStudentProfile
+      summary: Read the full onboarding context in one snapshot (TG-24)
+      description: >
+        Use instead of the pilot context call. An existing student with no
+        self-report has a null self_reported_cefr and empty self_reported_skills.
+        Only context.current_cefr is computed. Agent owns question history.
+      responses:
+        '200':
+          description: Current facts for the authenticated student.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [context, profile]
+                properties:
+                  context: { $ref: '#/components/schemas/StudentContext' }
+                  profile: { $ref: '#/components/schemas/StudentProfile' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+    patch:
+      operationId: updateStudentProfile
+      summary: Save only facts explicitly reported by the student (TG-24)
+      description: >
+        Agent persists operation_id and changes before calling. Compare the
+        student and exact changes including field presence and array order.
+        Exclude execution, headers, object key order and insignificant JSON
+        whitespace. Check ownership even on replay. A committed replay returns
+        the original snapshot even after lease expiry. Changed input conflicts.
+        For a new effect lock the student, check the full registered execution
+        and deadline at Core time (403 on failure), then commit changes and
+        result together. No network calls under the lock. Never update the
+        goal, computed CEFR or Knowledge Status through this operation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operation_id, execution, changes]
+              properties:
+                operation_id: { $ref: '#/components/schemas/ID' }
+                execution: { $ref: '#/components/schemas/Execution' }
+                changes: { $ref: '#/components/schemas/ProfileChanges' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfileSaved' }
+        '202': { $ref: '#/components/responses/OperationRunning' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/core/v1/profile-operations/{operation_id}:
+    get:
+      operationId: getProfileOperationResult
+      summary: Recover a profile write after a lost response (TG-24)
+      description: >
+        Match the trusted student and operation. Wait on 202. Only confirmed
+        absence (404) permits retry with the same ID, changes and a live grant.
+        A failed lookup does not prove absence. Read the profile for newer facts.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - in: path
+          name: operation_id
+          required: true
+          schema: { $ref: '#/components/schemas/ID' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfileSaved' }
+        '202': { $ref: '#/components/responses/OperationRunning' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/core/v1/students/{student_id}/trial:
+    parameters:
+      - $ref: '#/components/parameters/CorrelationID'
+      - $ref: '#/components/parameters/StudentID'
+      - $ref: '#/components/parameters/StudentPath'
+    put:
+      operationId: scheduleTrial
+      summary: Create one Trial at the agreed future instant
+      description: >
+        Persist operation_id, starts_at, timezone and duration_minutes before calling.
+        Core checks the registered execution, goal, unused Trial and lesson conflicts
+        under the student lock. A level is optional. No slot grid or booking horizon.
+        The same owner, instant, timezone and duration return the original result
+        even after lease expiry. A new operation never moves an existing Trial.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrialWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/TrialSaved' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Changed payload, active Trial or overlapping lesson, or an already started Trial.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties: { error: { properties: { code: { enum: [IDEMPOTENCY_CONFLICT, LESSON_CONFLICT, TRIAL_USED] } } } }
+        '422':
+          description: Missing current goal or invalid start, timezone or duration.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties: { error: { properties: { code: { enum: [GOAL_REQUIRED, VALIDATION_ERROR] } } } }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+    get:
+      operationId: getCurrentTrial
+      summary: Read the scheduled or in-progress Trial. Return 404 if none is active.
+      responses:
+        '200':
+          description: Current booking. Use this after recovery to check for later changes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentTrial' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/UpstreamTimeout' }
+
+  /internal/core/v1/trial-operations/{operation_id}:
+    get:
+      operationId: getTrialOperationResult
+      summary: Recover the original scheduleTrial result for this student
+      description: >
+        On 404 no committed result is visible. Retry only with the same operation_id,
+        same business payload and a valid execution. A failed lookup leaves the
+        outcome unknown. A 200 confirms the original booking, not its current status.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+        - $ref: '#/components/parameters/StudentID'
+        - in: path
+          name: operation_id
+          required: true
+          schema: { $ref: '#/components/schemas/ID' }
+      responses:
+        '200': { $ref: '#/components/responses/TrialSaved' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         '504': { $ref: '#/components/responses/UpstreamTimeout' }
 
@@ -165,6 +348,32 @@ components:
       required: true
       schema: { $ref: '#/components/schemas/ID' }
   responses:
+    TrialSaved:
+      description: The original scheduled Trial, including on replay.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [operation_id, student_id, status, lesson]
+            properties:
+              operation_id: { $ref: '#/components/schemas/ID' }
+              student_id: { $ref: '#/components/schemas/ID' }
+              status: { type: string, enum: [completed] }
+              lesson: { $ref: '#/components/schemas/TrialLesson' }
+    ProfileSaved:
+      description: Profile at commit time, including on replay.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [operation_id, student_id, status, profile]
+            properties:
+              operation_id: { $ref: '#/components/schemas/ID' }
+              student_id: { $ref: '#/components/schemas/ID' }
+              status: { type: string, enum: [completed] }
+              profile: { $ref: '#/components/schemas/StudentProfile' }
     GoalSaved:
       description: The original committed result for this operation.
       content:
@@ -312,6 +521,47 @@ components:
             goal_id: { $ref: '#/components/schemas/ID' }
             category_id: { $ref: '#/components/schemas/ID' }
             original_text: { type: string, minLength: 1 }
+    StudentProfile:
+      description: Self-reported facts. Omit unknown optional text fields.
+      allOf:
+        - $ref: '#/components/schemas/ProfileChanges'
+        - type: object
+          required: [self_reported_cefr, self_reported_skills]
+    ProfileChanges:
+      description: >
+        Omitted fields stay unchanged. Preserve the student's words in text fields.
+        A skipped question or refusal alone never triggers a write.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        self_reported_cefr:
+          description: >
+            Explicit self-assessment only. from_scratch means «с нуля».
+            Null means unknown and clears a previous claim on explicit retraction.
+            Do not map from_scratch or C2 to a computed or catalog level.
+          type: string
+          nullable: true
+          enum: [from_scratch, A1, A2, B1, B2, C1, C2, null]
+        self_reported_skills:
+          description: >
+            Replace the whole list when supplied. Preserve unrelated observations
+            when correcting one. The same skill may have both assessments.
+          type: array
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [skill, assessment, description]
+            properties:
+              skill: { type: string, enum: [speaking, listening, grammar, vocabulary] }
+              assessment: { type: string, enum: [strength, weakness] }
+              description: { type: string, minLength: 1 }
+        experience: { type: string, minLength: 1 }
+        preferred_address: { type: string, minLength: 1 }
+        desired_result: { type: string, minLength: 1 }
+        deadline: { type: string, minLength: 1 }
+        availability: { type: string, minLength: 1 }
     Goal:
       type: object
       additionalProperties: false
@@ -349,6 +599,45 @@ components:
           format: date-time
           x-go-type: string
           pattern: 'Z$'
+    TrialWrite:
+      type: object
+      additionalProperties: false
+      required: [operation_id, execution, starts_at, timezone, duration_minutes]
+      properties:
+        operation_id: { $ref: '#/components/schemas/ID' }
+        execution: { $ref: '#/components/schemas/Execution' }
+        starts_at:
+          type: string
+          format: date-time
+          x-go-type: string
+          description: RFC 3339 to microseconds. Use UTC Z or a local offset valid in timezone at this instant.
+        timezone:
+          type: string
+          minLength: 1
+          description: Confirmed IANA timezone, e.g. Europe/Moscow. UTC is valid.
+        duration_minutes:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Trusted planned duration in minutes. The MVP typically uses 20.
+    CurrentTrial:
+      type: object
+      additionalProperties: false
+      required: [student_id, lesson]
+      properties:
+        student_id: { $ref: '#/components/schemas/ID' }
+        lesson: { $ref: '#/components/schemas/TrialLesson' }
+    TrialLesson:
+      type: object
+      additionalProperties: false
+      required: [lesson_id, lesson_type, status, starts_at, timezone, duration_minutes]
+      properties:
+        lesson_id: { $ref: '#/components/schemas/ID' }
+        lesson_type: { type: string, enum: [trial] }
+        status: { type: string, enum: [scheduled, in_progress] }
+        starts_at: { type: string, format: date-time, description: Confirmed instant in UTC. }
+        timezone: { type: string, minLength: 1 }
+        duration_minutes: { type: integer, format: int32, minimum: 1 }
     ExecutionWrite:
       type: object
       additionalProperties: false

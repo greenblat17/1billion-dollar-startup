@@ -9,6 +9,8 @@ description: "Проверяй текстовый диалог Speaky через
 Сборку, линтеры, типы, контракты и нативные тесты проверяй отдельно через
 [`make -C speaky verify`](../../../speaky/README.md#проверки). Обязательный CI и независимое ревью TG-16 сохраняются.
 
+Для сравнения качества знакомства начни с [офлайн-проверки TG-32](features/conversation.md). Платный запуск вынесен из обычной проверки доставки и CI.
+
 ## Launch
 
 Работай из корня чистого checkout проверяемого SHA. Сначала выполни Doctor.
@@ -72,7 +74,9 @@ env -u COMPOSE_COMPATIBILITY uv run --no-project --python 3.12.10 python speaky/
 
 - Сверь `project` с первой строкой вывода, `case` с командой, `revision` с HEAD. В `history` у одного ученика три `update_id` от 1 до 3. Для каждого проследи `request_id`, задания River, `agent_turn_id`, `message_id` и `delivery_id`.
 - Сравни реплики `student` с нарастающей историей в `model_inputs`, `assistant` с `telegram[].text`, `external_id` с `telegram[].message_id`. Проверь чат и `outcome=accepted`.
-- Запиши `delivery_ack_404`. Известный 404 Agent на `delivery-acks` (TG-28) допускается только при совпадении счётчика с числом пар `receipt_status=failed` и `delivery_job_state=discarded`. Остальные пары — `confirmed` и `completed`. При 404 укажи явно, что Agent не подтвердил доставку.
+- Требуй `delivery_ack_404=0`, `receipt_status=confirmed` и `delivery_job_state=completed` для всех трёх отправок.
+  Сверь значения `agent_delivery_id`, `agent_outcome` и `agent_external_id` с соответствующими полями Core без префикса `agent_`.
+  Подтверждение Telegram не доказывает прочтение учеником.
 
 В [отчёт PR](../../../speaky/docs/verification-evidence.md) внеси по AC источник, SHA, команду,
 версии, ожидание и факт, код, ID и ссылку на очищенный от секретов артефакт. До очистки временного каталога скопируй JSON в постоянный каталог доказательств вне checkout.

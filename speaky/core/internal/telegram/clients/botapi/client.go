@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/dto"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/telegram/entity"
 )
 
@@ -53,7 +54,7 @@ func (c *Client) GetUpdates(ctx context.Context, offset int64) ([]entity.Update,
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("getUpdates: HTTP %d", resp.StatusCode)
 	}
-	var reply getUpdatesResponse
+	var reply dto.GetUpdatesResponse
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
 		return nil, requestError("decode", err)
 	}
@@ -62,12 +63,11 @@ func (c *Client) GetUpdates(ctx context.Context, offset int64) ([]entity.Update,
 	}
 	updates := make([]entity.Update, len(reply.Result))
 	for i, raw := range reply.Result {
-		updates[i] = raw.forBot(c.botID)
+		updates[i] = raw.ForBot(c.botID)
 	}
 	return updates, nil
 }
 
-// The request URL contains the bot token. Never propagate the raw HTTP error.
 func requestError(stage string, err error) error {
 	var network net.Error
 	switch {

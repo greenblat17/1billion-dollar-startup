@@ -1,0 +1,83 @@
+{
+  "model": "gpt-6.2-sol",
+  "messages": [
+    {
+      "role": "assistant",
+      "content": "Привет! Я Саша, твой AI-репетитор по английскому 😊 Давай немного познакомимся. Для чего тебе английский? Для работы, эмиграции, путешествий или просто для себя?"
+    },
+    {
+      "role": "user",
+      "content": "Здравствуйте! Меня впервые пригласили выступить на конференции на английском. Уровень примерно B2."
+    },
+    {
+      "role": "assistant",
+      "content": "Поздравляю с приглашением! А что вам хотелось бы потренировать в первую очередь: само выступление или ответы на вопросы из зала?"
+    },
+    {
+      "role": "user",
+      "content": "Сам доклад я отрепетирую. Боюсь, что не пойму вопрос из зала."
+    },
+    {
+      "role": "assistant",
+      "content": "А когда слушаете английскую речь, что чаще мешает понять вопрос: быстрый темп, непривычный акцент или сама формулировка?"
+    },
+    {
+      "role": "user",
+      "content": "А на пробном вы будете слушать мой доклад?"
+    },
+    {
+      "role": "assistant",
+      "content": "На пробном доклад разбирать не будем, готовить ничего не нужно 😊 Просто минут 20 пообщаемся голосом на английском, а в конце я поделюсь тем, что заметила.\n\nА на следующих занятиях можем отдельно потренироваться понимать вопросы на слух и переспрашивать, если что-то не расслышали."
+    },
+    {
+      "role": "user",
+      "content": "Спасибо, я пока подумаю."
+    },
+    {
+      "role": "assistant",
+      "content": "Конечно, не спешите 😊 Если решите попробовать, просто напишите сюда."
+    }
+  ],
+  "metrics": [
+    {
+      "seconds": 4.833,
+      "usage": {
+        "input_tokens": 16957,
+        "cached_input_tokens": 8704,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 35,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "seconds": 4.75,
+      "usage": {
+        "input_tokens": 17031,
+        "cached_input_tokens": 3072,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 37,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "seconds": 5.355,
+      "usage": {
+        "input_tokens": 17102,
+        "cached_input_tokens": 3072,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 74,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "seconds": 4.282,
+      "usage": {
+        "input_tokens": 17202,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 22,
+        "reasoning_output_tokens": 0
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/dto"
@@ -14,6 +15,8 @@ type TransactionManager interface {
 }
 
 type Repository interface {
+	ProfileOperation(context.Context, entity.StudentID, entity.OperationID) (entity.ProfileOperation, error)
+	SaveProfile(context.Context, entity.ProfileWrite) (entity.Profile, error)
 	LockExecution(context.Context, entity.StudentID) (entity.Execution, error)
 	ExecutionOperation(context.Context, entity.OperationID) (entity.ExecutionCommand, error)
 	SaveExecution(context.Context, entity.ExecutionCommand, entity.Execution) error
@@ -115,7 +118,7 @@ func (s *Service) UpdateGoal(ctx context.Context, cmd entity.GoalWrite) (entity.
 		if !errors.Is(err, entity.ErrNotFound) {
 			return err
 		}
-		if current != cmd.Execution || !current.Deadline.After(time.Now()) {
+		if !current.Authorizes(cmd.Execution, time.Now()) {
 			return entity.ErrForbidden
 		}
 		goal, err = s.repo.SaveGoal(ctx, cmd)
@@ -125,4 +128,54 @@ func (s *Service) UpdateGoal(ctx context.Context, cmd entity.GoalWrite) (entity.
 		return entity.Goal{}, err
 	}
 	return goal, nil
+}
+
+func (s *Service) GetProfileOperationResult(ctx context.Context, student entity.StudentID, id entity.OperationID) (entity.Profile, error) {
+	var op entity.ProfileOperation
+	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		active, err := s.repo.LockStudentForTurn(ctx, student)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return entity.ErrNotFound
+		}
+		op, err = s.repo.ProfileOperation(ctx, student, id)
+		return err
+	})
+	return op.Profile, err
+}
+
+func (s *Service) UpdateProfile(ctx context.Context, cmd entity.ProfileWrite) (entity.Profile, error) {
+	var result entity.Profile
+	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error {
+		current, err := s.repo.LockExecution(ctx, cmd.StudentID)
+		if err != nil {
+			return err
+		}
+		op, err := s.repo.ProfileOperation(ctx, cmd.StudentID, cmd.OperationID)
+		if err == nil {
+			if !reflect.DeepEqual(op.Changes, cmd.Changes) {
+				return entity.ErrConflict
+			}
+			result = op.Profile
+			return nil
+		}
+		if !errors.Is(err, entity.ErrNotFound) {
+			return err
+		}
+		if !current.Authorizes(cmd.Execution, time.Now()) {
+			return entity.ErrForbidden
+		}
+		result, err = s.repo.SaveProfile(ctx, cmd)
+		return err
+	})
+	if err != nil {
+		return entity.Profile{}, err
+	}
+	return result, nil
+}
+
+func (s *Service) LockExecution(ctx context.Context, id entity.StudentID) (entity.Execution, error) {
+	return s.repo.LockExecution(ctx, id)
 }

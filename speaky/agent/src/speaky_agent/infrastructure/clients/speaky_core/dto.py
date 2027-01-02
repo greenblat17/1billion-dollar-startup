@@ -1,6 +1,11 @@
-from typing import Literal
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+from speaky_agent.domain.onboarding import WriteFailed
+from speaky_agent.domain.profile import Observation, SelfAssessment
+from speaky_agent.domain.trial import Lesson, Rejection, Schedule
 
 
 class CoreDTO(BaseModel):
@@ -45,3 +50,63 @@ class NotFound(CoreDTO):
     request_id: str
     correlation_id: str
     error: MissingOperation
+
+
+class StudentProfile(CoreDTO):
+    self_reported_cefr: SelfAssessment | None
+    self_reported_skills: tuple[Observation, ...]
+    experience: str | None = None
+    preferred_address: str | None = None
+    desired_result: str | None = None
+    deadline: str | None = None
+    availability: str | None = None
+
+
+class Snapshot(CoreDTO):
+    context: Context
+    profile: StudentProfile
+
+
+class ProfileSaved(Operation):
+    profile: StudentProfile
+
+
+class TrialLesson(CoreDTO):
+    lesson_id: str
+    lesson_type: Literal["trial"]
+    status: Literal["scheduled", "in_progress"]
+    starts_at: AwareDatetime
+    timezone: str
+    duration_minutes: Annotated[int, Field(strict=True, gt=0)]
+
+    def domain(self) -> Lesson:
+        try:
+            ZoneInfo(self.timezone)
+        except (ValueError, ZoneInfoNotFoundError):
+            raise WriteFailed from None
+        return Lesson(
+            self.lesson_id,
+            Schedule(self.starts_at, self.timezone, self.duration_minutes),
+            self.status,
+        )
+
+
+class CurrentTrial(CoreDTO):
+    student_id: str
+    lesson: TrialLesson
+
+
+class TrialSaved(Operation):
+    lesson: TrialLesson
+
+
+class RejectionDetail(CoreDTO):
+    code: Rejection
+    message: str
+    retryable: Literal[False]
+
+
+class TrialRejected(CoreDTO):
+    request_id: str
+    correlation_id: str
+    error: RejectionDetail
