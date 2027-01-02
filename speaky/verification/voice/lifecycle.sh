@@ -2,8 +2,20 @@
 # Disposable local stack. The RTC driver uses macOS say and controlled providers.
 set -eu
 cd "$(dirname "$0")/../.."
-work=$(mktemp -d)
+unset PYTHONOPTIMIZE
 project=speaky-tg38-$(openssl rand -hex 8)
+if [ -n "${VOICE_OUT:-}" ]; then
+ case "$VOICE_OUT" in
+  /*) ;;
+  *) echo 'VOICE_OUT must be an absolute path to a new directory' >&2; exit 2 ;;
+ esac
+ revision=$(git rev-parse HEAD)
+ mkdir -m 700 "$VOICE_OUT"
+ echo "Voice evidence: $VOICE_OUT"
+fi
+echo "Voice project: $project"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 export POSTGRES_PASSWORD=$(openssl rand -hex 32)
 export CORE_PASSWORD=$(openssl rand -hex 32)
 export AGENT_PASSWORD=$(openssl rand -hex 32)
@@ -26,9 +38,20 @@ compose() {
 cleanup(){
  if [ -n "${agent_pid:-}" ]; then kill "$agent_pid" 2>/dev/null || true; wait "$agent_pid" || true; fi
  if [ -n "${core_pid:-}" ]; then kill "$core_pid" 2>/dev/null || true; wait "$core_pid" || true; fi
- compose down -v
+ compose down -v || { rm -rf "$work"; exit 1; }
  rm -rf "$work"
+ label="label=com.docker.compose.project=$project"
+ containers=$(docker ps -aq --filter "$label")
+ networks=$(docker network ls -q --filter "$label")
+ volumes=$(docker volume ls -q --filter "$label")
+ if [ -n "$containers$networks$volumes" ]; then
+  echo "Resources left behind for $project" >&2
+  exit 1
+ fi
+ echo "Cleanup verified: $project"
 }
+agent_pid=
+core_pid=
 trap cleanup EXIT
 (cd core && go build -mod=readonly -o "$work/core" ./tests/voice)
 (cd agent && uv sync --locked)
@@ -83,6 +106,13 @@ start_services
 (cd agent && .venv/bin/python -m pytest -sv --tb=short tests/integration/voice_lifecycle.py --show-capture=no "$@")
 snapshot >"$work/before"
 cat "$work/before"
+if [ -n "${VOICE_OUT:-}" ]; then
+ cp "$work/before" "$VOICE_OUT/before.jsonl"
+ if [ "$(wc -l <"$work/before")" -ne 2 ]; then
+  echo 'Expected both completed calls for voice evidence' >&2
+  exit 1
+ fi
+fi
 kill "$agent_pid" "$core_pid"
 wait "$agent_pid" || true
 wait "$core_pid" || true
@@ -93,5 +123,12 @@ compose up -d --wait --wait-timeout 90 postgres
 start_services
 (cd agent && .venv/bin/python -m tests.integration.voice_replay "$work/before")
 snapshot >"$work/after"
+if [ -n "${VOICE_OUT:-}" ]; then cp "$work/after" "$VOICE_OUT/after.jsonl"; fi
 cmp "$work/before" "$work/after"
 echo 'Verified unchanged Core and Agent records after restart and replay'
+trap - EXIT
+cleanup
+if [ -n "${VOICE_OUT:-}" ]; then
+ printf '{"revision":"%s","project":"%s","providers":"fixture","restart":"verified","cleanup":"verified"}\n' \
+  "$revision" "$project" >"$VOICE_OUT/report.json"
+fi
