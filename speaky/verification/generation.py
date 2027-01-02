@@ -71,8 +71,19 @@ def build_outputs(core, run):
             work,
             [
                 "go", "run", OAPI, "-generate", "types,chi-server",
-                "-include-operation-ids", "getLesson,joinLesson",
+                "-include-operation-ids", "getLesson,joinLesson,clientReady,endLesson",
                 "-package", "voiceapi", "-o", str(VOICE / "voice.gen.go"),
+                "api/openapi/voice-v1.yaml",
+            ],
+        )
+        private = VOICE / "internalapi"
+        (work / private).mkdir()
+        run(
+            work,
+            [
+                "go", "run", OAPI, "-generate", "types,chi-server",
+                "-include-operation-ids", "agentReady,lessonStarted,lessonResults",
+                "-package", "internalapi", "-o", str(private / "voice.gen.go"),
                 "api/openapi/voice-v1.yaml",
             ],
         )

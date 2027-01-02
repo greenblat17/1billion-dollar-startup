@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/sqlc-dev/pqtype"
 )
 
 const bindLogin = `-- name: BindLogin :exec
@@ -30,6 +32,8 @@ func (q *Queries) BindLogin(ctx context.Context, arg BindLoginParams) error {
 const bindVoice = `-- name: BindVoice :execrows
 UPDATE core.lessons SET voice_session_id = $1, connection_epoch = $2, conversation_id = $3,
     workflow_instance_id = $4, room_name = $5, participant_identity = $6,
+    startup_deadline = coalesce(startup_deadline, (SELECT requested_at + interval '30 seconds'
+        FROM core.lesson_joins WHERE request_id = $10)),
     join_request_id = $10, client_ready = false, agent_ready = false, revision = revision + 1
 WHERE id = $7 AND student_id = $8 AND revision = $9 AND stop_intent_id IS NULL
     AND status IN ('scheduled','in_progress')
@@ -65,6 +69,21 @@ func (q *Queries) BindVoice(ctx context.Context, arg BindVoiceParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const confirmCommand = `-- name: ConfirmCommand :exec
+UPDATE core.lessons SET voice_command = NULL, command_id = NULL
+WHERE id = $1 AND command_id = $2
+`
+
+type ConfirmCommandParams struct {
+	ID        string
+	CommandID sql.NullString
+}
+
+func (q *Queries) ConfirmCommand(ctx context.Context, arg ConfirmCommandParams) error {
+	_, err := q.db.ExecContext(ctx, confirmCommand, arg.ID, arg.CommandID)
+	return err
 }
 
 const confirmDispatch = `-- name: ConfirmDispatch :execrows
@@ -120,6 +139,22 @@ func (q *Queries) CreateTrial(ctx context.Context, arg CreateTrialParams) (strin
 	return id, err
 }
 
+const lockLesson = `-- name: LockLesson :one
+SELECT id FROM core.lessons WHERE id = $1 AND student_id = $2 FOR UPDATE
+`
+
+type LockLessonParams struct {
+	ID        string
+	StudentID string
+}
+
+func (q *Queries) LockLesson(ctx context.Context, arg LockLessonParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, lockLesson, arg.ID, arg.StudentID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockVoiceAdmission = `-- name: LockVoiceAdmission :exec
 SELECT pg_advisory_lock(hashtextextended('voice:' || $1::text, 0))
 `
@@ -127,6 +162,54 @@ SELECT pg_advisory_lock(hashtextextended('voice:' || $1::text, 0))
 func (q *Queries) LockVoiceAdmission(ctx context.Context, studentID string) error {
 	_, err := q.db.ExecContext(ctx, lockVoiceAdmission, studentID)
 	return err
+}
+
+const pendingCommands = `-- name: PendingCommands :many
+SELECT id, student_id, voice_session_id, connection_epoch, room_name, voice_command, command_id, recovery_deadline
+FROM core.lessons WHERE voice_command IS NOT NULL
+`
+
+type PendingCommandsRow struct {
+	ID               string
+	StudentID        string
+	VoiceSessionID   sql.NullString
+	ConnectionEpoch  int64
+	RoomName         sql.NullString
+	VoiceCommand     sql.NullString
+	CommandID        sql.NullString
+	RecoveryDeadline sql.NullTime
+}
+
+func (q *Queries) PendingCommands(ctx context.Context) ([]PendingCommandsRow, error) {
+	rows, err := q.db.QueryContext(ctx, pendingCommands)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingCommandsRow
+	for rows.Next() {
+		var i PendingCommandsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StudentID,
+			&i.VoiceSessionID,
+			&i.ConnectionEpoch,
+			&i.RoomName,
+			&i.VoiceCommand,
+			&i.CommandID,
+			&i.RecoveryDeadline,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const readCurrentTrial = `-- name: ReadCurrentTrial :one
@@ -158,7 +241,7 @@ func (q *Queries) ReadCurrentTrial(ctx context.Context, studentID string) (ReadC
 }
 
 const readJoin = `-- name: ReadJoin :one
-SELECT lesson_id, idempotency_key, request_id, intent, connection_epoch FROM core.lesson_joins WHERE lesson_id = $1 AND idempotency_key = $2
+SELECT lesson_id, idempotency_key, request_id, intent, connection_epoch, requested_at FROM core.lesson_joins WHERE lesson_id = $1 AND idempotency_key = $2
 `
 
 type ReadJoinParams struct {
@@ -175,6 +258,7 @@ func (q *Queries) ReadJoin(ctx context.Context, arg ReadJoinParams) (CoreLessonJ
 		&i.RequestID,
 		&i.Intent,
 		&i.ConnectionEpoch,
+		&i.RequestedAt,
 	)
 	return i, err
 }
@@ -209,7 +293,7 @@ func (q *Queries) ReadTrialOperation(ctx context.Context, operationID string) (R
 }
 
 const readVoiceLesson = `-- name: ReadVoiceLesson :one
-SELECT l.id, l.student_id, l.lesson_type, l.status, l.starts_at, l.timezone, l.duration_minutes, l.started_at, l.revision, l.voice_session_id, l.connection_epoch, l.conversation_id, l.workflow_instance_id, l.room_name, l.participant_identity, l.dispatch_id, l.join_request_id, l.client_ready, l.agent_ready, l.recovery_deadline, l.stop_intent_id, l.stop_accepted_at,
+SELECT l.id, l.student_id, l.lesson_type, l.status, l.starts_at, l.timezone, l.duration_minutes, l.started_at, l.revision, l.voice_session_id, l.connection_epoch, l.conversation_id, l.workflow_instance_id, l.room_name, l.participant_identity, l.dispatch_id, l.join_request_id, l.client_ready, l.agent_ready, l.recovery_deadline, l.stop_intent_id, l.stop_accepted_at, l.startup_deadline, l.voice_command, l.command_id, l.ended_at, l.duration_seconds, l.result_id, l.voice_result,
     EXISTS (SELECT 1 FROM core.lessons other
             WHERE other.student_id = l.student_id AND other.id <> l.id
               AND (other.status = 'in_progress' OR (other.status = 'scheduled' AND other.voice_session_id IS NOT NULL))) AS busy,
@@ -250,6 +334,13 @@ type ReadVoiceLessonRow struct {
 	RecoveryDeadline    sql.NullTime
 	StopIntentID        sql.NullString
 	StopAcceptedAt      sql.NullTime
+	StartupDeadline     sql.NullTime
+	VoiceCommand        sql.NullString
+	CommandID           sql.NullString
+	EndedAt             sql.NullTime
+	DurationSeconds     sql.NullInt64
+	ResultID            sql.NullString
+	VoiceResult         pqtype.NullRawMessage
 	Busy                bool
 	Bound               bool
 	Joined              bool
@@ -281,6 +372,13 @@ func (q *Queries) ReadVoiceLesson(ctx context.Context, arg ReadVoiceLessonParams
 		&i.RecoveryDeadline,
 		&i.StopIntentID,
 		&i.StopAcceptedAt,
+		&i.StartupDeadline,
+		&i.VoiceCommand,
+		&i.CommandID,
+		&i.EndedAt,
+		&i.DurationSeconds,
+		&i.ResultID,
+		&i.VoiceResult,
 		&i.Busy,
 		&i.Bound,
 		&i.Joined,
@@ -331,6 +429,80 @@ func (q *Queries) RecordTrial(ctx context.Context, arg RecordTrialParams) (int64
 	return result.RowsAffected()
 }
 
+const recordVoiceOperation = `-- name: RecordVoiceOperation :exec
+INSERT INTO core.voice_operations (lesson_id, source, operation_id, voice_session_id, connection_epoch, value)
+VALUES ($1,$2,$3,$4,$5,$6)
+`
+
+type RecordVoiceOperationParams struct {
+	LessonID        string
+	Source          string
+	OperationID     string
+	VoiceSessionID  string
+	ConnectionEpoch int64
+	Value           string
+}
+
+func (q *Queries) RecordVoiceOperation(ctx context.Context, arg RecordVoiceOperationParams) error {
+	_, err := q.db.ExecContext(ctx, recordVoiceOperation,
+		arg.LessonID,
+		arg.Source,
+		arg.OperationID,
+		arg.VoiceSessionID,
+		arg.ConnectionEpoch,
+		arg.Value,
+	)
+	return err
+}
+
+const saveVoiceState = `-- name: SaveVoiceState :exec
+UPDATE core.lessons SET
+    status = $2, started_at = $3, connection_epoch = $4, client_ready = $5, agent_ready = $6,
+    recovery_deadline = $7, stop_intent_id = $8, stop_accepted_at = $9,
+    voice_command = $10, command_id = $11, ended_at = $12, duration_seconds = $13,
+    result_id = $14, voice_result = $15, revision = revision + 1
+WHERE id = $1
+`
+
+type SaveVoiceStateParams struct {
+	ID               string
+	Status           string
+	StartedAt        sql.NullTime
+	ConnectionEpoch  int64
+	ClientReady      bool
+	AgentReady       bool
+	RecoveryDeadline sql.NullTime
+	StopIntentID     sql.NullString
+	StopAcceptedAt   sql.NullTime
+	VoiceCommand     sql.NullString
+	CommandID        sql.NullString
+	EndedAt          sql.NullTime
+	DurationSeconds  sql.NullInt64
+	ResultID         sql.NullString
+	VoiceResult      pqtype.NullRawMessage
+}
+
+func (q *Queries) SaveVoiceState(ctx context.Context, arg SaveVoiceStateParams) error {
+	_, err := q.db.ExecContext(ctx, saveVoiceState,
+		arg.ID,
+		arg.Status,
+		arg.StartedAt,
+		arg.ConnectionEpoch,
+		arg.ClientReady,
+		arg.AgentReady,
+		arg.RecoveryDeadline,
+		arg.StopIntentID,
+		arg.StopAcceptedAt,
+		arg.VoiceCommand,
+		arg.CommandID,
+		arg.EndedAt,
+		arg.DurationSeconds,
+		arg.ResultID,
+		arg.VoiceResult,
+	)
+	return err
+}
+
 const trialConflicts = `-- name: TrialConflicts :one
 SELECT
     EXISTS (SELECT 1 FROM core.lessons l
@@ -369,4 +541,28 @@ func (q *Queries) UnlockVoiceAdmission(ctx context.Context, studentID string) (b
 	var released bool
 	err := row.Scan(&released)
 	return released, err
+}
+
+const voiceOperation = `-- name: VoiceOperation :one
+SELECT voice_session_id, connection_epoch, value FROM core.voice_operations
+WHERE lesson_id = $1 AND source = $2 AND operation_id = $3
+`
+
+type VoiceOperationParams struct {
+	LessonID    string
+	Source      string
+	OperationID string
+}
+
+type VoiceOperationRow struct {
+	VoiceSessionID  string
+	ConnectionEpoch int64
+	Value           string
+}
+
+func (q *Queries) VoiceOperation(ctx context.Context, arg VoiceOperationParams) (VoiceOperationRow, error) {
+	row := q.db.QueryRowContext(ctx, voiceOperation, arg.LessonID, arg.Source, arg.OperationID)
+	var i VoiceOperationRow
+	err := row.Scan(&i.VoiceSessionID, &i.ConnectionEpoch, &i.Value)
+	return i, err
 }

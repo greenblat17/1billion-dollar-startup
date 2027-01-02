@@ -18,11 +18,11 @@ class WorkerSettings(BaseSettings):
     core_url: str
     agent_to_core_token: SecretStr
     agent_io_timeout: PositiveFloat
-    voice_startup_seconds: PositiveFloat
-    voice_lease_seconds: PositiveFloat
-    voice_renew_seconds: PositiveFloat
-    voice_poll_seconds: PositiveFloat
-    voice_hard_cap_seconds: PositiveFloat
+    voice_startup_seconds: PositiveFloat = 30
+    voice_lease_seconds: PositiveFloat = 30
+    voice_renew_seconds: PositiveFloat = 10
+    voice_poll_seconds: PositiveFloat = 0.15
+    voice_hard_cap_seconds: PositiveFloat = 1500
 
     @model_validator(mode="after")
     def check_worker(self) -> Self:

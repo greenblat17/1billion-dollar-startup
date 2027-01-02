@@ -60,6 +60,8 @@ VALUES ($1, $2, $3, $4) RETURNING request_id;
 -- name: BindVoice :execrows
 UPDATE core.lessons SET voice_session_id = $1, connection_epoch = $2, conversation_id = $3,
     workflow_instance_id = $4, room_name = $5, participant_identity = $6,
+    startup_deadline = coalesce(startup_deadline, (SELECT requested_at + interval '30 seconds'
+        FROM core.lesson_joins WHERE request_id = $10)),
     join_request_id = $10, client_ready = false, agent_ready = false, revision = revision + 1
 WHERE id = $7 AND student_id = $8 AND revision = $9 AND stop_intent_id IS NULL
     AND status IN ('scheduled','in_progress');
@@ -73,3 +75,30 @@ WHERE id = $2 AND student_id = $3 AND connection_epoch = $4
 -- name: BindLogin :exec
 INSERT INTO core.lesson_logins (lesson_id, student_id, fingerprint)
 VALUES ($1, $2, $3) ON CONFLICT DO NOTHING;
+
+-- name: LockLesson :one
+SELECT id FROM core.lessons WHERE id = $1 AND student_id = $2 FOR UPDATE;
+
+-- name: VoiceOperation :one
+SELECT voice_session_id, connection_epoch, value FROM core.voice_operations
+WHERE lesson_id = $1 AND source = $2 AND operation_id = $3;
+
+-- name: RecordVoiceOperation :exec
+INSERT INTO core.voice_operations (lesson_id, source, operation_id, voice_session_id, connection_epoch, value)
+VALUES ($1,$2,$3,$4,$5,$6);
+
+-- name: SaveVoiceState :exec
+UPDATE core.lessons SET
+    status = $2, started_at = $3, connection_epoch = $4, client_ready = $5, agent_ready = $6,
+    recovery_deadline = $7, stop_intent_id = $8, stop_accepted_at = $9,
+    voice_command = $10, command_id = $11, ended_at = $12, duration_seconds = $13,
+    result_id = $14, voice_result = $15, revision = revision + 1
+WHERE id = $1;
+
+-- name: PendingCommands :many
+SELECT id, student_id, voice_session_id, connection_epoch, room_name, voice_command, command_id, recovery_deadline
+FROM core.lessons WHERE voice_command IS NOT NULL;
+
+-- name: ConfirmCommand :exec
+UPDATE core.lessons SET voice_command = NULL, command_id = NULL
+WHERE id = $1 AND command_id = $2;

@@ -7,8 +7,12 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sqlc-dev/pqtype"
+
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/dto"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/entity"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/repository/generated"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/db"
 	students "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 )
 
@@ -36,6 +40,9 @@ func (p *Postgres) WithAdmission(ctx context.Context, student students.StudentID
 }
 
 func (p *Postgres) voice(ctx context.Context) *generated.Queries {
+	if tx := db.Transaction(ctx, p.pool); tx != nil {
+		return generated.New(tx)
+	}
 	if q, ok := ctx.Value(admissionConnection).(*generated.Queries); ok {
 		return q
 	}
@@ -69,6 +76,8 @@ func (p *Postgres) VoiceLesson(ctx context.Context, student students.StudentID, 
 		DispatchID: r.DispatchID.String, JoinRequestID: r.JoinRequestID.String,
 		ClientReady: r.ClientReady, AgentReady: r.AgentReady, RecoveryDeadline: utc(r.RecoveryDeadline),
 		StopIntentID: r.StopIntentID.String, StopAcceptedAt: r.StopAcceptedAt.Time.UTC(),
+		StartupDeadline: utc(r.StartupDeadline), EndedAt: utc(r.EndedAt), DurationSeconds: int(r.DurationSeconds.Int64),
+		Command: r.VoiceCommand.String, CommandID: r.CommandID.String, ResultID: r.ResultID.String, Result: r.VoiceResult.RawMessage,
 		Busy: r.Busy, Bound: r.Bound, Joined: r.Joined,
 	}, nil
 }
@@ -115,4 +124,65 @@ func (p *Postgres) ConfirmDispatch(ctx context.Context, student students.Student
 		return entity.Stale
 	}
 	return q.BindLogin(ctx, generated.BindLoginParams{LessonID: string(l.ID), StudentID: string(student), Fingerprint: fingerprint})
+}
+
+func (p *Postgres) LockLesson(ctx context.Context, student students.StudentID, lesson entity.LessonID) error {
+	_, err := p.voice(ctx).LockLesson(ctx, generated.LockLessonParams{ID: string(lesson), StudentID: string(student)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.Missing
+	}
+	return err
+}
+
+func (p *Postgres) RecordSignal(ctx context.Context, lesson entity.LessonID, op entity.VoiceOperation) (bool, error) {
+	q := p.voice(ctx)
+	previous, err := q.VoiceOperation(ctx, generated.VoiceOperationParams{LessonID: string(lesson), Source: op.Source, OperationID: op.Key})
+	if err == nil {
+		if previous.VoiceSessionID != string(op.Session) || previous.ConnectionEpoch != op.Epoch || previous.Value != op.Value {
+			return false, entity.KeyConflict
+		}
+		return true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	return false, q.RecordVoiceOperation(ctx, generated.RecordVoiceOperationParams{
+		LessonID: string(lesson), Source: op.Source, OperationID: op.Key, VoiceSessionID: string(op.Session), ConnectionEpoch: op.Epoch, Value: op.Value,
+	})
+}
+
+func optional(value string) sql.NullString { return sql.NullString{String: value, Valid: value != ""} }
+func timestamp(value *time.Time) sql.NullTime {
+	if value == nil {
+		return sql.NullTime{}
+	}
+	return sql.NullTime{Time: *value, Valid: !value.IsZero()}
+}
+
+func (p *Postgres) SaveVoice(ctx context.Context, l entity.VoiceLesson) error {
+	return p.voice(ctx).SaveVoiceState(ctx, generated.SaveVoiceStateParams{
+		ID: string(l.ID), Status: l.Status, StartedAt: timestamp(l.StartedAt), ConnectionEpoch: l.Epoch,
+		ClientReady: l.ClientReady, AgentReady: l.AgentReady, RecoveryDeadline: timestamp(l.RecoveryDeadline),
+		StopIntentID: optional(l.StopIntentID), StopAcceptedAt: timestamp(&l.StopAcceptedAt),
+		VoiceCommand: optional(l.Command), CommandID: optional(l.CommandID),
+		EndedAt: timestamp(l.EndedAt), DurationSeconds: sql.NullInt64{Int64: int64(l.DurationSeconds), Valid: l.EndedAt != nil},
+		ResultID: optional(l.ResultID), VoiceResult: pqtype.NullRawMessage{RawMessage: l.Result, Valid: l.Result != nil},
+	})
+}
+
+func (p *Postgres) PendingCommands(ctx context.Context) ([]dto.VoiceCommand, error) {
+	rows, err := p.voice(ctx).PendingCommands(ctx)
+	if err != nil {
+		return nil, err
+	}
+	commands := make([]dto.VoiceCommand, 0, len(rows))
+	for _, r := range rows {
+		commands = append(commands, dto.VoiceCommand{ID: r.CommandID.String, Action: r.VoiceCommand.String, Student: students.StudentID(r.StudentID),
+			Lesson: entity.LessonID(r.ID), Deadline: utc(r.RecoveryDeadline), Reservation: entity.Reservation{Session: entity.VoiceSessionID(r.VoiceSessionID.String), Epoch: r.ConnectionEpoch, Room: r.RoomName.String}})
+	}
+	return commands, nil
+}
+
+func (p *Postgres) ConfirmCommand(ctx context.Context, c dto.VoiceCommand) error {
+	return p.voice(ctx).ConfirmCommand(ctx, generated.ConfirmCommandParams{ID: string(c.Lesson), CommandID: present(c.ID)})
 }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/dto"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/entity"
@@ -39,7 +40,7 @@ func (c *Client) Prepare(ctx context.Context, student students.StudentID, l enti
 		return entity.Reservation{}, err
 	}
 	var r dto.Reservation
-	if err := c.call(ctx, student, "", body, &r); err != nil {
+	if err := c.call(ctx, student, "", body, &r, http.StatusOK); err != nil {
 		return entity.Reservation{}, err
 	}
 	if r.RequestID != op.RequestID || r.Session == "" || r.Epoch != op.Epoch ||
@@ -54,7 +55,7 @@ func (c *Client) Prepare(ctx context.Context, student students.StudentID, l enti
 
 func (c *Client) Session(ctx context.Context, student students.StudentID, l entity.VoiceLesson) (*entity.Timer, error) {
 	var s dto.Session
-	if err := c.call(ctx, student, "/"+url.PathEscape(string(l.Session)), nil, &s); err != nil {
+	if err := c.call(ctx, student, "/"+url.PathEscape(string(l.Session)), nil, &s, http.StatusOK); err != nil {
 		return nil, err
 	}
 	if s.Session != l.Session || s.Lesson != l.ID || s.Conversation != l.Conversation || s.Epoch != l.Epoch ||
@@ -66,10 +67,13 @@ func (c *Client) Session(ctx context.Context, student students.StudentID, l enti
 	if t == nil || t.ElapsedMS == nil || *t.ElapsedMS < 0 || t.Running == nil || t.AsOf.IsZero() {
 		return nil, nil
 	}
+	if age := time.Since(t.AsOf); age < 0 || age > 3*time.Second {
+		return nil, nil
+	}
 	return &entity.Timer{ElapsedMS: *t.ElapsedMS, Running: *t.Running, AsOf: t.AsOf.UTC()}, nil
 }
 
-func (c *Client) call(ctx context.Context, student students.StudentID, path string, body []byte, out any) error {
+func (c *Client) call(ctx context.Context, student students.StudentID, path string, body []byte, out any, expected int) error {
 	method := http.MethodPost
 	if body == nil {
 		method = http.MethodGet
@@ -90,7 +94,7 @@ func (c *Client) call(ctx context.Context, student students.StudentID, path stri
 	switch resp.StatusCode {
 	case http.StatusConflict:
 		return entity.Active
-	case http.StatusOK:
+	case expected:
 		dec := json.NewDecoder(resp.Body)
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(out); err == nil && dec.Decode(new(any)) == io.EOF {
@@ -98,4 +102,30 @@ func (c *Client) call(ctx context.Context, student students.StudentID, path stri
 		}
 	}
 	return errors.New("voice request to Agent failed")
+}
+
+func (c *Client) Command(ctx context.Context, cmd dto.VoiceCommand) error {
+	in := dto.Control{Lesson: cmd.Lesson, Operation: cmd.ID}
+	action, status := "/control", http.StatusOK
+	if cmd.Action == "user_end" {
+		action, status = "/end", http.StatusAccepted
+		in.Reason = cmd.Action
+	} else {
+		in.Action, in.Epoch = cmd.Action, cmd.Epoch
+		if cmd.Action == "reset" {
+			in.Deadline = cmd.Deadline
+		}
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	var ack dto.CommandAck
+	if err := c.call(ctx, cmd.Student, "/"+url.PathEscape(string(cmd.Session))+action, body, &ack, status); err != nil {
+		return err
+	}
+	if ack.Operation != cmd.ID {
+		return errors.New("unexpected Agent command acknowledgement")
+	}
+	return nil
 }

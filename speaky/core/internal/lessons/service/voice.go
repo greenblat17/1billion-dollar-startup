@@ -5,12 +5,18 @@ import (
 	"errors"
 	"time"
 
+	voiceDTO "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/dto"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/entity"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/dto"
 	students "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/students/entity"
 )
 
 type VoiceRepository interface {
+	LockLesson(context.Context, students.StudentID, entity.LessonID) error
+	RecordSignal(context.Context, entity.LessonID, entity.VoiceOperation) (bool, error)
+	SaveVoice(context.Context, entity.VoiceLesson) error
+	PendingCommands(context.Context) ([]voiceDTO.VoiceCommand, error)
+	ConfirmCommand(context.Context, voiceDTO.VoiceCommand) error
 	WithAdmission(context.Context, students.StudentID, func(context.Context) error) error
 	VoiceLesson(context.Context, students.StudentID, entity.LessonID, []byte) (entity.VoiceLesson, error)
 	JoinAttempt(context.Context, entity.LessonID, string) (entity.Attempt, error)
@@ -20,17 +26,21 @@ type VoiceRepository interface {
 }
 
 type VoiceAgent interface {
+	Command(context.Context, voiceDTO.VoiceCommand) error
 	Prepare(context.Context, students.StudentID, entity.VoiceLesson, entity.Attempt) (entity.Reservation, error)
 	Session(context.Context, students.StudentID, entity.VoiceLesson) (*entity.Timer, error)
 }
 
 type Rooms interface {
+	Close(context.Context, string) error
 	Dispatch(context.Context, entity.Reservation, string) (string, error)
 	Token(entity.Reservation) (string, error)
 }
 
 type Voice struct {
+	Tx       TransactionManager
 	Students interface {
+		LockExecution(context.Context, students.StudentID) (students.Execution, error)
 		ResolveStudent(context.Context, dto.TelegramUpdate) (students.StudentID, error)
 	}
 	Repo  VoiceRepository
@@ -61,7 +71,7 @@ func (v *Voice) Snapshot(ctx context.Context, login entity.Login, id entity.Less
 		return entity.VoiceLesson{}, err
 	}
 	l, err := v.read(ctx, student, login, id)
-	if err == nil && l.Status == "in_progress" && l.Session != "" {
+	if err == nil && l.Status == "in_progress" && l.Session != "" && l.StopIntentID == "" {
 		l.Timer, _ = v.Agent.Session(ctx, student, l)
 	}
 	return l, err

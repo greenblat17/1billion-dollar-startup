@@ -47,7 +47,7 @@ func (c *Client) Dispatch(ctx context.Context, r entity.Reservation, known strin
 		if known != "" {
 			return "", entity.Stale
 		}
-		if _, err := c.api.Room().CreateRoom(ctx, &livekit.CreateRoomRequest{Name: r.Room}); err != nil {
+		if _, err := c.api.Room().CreateRoom(ctx, &livekit.CreateRoomRequest{Name: r.Room, DepartureTimeout: 90}); err != nil {
 			return "", err
 		}
 	}
@@ -105,4 +105,13 @@ func (c *Client) Token(r entity.Reservation) (string, error) {
 	g.SetCanPublishSources([]livekit.TrackSource{livekit.TrackSource_MICROPHONE})
 	g.SetCanPublishData(false)
 	return auth.NewAccessToken(c.key, c.secret).SetIdentity(r.Participant).SetVideoGrant(g).SetValidFor(5 * time.Minute).ToJWT()
+}
+
+func (c *Client) Close(ctx context.Context, room string) error {
+	list, err := c.api.Room().ListRooms(ctx, &livekit.ListRoomsRequest{Names: []string{room}})
+	if err != nil || len(list.Rooms) == 0 {
+		return err
+	}
+	_, err = c.api.Room().DeleteRoom(ctx, &livekit.DeleteRoomRequest{Room: room})
+	return err
 }

@@ -67,6 +67,7 @@ class VoiceJob:
     trace: str
     execution_epoch: int
     startup_deadline: datetime
+    lesson_type: str = "trial"
 
 
 @dataclass(frozen=True)
@@ -83,3 +84,31 @@ class Session:
     started_at: datetime | None
     permitted: bool
     recovery_deadline: datetime | None
+
+
+@dataclass(frozen=True)
+class VoiceMessage:
+    message_id: str
+    role: str
+    text: str
+    interrupted: bool
+    occurred_at: datetime
+
+
+@dataclass(frozen=True)
+class VoiceHistory:
+    job: VoiceJob
+    reason: str
+    messages: tuple[VoiceMessage, ...]
+
+
+@dataclass(frozen=True)
+class VoiceResult:
+    session_id: UUID
+    student: StudentID
+    trace: str
+    lesson_id: str
+    conversation_id: UUID
+    termination_reason: str
+    duration_seconds: int
+    started: bool

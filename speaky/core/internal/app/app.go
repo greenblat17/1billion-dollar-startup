@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"sync"
 
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/db"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/health"
@@ -58,9 +59,16 @@ func runAPI(ctx context.Context, pool *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	voice, err := deps.newVoiceServer()
+	voice, handler, err := deps.newVoiceServer()
 	if err != nil {
 		return err
+	}
+	if handler != nil {
+		work, cancel := context.WithCancel(ctx)
+		var workers sync.WaitGroup
+		workers.Go(func() { handler.Service.Deliver(work, handler.Timeout) })
+		defer workers.Wait()
+		defer cancel()
 	}
 	ready := health.Router(func(ctx context.Context) error { return migrations.CheckReady(ctx, pool) })
 	return httpserver.Serve(ctx, ready, private, voice)

@@ -16,6 +16,7 @@ from speaky_agent.domain.voice import (
     Stop,
     VoiceConflict,
     VoiceJob,
+    VoiceResult,
 )
 
 from .admission import lock_student
@@ -30,7 +31,8 @@ async def _session(
             """SELECT id AS voice_session_id, lesson_id, conversation_id, connection_epoch,
                       agent_ready, CASE WHEN expired THEN 'failed' ELSE status END AS status,
                       CASE WHEN expired THEN 'startup_failure' ELSE termination_reason END AS termination_reason,
-                      elapsed_ms, as_of, started_at,
+                      elapsed_ms, CASE WHEN started_at IS NOT NULL AND status='connecting'
+                                       THEN clock_timestamp() ELSE as_of END AS as_of, started_at,
                       permitted, recovery_deadline
                FROM (SELECT *, status='initializing' AND startup_deadline<=clock_timestamp() AS expired
                      FROM agent.voice_sessions WHERE student_id=%s AND id=%s FOR UPDATE) AS reservation""",
@@ -205,6 +207,10 @@ class PostgresVoice:
                         command.recovery_deadline,
                     )
             else:
+                if state.recovery_deadline and state.recovery_deadline <= datetime.now(
+                    UTC
+                ):
+                    raise VoiceConflict()
                 if command.connection_epoch != state.connection_epoch:
                     raise VoiceConflict()
                 if not state.agent_ready or (command.action == "permit_resume") != (
@@ -212,7 +218,9 @@ class PostgresVoice:
                 ):
                     raise VoiceConflict("NOT_READY")
                 await db.execute(
-                    "UPDATE agent.voice_sessions SET permitted=true WHERE id=%s",
+                    """UPDATE agent.voice_sessions SET permitted=true,
+                           start_epoch=CASE WHEN started_at IS NULL THEN connection_epoch ELSE start_epoch END
+                       WHERE id=%s""",
                     (session_id,),
                 )
 
@@ -229,7 +237,7 @@ class PostgresVoice:
         async with self.database.transaction() as db:
             row = await (
                 await db.execute(
-                    """SELECT student_id,lesson_id,conversation_id,correlation_id,startup_deadline
+                    """SELECT student_id,lesson_id,conversation_id,correlation_id,startup_deadline,lesson_type
                    FROM agent.voice_sessions WHERE id=%s AND connection_epoch=%s
                      AND status='initializing' AND startup_deadline>clock_timestamp()""",
                     (binding.voice_session_id, binding.connection_epoch),
@@ -237,7 +245,7 @@ class PostgresVoice:
             ).fetchone()
             if row is None:
                 raise VoiceConflict()
-            student, lesson, conversation, trace, deadline = row
+            student, lesson, conversation, trace, deadline, kind = row
             await lock_student(db, student)
             busy = await db.execute(
                 "SELECT 1 FROM agent.text_turns WHERE student_id=%s AND status='running'",
@@ -254,24 +262,44 @@ class PostgresVoice:
             ).fetchone()
             assert epoch is not None
             claimed = await db.execute(
-                """UPDATE agent.voice_sessions SET status='connecting',execution_epoch=%s
+                """UPDATE agent.voice_sessions SET status='connecting',execution_epoch=%s,lease_expires_at=startup_deadline
                    WHERE id=%s AND status='initializing' AND startup_deadline>clock_timestamp()""",
                 (epoch[0], binding.voice_session_id),
             )
             if claimed.rowcount != 1:
                 raise VoiceConflict()
             return VoiceJob(
-                binding, student, lesson, conversation, trace, epoch[0], deadline
+                binding, student, lesson, conversation, trace, epoch[0], deadline, kind
             )
 
     async def ready(self, job: VoiceJob, epoch: int, ready: bool) -> bool:
         async with self.database.transaction() as db:
             changed = await db.execute(
                 """UPDATE agent.voice_sessions SET agent_ready=%s, permitted=false,status='connecting'
-                   WHERE id=%s AND execution_epoch=%s AND connection_epoch=%s AND termination_reason IS NULL""",
+                   WHERE id=%s AND execution_epoch=%s AND connection_epoch=%s AND termination_reason IS NULL
+                     AND lease_expires_at > clock_timestamp()""",
                 (ready, job.binding.voice_session_id, job.execution_epoch, epoch),
             )
             return changed.rowcount == 1
+
+    async def lease(self, job: VoiceJob, until: datetime) -> None:
+        async with self.database.transaction() as db:
+            changed = await db.execute(
+                """UPDATE agent.voice_sessions SET lease_expires_at=%s
+                   WHERE id=%s AND execution_epoch=%s AND termination_reason IS NULL
+                     AND lease_expires_at > clock_timestamp()""",
+                (until, job.binding.voice_session_id, job.execution_epoch),
+            )
+            if not changed.rowcount:
+                raise VoiceConflict()
+
+    async def acknowledge(self, job: VoiceJob, started_at: datetime) -> None:
+        async with self.database.transaction() as db:
+            await db.execute(
+                """UPDATE agent.voice_sessions SET started_at=coalesce(started_at,%s)
+                   WHERE id=%s AND execution_epoch=%s AND status NOT IN ('completed','failed')""",
+                (started_at, job.binding.voice_session_id, job.execution_epoch),
+            )
 
     async def activate(self, job: VoiceJob, epoch: int, started_at: datetime) -> bool:
         async with self.database.transaction() as db:
@@ -279,6 +307,7 @@ class PostgresVoice:
                 """UPDATE agent.voice_sessions SET status='active',started_at=coalesce(started_at,%s),
                           as_of=clock_timestamp(),recovery_deadline=NULL
                    WHERE id=%s AND execution_epoch=%s AND connection_epoch=%s AND permitted
+                     AND lease_expires_at > clock_timestamp()
                      AND status='connecting' AND (recovery_deadline IS NULL OR recovery_deadline>clock_timestamp())""",
                 (started_at, job.binding.voice_session_id, job.execution_epoch, epoch),
             )
@@ -288,7 +317,8 @@ class PostgresVoice:
         async with self.database.transaction() as db:
             changed = await db.execute(
                 """UPDATE agent.voice_sessions SET elapsed_ms=%s,as_of=clock_timestamp()
-                   WHERE id=%s AND execution_epoch=%s AND connection_epoch=%s AND status='active'""",
+                   WHERE id=%s AND execution_epoch=%s AND connection_epoch=%s AND status='active'
+                     AND lease_expires_at > clock_timestamp()""",
                 (elapsed_ms, job.binding.voice_session_id, job.execution_epoch, epoch),
             )
             return changed.rowcount == 1
@@ -303,4 +333,53 @@ class PostgresVoice:
                             ELSE %s END)
                    WHERE id=%s AND execution_epoch=%s AND status NOT IN ('completed','failed')""",
                 (reason, reason, job.binding.voice_session_id, job.execution_epoch),
+            )
+
+    async def unconfirmed_start(self, job: VoiceJob) -> int | None:
+        async with self.database.transaction() as db:
+            row = await (
+                await db.execute(
+                    """SELECT start_epoch FROM agent.voice_sessions
+                   WHERE id=%s AND execution_epoch=%s AND started_at IS NULL""",
+                    (job.binding.voice_session_id, job.execution_epoch),
+                )
+            ).fetchone()
+            return row[0] if row else None
+
+    async def expired(self) -> list[VoiceJob]:
+        async with self.database.transaction() as db:
+            await db.execute(
+                """UPDATE agent.voice_sessions SET status='failed', termination_reason='startup_failure'
+                   WHERE status='initializing' AND startup_deadline <= clock_timestamp()"""
+            )
+            rows = await db.execute(
+                """SELECT id,connection_epoch,student_id,lesson_id,conversation_id,correlation_id,
+                          execution_epoch,startup_deadline,lesson_type
+                   FROM agent.voice_sessions
+                   WHERE execution_epoch IS NOT NULL AND status NOT IN ('completed','failed')
+                     AND coalesce(lease_expires_at,startup_deadline) <= clock_timestamp()"""
+            )
+            return [
+                VoiceJob(Binding(sid, epoch), *fields)
+                async for sid, epoch, *fields in rows
+            ]
+
+    async def pending_results(self) -> list[VoiceResult]:
+        async with self.database.transaction() as db:
+            async with db.cursor(row_factory=class_row(VoiceResult)) as cursor:
+                await cursor.execute(
+                    """SELECT id AS session_id,student_id AS student,correlation_id AS trace,
+                              lesson_id,conversation_id,termination_reason,
+                              elapsed_ms/1000 AS duration_seconds, started_at IS NOT NULL AS started
+                       FROM agent.voice_sessions WHERE status IN ('completed','failed')
+                         AND result_delivered_at IS NULL"""
+                )
+                return await cursor.fetchall()
+
+    async def delivered(self, session_id: UUID) -> None:
+        async with self.database.transaction() as db:
+            await db.execute(
+                """UPDATE agent.voice_sessions SET result_delivered_at=clock_timestamp()
+                   WHERE id=%s AND result_delivered_at IS NULL""",
+                (session_id,),
             )

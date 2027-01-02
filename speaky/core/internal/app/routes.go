@@ -6,6 +6,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	voice "github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/handlers"
+	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/handlers/voiceapi/internalapi"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/repository"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/lessons/service"
 	"github.com/greenblat17/1billion-dollar-startup/speaky/core/internal/platform/auth"
@@ -24,6 +26,8 @@ func (d *Dependencies) NewAgentRoutes(token string, timeout time.Duration) (http
 	}
 	router := chi.NewRouter()
 	router.Use(handlers.ResponseHeaders, auth.Bearer(token, handlers.Unauthenticated))
+	callbacks := &voice.Voice{Service: &service.Voice{Students: d.Students, Repo: repository.NewPostgres(d.pool, nil), Tx: d.tx}, Timeout: timeout}
+	internalapi.HandlerWithOptions(callbacks, internalapi.ChiServerOptions{BaseRouter: router, ErrorHandlerFunc: handlers.InvalidRequest})
 	return studentapi.HandlerWithOptions(handler, studentapi.ChiServerOptions{
 		BaseRouter:       router,
 		ErrorHandlerFunc: handlers.InvalidRequest,

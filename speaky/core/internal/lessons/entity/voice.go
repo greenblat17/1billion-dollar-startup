@@ -54,13 +54,17 @@ type VoiceLesson struct {
 	StartedAt               *time.Time
 	Revision                int64
 	Reservation
-	DispatchID, JoinRequestID string
-	ClientReady, AgentReady   bool
-	RecoveryDeadline          *time.Time
-	StopIntentID              string
-	StopAcceptedAt            time.Time
-	Busy, Joined, Bound       bool
-	Timer                     *Timer
+	DispatchID, JoinRequestID    string
+	ClientReady, AgentReady      bool
+	RecoveryDeadline             *time.Time
+	StopIntentID                 string
+	StopAcceptedAt               time.Time
+	Busy, Joined, Bound          bool
+	Timer                        *Timer
+	StartupDeadline, EndedAt     *time.Time
+	Command, CommandID, ResultID string
+	Result                       []byte
+	DurationSeconds              int
 }
 
 func (l VoiceLesson) OpensAt() time.Time  { return l.ScheduledAt.Add(-5 * time.Minute) }
