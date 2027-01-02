@@ -40,6 +40,9 @@ uv run --locked pytest -v tests/unit/test_profile.py tests/integration/test_prof
 
 ## Запись и подтверждение пробного урока
 
+Для проверки записи через Bot API выполни [семейный сценарий и вход из подтверждения](voice.md#вход-из-подтверждения).
+В нём работают Core и Agent. Ответы Telegram и модели заданы локально.
+
 Для [TG-30](https://app.notion.com/p/445045c3d57681089c2dc14cadf405aa) запусти из `speaky/agent`
 `uv run --locked pytest -v tests/unit/test_trial.py tests/integration/test_trial.py tests/integration/test_delivery.py`.
 [Интеграционные тесты](../../../../speaky/agent/tests/integration/test_trial.py) используют PostgreSQL,

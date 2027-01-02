@@ -1,6 +1,6 @@
 ---
 name: verify-speaky
-description: "Проверяй текстовый диалог Speaky через Telegram Bot API, когда по AC нужно воспроизвести два хода через Core и Agent, сверить контекст, историю и доставку."
+description: "Проверяй Speaky на работающих сервисах по AC задачи. Выбери диалог Telegram, знакомство, запись Trial, вход в Mini App или звонок LiveKit с восстановлением, End и чтением истории."
 ---
 
 # Проверка Speaky
@@ -13,7 +13,13 @@ description: "Проверяй текстовый диалог Speaky через
 
 ## Launch
 
-Работай из корня чистого checkout проверяемого SHA. Сначала выполни Doctor.
+Работай из корня чистого checkout проверяемого SHA. Повторяй Doctor перед каждым изолированным запуском и после сбоя.
+Для TG-41 открой [проверку звонка](features/voice.md). В ней есть отдельные команды для
+[записи и Mini App](features/voice.md#вход-из-подтверждения), двух запусков
+`VOICE_OUT=… sh speaky/verification/voice/lifecycle.sh -x` и условия внешних проверок.
+Платные вызовы, отправку в Telegram и запись экрана выполняй только с разрешения владельца.
+
+Ниже Launch, Drive, Evidence и Cleanup относятся к текстовому диалогу.
 В одной оболочке создай каталог вне checkout и запусти обычный режим. При ошибке создания каталога остановись.
 
 ```sh
@@ -32,6 +38,7 @@ env -u COMPOSE_COMPATIBILITY uv run --no-project --python 3.12.10 python speaky/
 `export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH" DOCKER_CONTEXT=desktop-linux`.
 
 ```sh
+unset PYTHONOPTIMIZE
 git status --porcelain
 git rev-parse HEAD
 uv --version
@@ -47,7 +54,7 @@ test -w /tmp
 `-addext`, а локальный Docker с Compose v2 видит checkout и временные файлы. Если обязательная зависимость недоступна,
 укажи `BLOCKED`, команду и причину.
 
-Внутри запуска Compose ждёт готовности PostgreSQL, успешной миграции и ответа
+Внутри текстового запуска Compose ждёт готовности PostgreSQL, успешной миграции и ответа
 `/health/ready` от Agent и Core до старта poll и worker. После запуска сверь
 `revision`, `versions`, `resources` и три записи `history` по Evidence.
 Драйвер ждёт историю 60 с после старта. Лимит одной команды Compose — 600 с,
