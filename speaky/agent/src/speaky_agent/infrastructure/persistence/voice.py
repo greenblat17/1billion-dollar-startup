@@ -3,8 +3,9 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import psycopg
-from psycopg.rows import class_row
+from psycopg.rows import class_row, dict_row
 from psycopg.types.json import Jsonb
+from pydantic import TypeAdapter
 
 from speaky_agent.domain.ids import StudentID
 from speaky_agent.domain.voice import (
@@ -14,13 +15,24 @@ from speaky_agent.domain.voice import (
     Reservation,
     Session,
     Stop,
+    TranscriptItem,
     VoiceConflict,
+    VoiceHistory,
     VoiceJob,
+    VoiceMessage,
     VoiceResult,
 )
 
 from .admission import lock_student
 from .database import Database
+
+PAGE_SIZE = 50
+TRANSCRIPT_ITEM = TypeAdapter(TranscriptItem)
+RESULTS = """SELECT id AS session_id,student_id AS student,correlation_id AS trace,
+                    lesson_id,conversation_id,termination_reason,elapsed_ms/1000 AS duration_seconds,
+                    CASE WHEN started_at IS NULL THEN 'before_start' ELSE workflow_stage END AS end_stage,
+                    transcript_to_sequence_no, transcript_complete
+             FROM agent.voice_sessions WHERE status IN ('completed','failed')"""
 
 
 async def _session(
@@ -155,8 +167,8 @@ class PostgresVoice:
         session_id = uuid4()
         await db.execute(
             """INSERT INTO agent.voice_sessions(id,student_id,lesson_id,lesson_type,conversation_id,
-                   workflow_instance_id,correlation_id,connection_epoch,startup_deadline)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s)""",
+                   workflow_instance_id,correlation_id,connection_epoch,startup_deadline,workflow_stage)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s,'conversation')""",
             (
                 session_id,
                 request.student_id,
@@ -323,16 +335,117 @@ class PostgresVoice:
             )
             return changed.rowcount == 1
 
-    async def finish(self, job: VoiceJob, reason: str) -> None:
+    async def append(self, job: VoiceJob, messages: tuple[VoiceMessage, ...]) -> None:
         async with self.database.transaction() as db:
+            session_id = job.binding.voice_session_id
+            row = await (
+                await db.execute(
+                    """SELECT workflow_stage FROM agent.voice_sessions
+                   WHERE id=%s AND student_id=%s AND conversation_id=%s AND execution_epoch=%s
+                     AND started_at IS NOT NULL AND lease_expires_at>clock_timestamp()
+                     AND status IN ('active','connecting','finalizing') FOR UPDATE""",
+                    (session_id, job.student, job.conversation_id, job.execution_epoch),
+                )
+            ).fetchone()
+            if not row:
+                raise VoiceConflict()
+            for item in messages:
+                values = (
+                    session_id,
+                    job.conversation_id,
+                    item.message_id,
+                    item.role,
+                    row[0],
+                    item.text,
+                    item.occurred_at,
+                    item.interrupted,
+                    item.playout,
+                    item.stt,
+                    Jsonb(asdict(item.fluency_evidence)),
+                )
+                inserted = await db.execute(
+                    """INSERT INTO agent.voice_messages
+                       (session_id,conversation_id,message_id,role,workflow_stage,body,occurred_at,
+                        interrupted,playout,stt,fluency_evidence)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       ON CONFLICT (conversation_id,message_id) DO NOTHING""",
+                    values,
+                )
+                if not inserted.rowcount:
+                    same = await db.execute(
+                        """SELECT 1 FROM agent.voice_messages
+                           WHERE (session_id,conversation_id,message_id,role,workflow_stage,body,occurred_at,
+                                  interrupted,playout,stt,fluency_evidence) IS NOT DISTINCT FROM
+                                 (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        values,
+                    )
+                    if not await same.fetchone():
+                        raise VoiceConflict("IDEMPOTENCY_CONFLICT")
+
+    async def finish(
+        self, job: VoiceJob, reason: str, *, flushed: bool = False
+    ) -> None:
+        async with self.database.transaction() as db:
+            state = await _session(db, job.student, job.binding.voice_session_id)
+            if state.status in ("completed", "failed"):
+                return
             await db.execute(
                 """UPDATE agent.voice_sessions SET agent_ready=false, permitted=false,
                    status=CASE WHEN termination_reason='user_end' THEN 'completed' ELSE 'failed' END,
                    termination_reason=coalesce(termination_reason,
                        CASE WHEN started_at IS NOT NULL AND %s='startup_failure' THEN 'worker_failure'
-                            ELSE %s END)
-                   WHERE id=%s AND execution_epoch=%s AND status NOT IN ('completed','failed')""",
-                (reason, reason, job.binding.voice_session_id, job.execution_epoch),
+                            ELSE %s END),
+                   transcript_to_sequence_no=history.cutoff,
+                   transcript_complete=%s AND history.complete AND started_at IS NOT NULL
+                   FROM (SELECT coalesce(max(sequence_no),0) AS cutoff,
+                                coalesce(bool_and(CASE WHEN role='user' THEN stt='final'
+                                     ELSE playout='delivered' AND interrupted IS FALSE END),false) AS complete
+                         FROM agent.voice_messages WHERE conversation_id=%s) history
+                   WHERE id=%s AND execution_epoch=%s AND conversation_id=%s""",
+                (
+                    reason,
+                    reason,
+                    flushed,
+                    job.conversation_id,
+                    job.binding.voice_session_id,
+                    job.execution_epoch,
+                    job.conversation_id,
+                ),
+            )
+
+    async def history(
+        self, student: StudentID, conversation_id: UUID, after: int, cutoff: int
+    ) -> VoiceHistory:
+        async with self.database.transaction() as db:
+            row = await (
+                await db.execute(
+                    """SELECT transcript_complete FROM agent.voice_sessions
+                   WHERE student_id=%s AND conversation_id=%s AND transcript_to_sequence_no=%s
+                     AND status IN ('completed','failed')""",
+                    (student, conversation_id, cutoff),
+                )
+            ).fetchone()
+            if not row:
+                raise VoiceConflict("NOT_FOUND")
+            async with db.cursor(row_factory=dict_row) as cursor:
+                await cursor.execute(
+                    """SELECT message_id,role,body AS text,occurred_at,interrupted,playout,stt,
+                              fluency_evidence,conversation_id,sequence_no,workflow_stage
+                       FROM agent.voice_messages
+                       WHERE conversation_id=%s AND sequence_no>%s AND sequence_no<=%s
+                       ORDER BY sequence_no LIMIT %s""",
+                    (conversation_id, after, cutoff, PAGE_SIZE + 1),
+                )
+                items = tuple(
+                    TRANSCRIPT_ITEM.validate_python(record)
+                    for record in await cursor.fetchall()
+                )
+            return VoiceHistory(
+                conversation_id,
+                cutoff,
+                row[0],
+                len(items) > PAGE_SIZE,
+                items[:PAGE_SIZE],
             )
 
     async def unconfirmed_start(self, job: VoiceJob) -> int | None:
@@ -364,16 +477,21 @@ class PostgresVoice:
                 async for sid, epoch, *fields in rows
             ]
 
-    async def pending_results(self) -> list[VoiceResult]:
+    async def result(self, student: StudentID, session_id: UUID) -> VoiceResult:
         async with self.database.transaction() as db:
             async with db.cursor(row_factory=class_row(VoiceResult)) as cursor:
                 await cursor.execute(
-                    """SELECT id AS session_id,student_id AS student,correlation_id AS trace,
-                              lesson_id,conversation_id,termination_reason,
-                              elapsed_ms/1000 AS duration_seconds, started_at IS NOT NULL AS started
-                       FROM agent.voice_sessions WHERE status IN ('completed','failed')
-                         AND result_delivered_at IS NULL"""
+                    RESULTS + " AND student_id=%s AND id=%s", (student, session_id)
                 )
+                result = await cursor.fetchone()
+                if not result:
+                    raise VoiceConflict("NOT_FOUND")
+                return result
+
+    async def pending_results(self) -> list[VoiceResult]:
+        async with self.database.transaction() as db:
+            async with db.cursor(row_factory=class_row(VoiceResult)) as cursor:
+                await cursor.execute(RESULTS + " AND result_delivered_at IS NULL")
                 return await cursor.fetchall()
 
     async def delivered(self, session_id: UUID) -> None:

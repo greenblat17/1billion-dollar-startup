@@ -53,18 +53,45 @@ INSERT INTO core.learning_goals(student_id,category_id,original_text) SELECT id,
 INSERT INTO core.lessons(id,student_id,lesson_type,status,starts_at,timezone,duration_minutes)
 SELECT id,id,'trial','scheduled',now(),'UTC',20 FROM core.students;
 SQL
-"$work/core" &
-core_pid=$!
-export DATABASE_URL="postgresql://agent:$AGENT_PASSWORD@$db/speaky?sslmode=disable"
 export AGENT_LOCK_FILE="$work/agent.lock" OPENROUTER_API_KEY=synthetic AGENT_MODEL=synthetic
 export AGENT_IO_TIMEOUT=5 AGENT_TURN_TIMEOUT=15 AGENT_LEASE_SECONDS=20 AGENT_MAX_BODY_BYTES=4096 AGENT_MODEL_RETRIES=0
 touch "$AGENT_LOCK_FILE"
-agent/.venv/bin/python -m uvicorn speaky_agent.main:app --host 127.0.0.1 --port 28445 --ssl-certfile "$CORE_TLS_CERT_FILE" --ssl-keyfile "$CORE_TLS_KEY_FILE" &
-agent_pid=$!
-curl --retry 240 --retry-connrefused --retry-delay 1 -fs --cacert "$CORE_TLS_CERT_FILE" "$AGENT_BASE_URL/health/ready"
-curl --retry 90 --retry-connrefused --retry-delay 1 -fs http://127.0.0.1:8080/health/ready
-kill -0 "$agent_pid" "$core_pid"
-(cd agent && .venv/bin/python -m pytest -sv --tb=short tests/integration/voice_lifecycle.py --show-capture=no "$@")
-compose exec -T postgres psql -U postgres -d speaky -v ON_ERROR_STOP=1 <<'SQL'
-SELECT id,status,started_at,ended_at,duration_seconds,voice_result->>'termination_reason' AS reason,voice_command FROM core.lessons;
+start_services() {
+ db=$(compose port postgres 5432)
+ export DATABASE_URL="postgresql://agent:$AGENT_PASSWORD@$db/speaky?sslmode=disable"
+ DATABASE_URL="postgresql://core:$CORE_PASSWORD@$db/speaky?sslmode=disable" "$work/core" &
+ core_pid=$!
+ agent/.venv/bin/python -m uvicorn speaky_agent.main:app --host 127.0.0.1 --port 28445 --ssl-certfile "$CORE_TLS_CERT_FILE" --ssl-keyfile "$CORE_TLS_KEY_FILE" &
+ agent_pid=$!
+ curl --retry 240 --retry-connrefused --retry-delay 1 -fs --cacert "$CORE_TLS_CERT_FILE" "$AGENT_BASE_URL/health/ready"
+ curl --retry 90 --retry-connrefused --retry-delay 1 -fs http://127.0.0.1:8080/health/ready
+ kill -0 "$agent_pid" "$core_pid"
+}
+snapshot() {
+ compose exec -T postgres psql -U postgres -d speaky -At -v ON_ERROR_STOP=1 <<'SQL'
+SELECT json_build_object('lesson',l.id,'revision',l.revision,'status',l.status,'started_at',l.started_at,
+    'ended_at',l.ended_at,'duration',l.duration_seconds,'result',l.voice_result,
+    'session',v.id,'student',v.student_id,'conversation',v.conversation_id,
+    'elapsed_ms',v.elapsed_ms,'cutoff',v.transcript_to_sequence_no,'complete',v.transcript_complete,
+    'messages',(SELECT jsonb_agg(m ORDER BY sequence_no) FROM agent.voice_messages m WHERE m.session_id=v.id))
+FROM core.lessons l JOIN agent.voice_sessions v ON l.voice_session_id=v.id::text
+WHERE l.result_id=v.id::text AND l.conversation_id=v.conversation_id::text AND l.student_id=v.student_id
+  AND v.lesson_id=l.id AND v.result_delivered_at IS NOT NULL AND l.voice_command IS NULL ORDER BY l.id;
 SQL
+}
+start_services
+(cd agent && .venv/bin/python -m pytest -sv --tb=short tests/integration/voice_lifecycle.py --show-capture=no "$@")
+snapshot >"$work/before"
+cat "$work/before"
+kill "$agent_pid" "$core_pid"
+wait "$agent_pid" || true
+wait "$core_pid" || true
+agent_pid=
+core_pid=
+compose restart postgres
+compose up -d --wait --wait-timeout 90 postgres
+start_services
+(cd agent && .venv/bin/python -m tests.integration.voice_replay "$work/before")
+snapshot >"$work/after"
+cmp "$work/before" "$work/after"
+echo 'Verified unchanged Core and Agent records after restart and replay'

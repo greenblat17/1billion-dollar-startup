@@ -2,7 +2,14 @@ from typing import Protocol
 from uuid import UUID
 
 from speaky_agent.domain.ids import StudentID
-from speaky_agent.domain.voice import Control, Prepare, Reservation, Session, Stop
+from speaky_agent.domain.voice import (
+    Control,
+    Prepare,
+    Reservation,
+    Session,
+    Stop,
+    VoiceHistory,
+)
 
 
 class VoiceSessions(Protocol):
@@ -13,3 +20,7 @@ class VoiceSessions(Protocol):
     async def command(
         self, student: StudentID, session_id: UUID, command: Control | Stop
     ) -> None: ...
+
+    async def history(
+        self, student: StudentID, conversation_id: UUID, after: int, cutoff: int
+    ) -> VoiceHistory: ...

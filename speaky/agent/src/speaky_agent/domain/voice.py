@@ -86,20 +86,59 @@ class Session:
     recovery_deadline: datetime | None
 
 
+type TimingSource = Literal["audio_alignment", "vad", "stt_timestamps"]
+
+
+@dataclass(frozen=True)
+class ReliableTimings:
+    source: TimingSource
+    speech_ms: int
+    pauses_ms: tuple[int, ...]
+    kind: Literal["reliable_timings"] = "reliable_timings"
+
+    def __post_init__(self) -> None:
+        if any(
+            type(ms) is not int or ms <= 0 for ms in (self.speech_ms, *self.pauses_ms)
+        ):
+            raise ValueError("Expected positive milliseconds")
+
+
+@dataclass(frozen=True)
+class UnknownEvidence:
+    source: TimingSource | Literal["unknown", "original_audio"] = "unknown"
+    reason: Literal["unavailable", "unreliable", "not_authorized"] = "unavailable"
+    kind: Literal["unknown"] = "unknown"
+
+
+type FluencyEvidence = ReliableTimings | UnknownEvidence
+
+
 @dataclass(frozen=True)
 class VoiceMessage:
     message_id: str
-    role: str
+    role: Literal["user", "assistant"]
     text: str
-    interrupted: bool
-    occurred_at: datetime
+    occurred_at: datetime | None
+    interrupted: bool | None = None
+    playout: Literal["delivered", "partial", "unknown"] = "unknown"
+    stt: Literal["final", "partial", "unknown"] = "unknown"
+    fluency_evidence: FluencyEvidence = UnknownEvidence()
+
+
+@dataclass(frozen=True, kw_only=True)
+class TranscriptItem(VoiceMessage):
+    conversation_id: UUID
+    sequence_no: int
+    workflow_stage: str
 
 
 @dataclass(frozen=True)
 class VoiceHistory:
-    job: VoiceJob
-    reason: str
-    messages: tuple[VoiceMessage, ...]
+    conversation_id: UUID
+    to_sequence_no: int
+    transcript_complete: bool
+    has_more: bool
+    messages: tuple[TranscriptItem, ...]
 
 
 @dataclass(frozen=True)
@@ -111,4 +150,17 @@ class VoiceResult:
     conversation_id: UUID
     termination_reason: str
     duration_seconds: int
-    started: bool
+    end_stage: str
+    transcript_to_sequence_no: int
+    transcript_complete: bool
+    required_stages_completed: bool = False
+    completed_stages: tuple[str, ...] = ()
+    farewell_delivered: bool = False
+
+    @property
+    def workflow_status(self) -> Literal["aborted", "failed"]:
+        return "aborted" if self.termination_reason == "user_end" else "failed"
+
+    @property
+    def result_id(self) -> str:
+        return str(self.session_id)

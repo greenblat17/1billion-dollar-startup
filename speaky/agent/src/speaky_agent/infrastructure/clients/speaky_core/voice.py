@@ -79,23 +79,21 @@ class VoiceCore(CoreClient):
         raise WriteFailed
 
     async def deliver(self, result: VoiceResult) -> None:
-        key = str(result.session_id)
-        manual = result.termination_reason == "user_end"
         payload = dict(
-            result_id=key,
+            result_id=result.result_id,
             student_id=result.student,
             lesson_id=result.lesson_id,
-            voice_session_id=key,
+            voice_session_id=str(result.session_id),
             conversation_id=str(result.conversation_id),
             termination_reason=result.termination_reason,
             duration_seconds=result.duration_seconds,
-            workflow_status="aborted" if manual else "failed",
-            end_stage="introduction" if result.started else "before_start",
-            required_stages_completed=False,
-            completed_stages=[],
-            farewell_delivered=False,
-            transcript_complete=False,
-            transcript_to_sequence_no=0,
+            workflow_status=result.workflow_status,
+            end_stage=result.end_stage,
+            required_stages_completed=result.required_stages_completed,
+            completed_stages=result.completed_stages,
+            farewell_delivered=result.farewell_delivered,
+            transcript_complete=result.transcript_complete,
+            transcript_to_sequence_no=result.transcript_to_sequence_no,
         )
         try:
             response = await self.client.post(
@@ -108,7 +106,8 @@ class VoiceCore(CoreClient):
             )
             if (
                 response.status_code != 200
-                or ResultAck.model_validate_json(response.content).result_id != key
+                or ResultAck.model_validate_json(response.content).result_id
+                != result.result_id
             ):
                 raise WriteFailed
         except (httpx2.HTTPError, ValidationError):

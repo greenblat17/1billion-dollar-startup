@@ -1,14 +1,14 @@
 import asyncio
 import logging
 import sys
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
 from livekit.agents import Agent, AgentSession, JobContext
 
 from speaky_agent.domain.onboarding import Execution, WriteFailed
-from speaky_agent.domain.voice import Binding, VoiceConflict, VoiceHistory, VoiceJob
+from speaky_agent.domain.voice import Binding, FluencyEvidence, VoiceConflict, VoiceJob
 from speaky_agent.infrastructure.clients.speaky_core.voice import (
     RejectedSignal,
     VoiceCore,
@@ -92,14 +92,14 @@ class VoiceWorker:
         core: VoiceCore,
         session_factory: Callable[[], AgentSession[None]],
         agent_factory: Callable[[str], Agent] = sasha,
-        handoff: Callable[[VoiceHistory], Awaitable[None]] | None = None,
+        evidence: Callable[[str], FluencyEvidence] | None = None,
     ):
         self.config = config
         self.repo = repo
         self.core = core
         self.session_factory = session_factory
         self.agent_factory = agent_factory
-        self.handoff = handoff
+        self.evidence = evidence
 
     async def run(self, ctx: JobContext) -> None:
         if (
@@ -127,7 +127,9 @@ class VoiceWorker:
         try:
             async with cap:
                 await execution.register()
-                adapter = VoiceAdapter(ctx, expected, self.session_factory())
+                adapter = VoiceAdapter(
+                    ctx, expected, self.session_factory(), self.evidence
+                )
                 async with asyncio.TaskGroup() as group:
                     renew = group.create_task(execution.renew())
                     try:
@@ -141,22 +143,30 @@ class VoiceWorker:
                 raise
         finally:
             primary = sys.exception()
+            flushed = False
             try:
                 try:
                     if adapter:
-                        await adapter.close()
+                        try:
+                            await adapter.close()
+                        finally:
+                            await self._flush(job, adapter)
+                        flushed = not adapter.incomplete and reason in (
+                            "user_end",
+                            "hard_cap",
+                        )
                 finally:
-                    try:
-                        if adapter and self.handoff:
-                            await self.handoff(
-                                VoiceHistory(job, reason, adapter.history())
-                            )
-                    finally:
-                        await release(self.repo, self.core, job, reason)
+                    await release(self.repo, self.core, job, reason, flushed=flushed)
             except Exception as exc:
                 if primary is None:
                     raise
                 logger.error("Voice cleanup failed: %s", type(exc).__name__)
+
+    async def _flush(self, job: VoiceJob, adapter: VoiceAdapter) -> None:
+        if adapter.pending:
+            batch = tuple(adapter.pending)
+            await self.repo.append(job, batch)
+            del adapter.pending[: len(batch)]
 
     async def _call(self, execution: VoiceExecution, adapter: VoiceAdapter) -> str:
         job = execution.job
@@ -171,6 +181,7 @@ class VoiceWorker:
             elapsed = 0
             lost_epoch = None
             while not adapter.closed.is_set():
+                await self._flush(job, adapter)
                 state = await self.repo.get(job.student, job.binding.voice_session_id)
                 if state.termination_reason:
                     return state.termination_reason

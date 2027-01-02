@@ -9,13 +9,23 @@ from livekit.agents import (
     Agent,
     AgentSession,
     AutoSubscribe,
+    ConversationItemAddedEvent,
     JobContext,
+    UserInputTranscribedEvent,
     inference,
     room_io,
 )
+from livekit.agents.voice.io import PlaybackFinishedEvent
+from livekit.agents.voice.transcription import TranscriptSynchronizer
 from livekit.plugins import elevenlabs, openai, silero, soniox
 
-from speaky_agent.domain.voice import Binding, VoiceConflict, VoiceMessage
+from speaky_agent.domain.voice import (
+    Binding,
+    FluencyEvidence,
+    UnknownEvidence,
+    VoiceConflict,
+    VoiceMessage,
+)
 from speaky_agent.runtimes.livekit.dto.config import Providers
 
 
@@ -72,11 +82,26 @@ class StartSession(Protocol):
     ) -> None: ...
 
 
+MAX_PENDING_MESSAGES = 64
+
+
 class VoiceAdapter:
-    def __init__(self, ctx: JobContext, binding: Binding, session: AgentSession[None]):
+    def __init__(
+        self,
+        ctx: JobContext,
+        binding: Binding,
+        session: AgentSession[None],
+        evidence: Callable[[str], FluencyEvidence] | None,
+    ):
         self.ctx = ctx
         self.binding = binding
         self.session = session
+        self.evidence = evidence
+        self.pending: list[VoiceMessage] = []
+        self.incomplete = False
+        self.awaiting_commit = False
+        self.sync: TranscriptSynchronizer | None = None
+        self.playback: PlaybackFinishedEvent | None = None
         self.closed = asyncio.Event()
         self.lost = asyncio.Event()
         self._running = False
@@ -139,6 +164,9 @@ class VoiceAdapter:
         self.session.input.set_audio_enabled(False)
         self.session.output.set_audio_enabled(False)
         events(self.session).on("close", self.closed.set)
+        events(self.session).on("conversation_item_added", self._committed)
+        events(self.session).on("user_input_transcribed", self._transcribed)
+        events(self.session).on("user_transcription_timeout", self._missed)
         events(room).on("track_published", self._subscribe)
         events(room).on("track_unsubscribed", self._unsubscribe)
         events(room).on("participant_disconnected", self._disconnect)
@@ -182,6 +210,12 @@ class VoiceAdapter:
     def pause(self) -> None:
         if self._running:
             self._running = False
+            if (
+                self.awaiting_commit
+                or self.session.user_state == "speaking"
+                or self.session.agent_state == "speaking"
+            ):
+                self.incomplete = True
             self.session.input.set_audio_enabled(False)
             self.session.output.set_audio_enabled(False)
             self.session.interrupt(force=True)
@@ -189,26 +223,78 @@ class VoiceAdapter:
     def enable(self, *, greet: bool) -> None:
         self._running = True
         self.session.output.set_audio_enabled(True)
+        if self.sync is None:
+            output = self.session.output
+            assert output.audio is not None
+            self.sync = TranscriptSynchronizer(
+                next_in_chain_audio=output.audio, next_in_chain_text=None
+            )
+            output.audio = self.sync.audio_output
+            output.transcription = self.sync.text_output
+            events(output.audio).on("playback_finished", self._played)
         self.session.input.set_audio_enabled(True)
         if greet:
             self.session.say("Привет! Я Саша. Давай поговорим.")
 
-    def history(self) -> tuple[VoiceMessage, ...]:
-        return tuple(
-            VoiceMessage(
-                item.id,
-                item.role,
-                item.text_content or "",
-                item.interrupted,
-                datetime.fromtimestamp(item.created_at, UTC),
+    def _transcribed(self, event: UserInputTranscribedEvent) -> None:
+        if event.transcript:
+            self.awaiting_commit = True
+
+    def _missed(self) -> None:
+        self.incomplete = True
+
+    def _played(self, event: PlaybackFinishedEvent) -> None:
+        self.playback = event
+        if event.interrupted:
+            self.incomplete = True
+
+    def _committed(self, event: ConversationItemAddedEvent) -> None:
+        item = event.item
+        if item.type != "message" or item.role not in ("user", "assistant"):
+            return
+        if len(self.pending) >= MAX_PENDING_MESSAGES:
+            self.incomplete = True
+            self.closed.set()
+            return
+        started = item.metrics.get("started_speaking_at")
+        occurred = datetime.fromtimestamp(started, UTC) if started is not None else None
+        text = item.text_content or ""
+        if item.role == "user":
+            self.awaiting_commit = False
+            try:
+                evidence = (
+                    self.evidence(item.id) if self.evidence else UnknownEvidence()
+                )
+            except ValueError:
+                evidence = UnknownEvidence(reason="unreliable")
+            message = VoiceMessage(
+                item.id, "user", text, occurred, stt="final", fluency_evidence=evidence
             )
-            for item in self.session.history.items
-            if item.type == "message" and item.role in ("user", "assistant")
-        )
+        else:
+            playback, self.playback = self.playback, None
+            interrupted = item.interrupted or bool(playback and playback.interrupted)
+            if not playback or playback.playback_position <= 0:
+                message = VoiceMessage(item.id, "assistant", "", occurred, interrupted)
+            elif interrupted:
+                prefix = (
+                    playback.synchronized_transcript if playback.interrupted else None
+                )
+                message = VoiceMessage(
+                    item.id, "assistant", prefix or "", occurred, True, "partial"
+                )
+            else:
+                message = VoiceMessage(
+                    item.id, "assistant", text, occurred, False, "delivered"
+                )
+        self.pending.append(message)
 
     async def close(self) -> None:
         try:
             self.pause()
             await self.session.aclose()
         finally:
-            await self.ctx.room.disconnect()
+            try:
+                if self.sync:
+                    await self.sync.aclose()
+            finally:
+                await self.ctx.room.disconnect()

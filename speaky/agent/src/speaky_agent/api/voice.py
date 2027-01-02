@@ -1,12 +1,19 @@
 import logging
+import re
 from datetime import UTC
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from speaky_agent.domain.voice import Control, Prepare, Stop, VoiceConflict
+from speaky_agent.domain.voice import (
+    Control,
+    Prepare,
+    Stop,
+    VoiceConflict,
+    VoiceHistory,
+)
 
 from .auth import authorize
 from .dependencies import Dependencies, context
@@ -14,30 +21,72 @@ from .dto.voice import ControlRequest, PrepareRequest, StopRequest
 from .errors import error_response
 from .requests import read_body
 
-router = APIRouter(prefix="/internal/agent/v1/voice-sessions")
+router = APIRouter(prefix="/internal/agent/v1")
+HISTORY = TypeAdapter(VoiceHistory)
 logger = logging.getLogger(__name__)
 
 
-@router.post("")
+def _cursor(request: Request, key: str) -> int:
+    values = request.query_params.getlist(key)
+    if len(values) != 1 or not re.fullmatch(r"[0-9]{1,19}", values[0]):
+        raise ValueError
+    return int(values[0])
+
+
+@router.get("/conversations/{conversation_id}/history")
+async def history(
+    request: Request, conversation_id: str, deps: Dependencies
+) -> JSONResponse:
+    ctx = context(request, str(uuid4()))
+    if deps is None or deps.voice is None:
+        return error_response(ctx, 503, "SERVICE_UNAVAILABLE")
+    if error := authorize(ctx, request, deps.token):
+        return error
+    try:
+        identifier = UUID(conversation_id)
+        if str(identifier) != conversation_id:
+            raise ValueError
+    except ValueError:
+        return error_response(ctx, 404, "NOT_FOUND")
+    try:
+        after = _cursor(request, "after_sequence_no")
+        cutoff = _cursor(request, "to_sequence_no")
+        if not after <= cutoff < 2**63:
+            raise ValueError
+    except ValueError:
+        return error_response(ctx, 422, "INVALID_REQUEST")
+    try:
+        page = await deps.voice.history(ctx.student, identifier, after, cutoff)
+        return JSONResponse(HISTORY.dump_python(page, mode="json"))
+    except VoiceConflict:
+        return error_response(ctx, 404, "NOT_FOUND")
+    except TimeoutError:
+        return error_response(ctx, 504, "UPSTREAM_TIMEOUT")
+    except Exception as exc:
+        logger.error("Voice history failed: %s", type(exc).__name__)
+        return error_response(ctx, 503, "SERVICE_UNAVAILABLE")
+
+
+@router.post("/voice-sessions")
 async def prepare(request: Request, deps: Dependencies) -> JSONResponse:
     return await _handle(request, deps, None, PrepareRequest)
 
 
-@router.get("/{voice_session_id}")
+@router.get("/voice-sessions/{voice_session_id}")
 async def get(
     request: Request, voice_session_id: str, deps: Dependencies
 ) -> JSONResponse:
     return await _handle(request, deps, voice_session_id, None)
 
 
-@router.post("/{voice_session_id}/control")
+@router.post("/voice-sessions/{voice_session_id}/control")
 async def control(
     request: Request, voice_session_id: str, deps: Dependencies
 ) -> JSONResponse:
     return await _handle(request, deps, voice_session_id, ControlRequest)
 
 
-@router.post("/{voice_session_id}/end")
+@router.post("/voice-sessions/{voice_session_id}/end")
 async def end(
     request: Request, voice_session_id: str, deps: Dependencies
 ) -> JSONResponse:

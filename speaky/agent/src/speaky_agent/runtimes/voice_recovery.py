@@ -15,7 +15,12 @@ logger = logging.getLogger(__name__)
 
 
 async def release(
-    repo: PostgresVoice, core: VoiceCore, job: VoiceJob, reason: str
+    repo: PostgresVoice,
+    core: VoiceCore,
+    job: VoiceJob,
+    reason: str,
+    *,
+    flushed: bool = False,
 ) -> None:
     owner = asyncio.current_task()
     assert owner
@@ -33,7 +38,7 @@ async def release(
             started = None
         if started is not None:
             await repo.acknowledge(job, started)
-    await repo.finish(job, reason)
+    await repo.finish(job, reason, flushed=flushed)
 
 
 async def reconcile(repo: PostgresVoice, core: VoiceCore) -> None:

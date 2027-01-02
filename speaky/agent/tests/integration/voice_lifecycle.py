@@ -16,12 +16,18 @@ from uuid import UUID, uuid4
 import httpx2
 import pytest
 from livekit import api, rtc
-from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorType
+from livekit.agents import (
+    AgentServer,
+    AgentSession,
+    ConversationItemAddedEvent,
+    JobContext,
+    JobExecutorType,
+)
 from livekit.plugins import silero
 
 from speaky_agent.domain.ids import MessageID, RequestID, StudentID, UpdateID
 from speaky_agent.domain.turn import Claim, Start, Turn, TurnError
-from speaky_agent.domain.voice import VoiceHistory
+from speaky_agent.domain.voice import FluencyEvidence, ReliableTimings, UnknownEvidence
 from speaky_agent.infrastructure.clients.speaky_core.voice import VoiceCore
 from speaky_agent.infrastructure.persistence.database import Database
 from speaky_agent.infrastructure.persistence.turn import PostgresTurnRepository
@@ -71,7 +77,31 @@ async def exercise(lesson: str, user: int, audio: dict[str, bytes]) -> None:
         host="127.0.0.1",
     )
     registered = asyncio.Event()
-    histories: list[VoiceHistory] = []
+    committed: list[str] = []
+    annotations: dict[str, FluencyEvidence] = {}
+    fixture_evidence: tuple[FluencyEvidence, ...] = (
+        ReliableTimings("audio_alignment", 1320, (210, 115)),
+        UnknownEvidence("vad", "unreliable"),
+    )
+
+    def observe(event: ConversationItemAddedEvent) -> None:
+        item = event.item
+        if item.type == "message" and item.role in ("user", "assistant"):
+            committed.append(item.id)
+            print(
+                "committed",
+                item.id,
+                item.role,
+                item.interrupted,
+                item.text_content,
+                flush=True,
+            )
+            if item.role == "user" and lesson == "two":
+                annotations[item.id] = fixture_evidence[len(annotations)]
+
+    def evidence(message_id: str) -> FluencyEvidence:
+        return annotations.get(message_id, UnknownEvidence())
+
     failures: list[BaseException] = []
     sessions: list[AgentSession[None]] = []
     acks: list[bytes] = []
@@ -96,14 +126,13 @@ async def exercise(lesson: str, user: int, audio: dict[str, bytes]) -> None:
             aec_warmup_duration=0,
             turn_handling={
                 "turn_detection": "vad",
+                "interruption": {"enabled": True, "mode": "vad"},
                 "preemptive_generation": {"enabled": False},
             },
         )
+        events(current).on("conversation_item_added", observe)
         sessions.append(current)
         return current
-
-    async def handoff(history: VoiceHistory) -> None:
-        histories.append(history)
 
     async def job(ctx: JobContext) -> None:
         try:
@@ -121,7 +150,7 @@ async def exercise(lesson: str, user: int, audio: dict[str, bytes]) -> None:
                     VoiceCore(client),
                     session,
                     lambda prompt: FixtureAgent.create(prompt, audio),
-                    handoff,
+                    evidence if lesson == "two" else None,
                 ).run(ctx)
         except BaseException as exc:
             failures.append(exc)
@@ -260,6 +289,13 @@ async def exercise(lesson: str, user: int, audio: dict[str, bytes]) -> None:
             )
             track.unmute()
             assert correlation(bytes(received), audio[HELLO]) > 0.05
+            if lesson == "two":
+                await speak(mic, audio[RU])
+                await wait_for(lambda: sessions[0].agent_state == "speaking")
+                await wait_for(
+                    lambda: correlation(bytes(received), audio[CITIES]) > 0.05
+                )
+                await asyncio.sleep(1)
             await speak(mic, audio[EN])
             await wait_for(lambda: correlation(bytes(received), audio[ROME]) > 0.05)
             await asyncio.sleep(1)
@@ -310,6 +346,7 @@ async def exercise(lesson: str, user: int, audio: dict[str, bytes]) -> None:
                     "received Rome after rejoin",
                     flush=True,
                 )
+                await wait_for(lambda: len(committed) == 5)
                 accepted = await post("end", {"voice_session_id": "obsolete"})
                 assert (
                     accepted["lesson"]["stop_intent"]["id"]
@@ -324,18 +361,67 @@ async def exercise(lesson: str, user: int, audio: dict[str, bytes]) -> None:
                 and final["completion"]
                 and final["started_at"] == before["started_at"]
             )
-            assert len(histories) == len(sessions) == 1
-            history = histories[0]
-            lines = [m.text for m in history.messages]
-            print("handoff", history.reason, lines, flush=True)
-            assert (
-                history.reason == reason
-                and history.job.conversation_id == first.conversation_id
+            assert len(sessions) == 1
+            assert not failures
+            result = await repo.result(student, sid)
+            assert result.conversation_id == first.conversation_id
+            assert result.termination_reason == reason
+            assert result.duration_seconds == final["completion"]["duration_seconds"]
+            assert result.duration_seconds >= elapsed // 1000
+            print("Agent result", result, flush=True)
+            history = await repo.history(
+                student, first.conversation_id, 0, result.transcript_to_sequence_no
             )
+            print("saved", history, flush=True)
+            assert [m.message_id for m in history.messages] == committed
+            assert all(
+                m.conversation_id == result.conversation_id
+                and m.workflow_stage == result.end_stage
+                for m in history.messages
+            )
+            assert all(
+                a.sequence_no < b.sequence_no
+                for a, b in zip(history.messages, history.messages[1:])
+            )
+            assert (
+                result.transcript_complete
+                == history.transcript_complete
+                == (lesson == "one")
+            )
+            assert (
+                not history.has_more
+                and history.messages[-1].sequence_no == result.transcript_to_sequence_no
+            )
+            lines = [m.text for m in history.messages]
             assert lines.count(HELLO) == 1 and EN in lines and ROME in lines
-            assert all(m.message_id and m.occurred_at.tzinfo for m in history.messages)
+            assert all(
+                m.message_id and m.occurred_at and m.occurred_at.tzinfo
+                for m in history.messages
+            )
             assert len({m.message_id for m in history.messages}) == len(lines)
-            assert {m.role for m in history.messages} == {"user", "assistant"}
+            assert [m.role for m in history.messages] == [
+                "assistant",
+                "user",
+                "assistant",
+                "user",
+                "assistant",
+            ]
+            assert all(
+                m.fluency_evidence == evidence(m.message_id) for m in history.messages
+            )
+            if lesson == "two":
+                assert (
+                    tuple(
+                        m.fluency_evidence for m in history.messages if m.role == "user"
+                    )
+                    == fixture_evidence
+                )
+                cut = history.messages[2]
+                assert cut.interrupted and cut.playout == "partial"
+                assert cut.text and CITIES.startswith(cut.text) and cut.text != CITIES
+                assert lines[1] == RU and lines[3:] == [EN, ROME]
+            else:
+                assert lines == [HELLO, EN, ROME, EN, ROME]
             assert len(acks) == 2
             if lesson == "one":
                 repeated = await post("end", {})
