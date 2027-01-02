@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TG-34 · Telegram WebView</title>
+<style>
+  body { font: 18px/1.5 system-ui; margin: 2rem auto; max-width: 32rem; padding: 1rem; }
+  button { font: inherit; padding: .6rem 1rem; margin-bottom: .5rem; }
+  pre { font-size: .85rem; white-space: pre-wrap; }
+</style>
+<h1>Проверка звука</h1>
+<p>Разрешите микрофон и проверьте, слышен ли короткий тон. Страница не записывает и не отправляет звук.</p>
+<button id="start">Начать</button>
+<button id="stop" disabled>Отключить</button>
+<pre id="log" aria-live="polite"></pre>
+<script>
+const start = document.querySelector('#start')
+const stop = document.querySelector('#stop')
+const log = message => document.querySelector('#log').textContent += message + '\n'
+let context
+let track
+
+function disconnect() {
+  if (track) {
+    track.stop()
+    log('mic ' + track.readyState)
+    track = undefined
+  }
+  if (context) {
+    const current = context
+    current.close().then(() => log('audio ' + current.state))
+    context = undefined
+  }
+  start.disabled = false
+  stop.disabled = true
+}
+
+start.onclick = () => {
+  start.disabled = true
+  stop.disabled = false
+  log('secure context ' + isSecureContext)
+  const current = context = new AudioContext()
+  current.resume().then(() => {
+    if (context !== current) return
+    const tone = current.createOscillator()
+    const gain = current.createGain()
+    gain.gain.value = 0.05
+    tone.connect(gain).connect(current.destination)
+    tone.start()
+    tone.stop(current.currentTime + 0.6)
+    log('audio ' + current.state)
+  }).catch(error => log('audio ' + error.name))
+  if (!navigator.mediaDevices) return log('mediaDevices unavailable')
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+    const mic = stream.getAudioTracks()[0]
+    if (context !== current) return mic.stop()
+    track = mic
+    log('mic ' + mic.readyState)
+  }).catch(error => log('mic ' + error.name))
+}
+stop.onclick = disconnect
+window.addEventListener('pagehide', disconnect)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) disconnect()
+})
+</script>
+</html>

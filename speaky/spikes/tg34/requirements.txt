@@ -1,0 +1,4 @@
+livekit-agents[openai,soniox,elevenlabs,silero]==1.9.7
+livekit==1.3.0
+livekit-api==2.1.0
+livekit-local-inference==0.3.2
