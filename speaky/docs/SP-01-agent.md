@@ -188,8 +188,7 @@ flowchart TB
 | Voice infrastructure / SDK | LiveKit Server / LiveKit Agents | MUST; lifecycle и SDK hooks проверяются |
 | Text SDK | LiveKit Agents без Room; резерв Pydantic AI; custom loop только последний вариант после согласования | SPIKE-001 |
 | LLM | OpenRouter; модель configurable | gateway MUST, модель TBD |
-| STT | GPT-4o Mini Transcribe через OpenRouter | MVP · распознавание завершённой реплики, TG-34 (§4.4) |
-| TTS | ElevenLabs | стартовый провайдер, модель и голос TBD |
+| STT / TTS | Soniox / ElevenLabs | стартовые провайдеры, конкретные модели и voice TBD |
 | VAD / turn detection | Silero / LiveKit multilingual turn detection | конфигурация проверяется |
 | Data layer | PostgreSQL + pgvector; SQLAlchemy Async, psycopg 3, Alembic; Pydantic contracts | MUST; ORM и доменные миграции не входят в F01 |
 | Personal Memory | Mem0 OSS внутри Python | SPIKE-004 |
@@ -336,15 +335,17 @@ Text Runtime и Voice Runtime координируют прикладное ис
 
 ### 4.4. Как устроен голосовой pipeline
 
-**Решение владельца от 2 января 2027 года · [TG-34](https://app.notion.com/p/449045c3d576816bb0dce1096346516c).** Для MVP используем `openai/gpt-4o-mini-transcribe` через OpenRouter. Silero VAD выделяет речевой сегмент. После окончания речи Agent отправляет его целиком на распознавание. Пока агент говорит, VAD продолжает слушать ученика, чтобы прервать ответ до получения финального текста.
+**Базовая конфигурация.** Для распознавания речи используем Soniox, для синтеза — ElevenLabs. Конкретные модели и голос остаются открытыми (O-10).
 
-В [пяти парах звонков](https://github.com/greenblat17/1billion-dollar-startup/pull/85#verification) на двух синтетических репликах GPT-4o Mini Transcribe распознал 10 из 10 реплик, Scribe v2 Realtime — 9 из 10. У Scribe медиана времени до первого звука была ниже на 380 мс после русского вопроса и на 290 мс после английского. В одном звонке после ошибки подключения 503 потерялось начало вопроса. Для пилота важнее сохранить первую реплику. Эти замеры не задают SLA.
+**Быстрое прототипирование.** Чтобы подключить STT, LLM и TTS с одним API-ключом, используем OpenRouter. В [TG-34](https://app.notion.com/p/449045c3d576816bb0dce1096346516c) проверили связку `openai/gpt-4o-mini-transcribe` для завершённой реплики, `openai/gpt-4o-mini` для ответа и `elevenlabs/eleven-flash-v2.5` для озвучивания. LiveKit и Silero VAD остаются общими для обоих вариантов. [Результаты спайка](https://github.com/greenblat17/1billion-dollar-startup/pull/85#verification) относятся к прототипу. Soniox в этом сравнении не тестировали.
+
+Схема показывает базовую конфигурацию.
 
 ```mermaid
 flowchart LR
     U[Микрофон ученика] -->|WebRTC| I[LiveKit Server / audio input]
+    I --> STT[STT · Soniox]
     I --> VAD[VAD · Silero]
-    VAD -->|Речевой сегмент| STT[GPT-4o Mini Transcribe · OpenRouter]
     STT --> TD[Turn detection]
     VAD --> TD
     TD --> H[Committed user turn]
@@ -352,7 +353,7 @@ flowchart LR
     R --> TTS[TTS · ElevenLabs]
     TTS -->|WebRTC| O[Динамик ученика]
     R <--> TL["Agent Tools (Python)"]
-    VAD -. interruption signal .-> R
+    I -. interruption signal .-> R
 ```
 
 - **STT** переводит аудио в текст. **VAD** обнаруживает наличие речи. **Turn detection / endpointing** определяет момент завершения пользовательской реплики; это не то же самое, что распознать слова.
@@ -1709,7 +1710,7 @@ Coding-агент должен самостоятельно запустить �
 | O-07 | Физические Text Turn/delivery модели, вне текстового MVP bounded unknown-delivery retry; frozen batch, порядок и final-message guard уже определены | Text reliability, D03/G01 |
 | O-08 | Реализация атомарного Agent admission и фактического voice handover; semantic Core fence §11.1 сохраняется | Cross-channel, D05 |
 | O-09 | SQL migrations, indexes/checks, retention/deletion across sources/jobs/summaries/traces | Durable data, D01/D02/M01/M03/E03 |
-| O-10 | LLM/TTS/voice, embedding/extraction models, budget, token/latency limits | STT для MVP согласован в §4.4. Model rollout, E01; budget before live experiments |
+| O-10 | LLM/STT/TTS/voice, embedding/extraction models, budget, token/latency limits | Model rollout, E01; budget before live experiments |
 | O-11 | Тексты и конкретные SDK hooks для уже согласованных Trial/Regular stages; не переоткрывать product flow SP-02 §4.4 | Product implementation, B01 |
 | O-12 | Реализация Core-facing DTO и обработчиков по SP-02, совместимость final results/analysis/delivery; бизнес-правила learning/billing/schedule берутся из SP-02 | Product integration, C01/G02/G04/B01/B05 |
 | O-13 | Telegram splitting, memory batch thresholds/watermarks, recent context ranges | Text/memory features, G01/M02/M04 |
