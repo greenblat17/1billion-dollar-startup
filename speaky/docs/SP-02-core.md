@@ -1,17 +1,17 @@
 # Speaky Core
-## Architecture Specification v1.3 — consolidated explanatory edition
+## Architecture Specification v2.0 — Product Specification v6.0 alignment
 
-**Редакция:** v1.2 с согласованными уточнениями Cross-Specification Review: Grammar prerequisites, Grammar/Vocabulary successor и приоритет отказа, детерминированные переходы CEFR; единая семантика voice readiness/End, execution fencing и начала Teaching Action. Архитектурные границы, объяснения и исходные CORE-ADR/CF/CR сохранены.
+**Редакция:** v1.3 с согласованным перепроектированием Learning Engine по Product Specification v6.0. Voice Lessons — независимая разговорная практика; Grammar/Vocabulary — UI Learning Tasks. Сохраняются незатронутые CORE-ADR, CF, технические контракты voice readiness/End, execution fencing, надёжность, биллинг и инфраструктура.
 
-**Дата:** 10 декабря 2026 · **Статус:** согласованные продуктовые уточнения и техническая конкретизация межсервисных контрактов; реализация, wire/OpenAPI freeze и Technical Spikes не подтверждены.
-**Baseline:** CORE-ADR-001–100, CF-001–015, CR-001–007, R-001A/R-001B, R-002.1–002.5, R-003–005, R-006.1–006.7; SP-02 v1.2 и согласованные уточнения Cross-Specification Review (CSAR-001–007); совместная редакция SP-01 v2.2, SP-03 v1.1 и SP-04 v1.1.
+**Дата:** 2 января 2027 · **Статус:** согласованные продуктовые правила и архитектурное отображение в Core; wire/OpenAPI/DDL, миграция и Technical Spikes подлежат проверке.
+**Baseline:** SP-02 v1.3, Product Specification v6.0, Student Assessment & Scoring Model v1.0, Voice Assessment Rubric v1.0; CORE-ADR-001–100, CF-001–015, CR-001–007, R-001–006, CSAR-001–007 в незаменённой части. SP-01 v3.0, SP-03 v2.0 и SP-04 v1.2 синхронизированы с Product v6.0 и этим документом; точные контракты и техническая проверка остаются открытыми.
 **Аудитория:** разработчики и coding-агенты Speaky.
 
 ### Как читать документ
 
 MUST — решение, согласованное в обсуждении; SHOULD — предложенная реализация; TBD — незафиксированная деталь; SPIKE — проверка гипотезы; EXPERIMENTAL — кандидат числового параметра, не утверждённое окончательное значение; SUPERSEDED — прежнее решение, заменённое последующим. Схемы и названия операций ниже описывают семантику, не утверждённые OpenAPI/DDL. Слова «Engine», «Context», «Roadmap» не подразумевают отдельный сервис или таблицу.
 
-**Ограничение источников:** историческая база v1.2 перечислена в §15.5: SP-01 v2.1, Personalized Learning v5.5 и реконструированные CORE-ADR/CF/CR. Полные исходные стенограммы отдельно не подтверждены. Последние согласованные R имеют приоритет над CR, CR над CF, CF над исходными ADR в явно изменённых вопросах; настоящие согласованные CSAR-уточнения применяются к указанным ими областям, а не переопределяют весь baseline. Текстовое уточнение пользователя имеет приоритет над более ранним выбором варианта. INFRA-Q06 B сохраняет отдельные сроки внедрения Observability, INFRA-Q04 A — diagnostic-only production access. Данная редакция синхронизируется с SP-01 v2.2/SP-03 v1.1/SP-04 v1.1. Техническая поддержка SDK, wire schemas, Spikes и реализация этим текстом не объявляются проверенными; сохранённые исходные файлы и Notion не изменяются.
+**Приоритет источников:** Product Specification v6.0 и явно согласованные в ней изменения имеют приоритет над прежними Learning Engine решениями. Остальные ADR/CR/CF/R/CSAR остаются в силе. §15 сохраняет исторические формулировки и указывает, какие перестали действовать. MUST обозначает согласованное правило, SHOULD — предлагаемое архитектурное отображение; конкретные wire schemas/DDL не заморожены. Реализация, миграция и Spikes не объявляются проверенными.
 
 ### Порядок знакомства с архитектурой
 
@@ -58,24 +58,28 @@ Core — прикладная система, которая хранит эти
 
 ### 1.2. Как выглядит путь ученика
 
-Speaky — персональный ИИ-репетитор английского языка, не просто conversational AI. Саша — один логический репетитор в Telegram и голосовых уроках Mini App. Продукт ведёт ученика от цели и первоначальной диагностики к индивидуальной программе, регулярным занятиям и оценке прогресса. Общение в Telegram доступно без подписки. Уроки регулярного обучения требуют оплаченного периода; один состоявшийся бесплатный Trial; отсутствие идеальной диагностики не мешает обучению.
+Speaky — персональный ИИ-репетитор английского языка. Саша — одна логическая персона в Telegram, голосовом звонке и контекстном чате учебного кабинета Mini App. Обычная переписка бесплатна; один состоявшийся бесплатный Trial; регулярные звонки и упражнения требуют оплаченного доступа. Недостаточная диагностика не препятствует выдаче программы.
 
 ```mermaid
 flowchart LR
  A[Telegram onboarding] --> B[Trial]
- B --> C[Initial Assessment]
+ B --> C[Initial observations and voice rubric]
  C --> D[Roadmap + delivery]
- D --> E[Agreed regular schedule]
- E --> F[Subscription]
- F --> G[Regular lesson]
- G --> H[Observations]
- H --> I[Knowledge status and deterministic Roadmap / CEFR update]
- I --> G
+ D --> E[Agreed regular schedule + subscription]
+ E --> F[Voice lesson]
+ E --> U[UI tasks]
+ F --> O[Topic observations + voice assessment]
+ U --> R[Exercise results]
+ O --> K[Student Knowledge and Roadmap]
+ R --> K
+ O --> S[Student Assessment]
+ R --> S
+ K --> U
 ```
 
-MUST: Core определяет, чему учить, Agent — как вести взаимодействие в рамках выбранного действия. Core владеет бизнес-фактами; Agent не придумывает бронирование, уровень, оплату, прогресс. Диалог и бизнес-статусы независимы. Один AI execution на ученика; voice имеет приоритет; разные ученики могут обслуживаться параллельно. Факты сохраняются до подтверждения успеха. Не допускается прямой доступ одного сервиса к схеме другого. Отказы/перезапуски не должны удваивать бизнес-эффекты. Ученик может менять активность, задавать вопросы, завершать занятие; план не ограничивает его волю.
+MUST: Core определяет авторитетные учебные факты, программу, доступность и вычисления; Agent ведёт живое взаимодействие. Core владеет бизнес-фактами; Agent не придумывает бронирование, уровень, оплату, прогресс. Диалог и бизнес-статусы независимы. Один интерактивный Agent execution на ученика; voice имеет приоритет; разные ученики обслуживаются параллельно. Независимые фоновые аналитические и контентные jobs Core не являются интерактивным Agent execution; их commit проверяет актуальность. Факты сохраняются до подтверждения успеха. Нет cross-schema access; повтор/сбой не удваивает effects. Ученик выбирает любую доступную UI Task либо только разговор; Voice Lessons не блокируются Roadmap, прогрессом или prerequisites.
 
-Вне MVP: Homework и связанные с ним модели/прогнозы; Reading/Writing как полноценные учебные skills, Pronunciation как отдельный skill; несколько тарифов, лимиты количества уроков, произвольные дополнительные регулярные уроки, отдельный Assessment Engine, отдельный Hypothesis Resolution Engine, Teaching Effectiveness Score, event sourcing, универсальный workflow engine, межсервисная шина, отдельный memory service, собственный media pipeline, multi-agent coordinator. SP-01 §1.3 сохраняет прочие ограничения. Не добавлять сущности «для будущего».
+Вне MVP: расширенный Homework, Listening как отдельный развиваемый и оцениваемый Skill, Reading/Writing, Pronunciation как отдельный skill; несколько тарифов, лимиты количества уроков, произвольные дополнительные регулярные уроки, отдельный Assessment Engine/service, Hypothesis Resolution Engine, Teaching Effectiveness Score, event sourcing, универсальный workflow engine, межсервисная шина, отдельный memory service, собственный media pipeline, multi-agent coordinator. SP-01 сохраняет прочие ограничения. Не добавлять сущности «для будущего».
 
 <a id="section-2"></a>
 ## 2. High-Level Architecture
@@ -106,15 +110,15 @@ flowchart TD
  C --> Z[Payment provider]
 ```
 
-Core — модульный монолит Go с API и Worker из одной кодовой базы. Модули организованы по бизнес-областям: Students, Lessons, Learning (catalog/analysis/roadmap/execution), Billing, Telegram, Notifications. Границы — ownership данных и use cases; прямые типизированные вызовы внутри процесса вместо event bus. Модуль не должен менять чужие таблицы в обход владельца; межмодульные транзакции организует прикладной use case. Названия подпакетов и точные интерфейсы SHOULD.
+Core — модульный монолит Go с API и Worker из одной кодовой базы. Модули организованы по бизнес-областям: Students, Lessons, Learning (catalog/analysis/knowledge/roadmap/execution/assessment), Billing, Telegram, Notifications. Границы — ownership данных и use cases; прямые типизированные вызовы внутри процесса вместо event bus. Модуль не должен менять чужие таблицы в обход владельца; межмодульные транзакции организует прикладной use case. Названия подпакетов и точные интерфейсы SHOULD.
 
 | Компонент | Ответственность |
 |---|---|
 | Core API | входящие запросы, авторизация, mutations, контекст, join/end, webhook, сервисные контракты |
-| Core Worker | долговечные jobs: text turn, анализ, уведомления, доставка, расписание, renewal, удаление |
-| Agent API/Worker | text/voice runtime, admission, workflow, history, prompts, tools, memory, finalization |
+| Core Worker | долговечные jobs: text turn, контент UI, проверка открытых ответов, анализ речи, уведомления, доставка, расписание, renewal, удаление |
+| Agent API/Worker | text/voice/contextual tutor runtime, admission, workflow, history, prompts, tools, memory, finalization |
 | PostgreSQL | схемы core и agent, отдельные роли, транзакционные данные и очереди; pgvector у Agent |
-| Mini App | UI звонка, initData, join/end, подключение LiveKit; не хранит авторитетный прогресс |
+| Mini App | UI звонка и учебного кабинета, initData, join/end, LiveKit, Roadmap/Exercises/Tutor; не хранит авторитетный прогресс |
 | LiveKit | media room/transport; Core управляет доступом, room/dispatch/token; Agent runtime и готовностью |
 
 ### 2.3. Из чего состоит Core внутри
@@ -151,22 +155,20 @@ Use Case — функция прикладного уровня, которая 
 
 ```mermaid
 flowchart LR
- U[Реплика ученика] --> A[Agent SDK]
- A --> R[Ответ или Tool call]
+ U[Telegram / Voice / UI Tutor] --> A[Agent SDK]
+ A --> R[Response or tool call]
  R --> C[Core validates business action]
- H[Завершённый transcript] --> W[Core Worker]
- W --> Q{Lesson type}
- Q -->|Trial| I[Initial Assessment]
- Q -->|Regular| L[Observations]
+ H[Completed transcript] --> W[Core Worker]
+ T[Task first open / open answer] --> W
+ W --> I[Topic evidence / Voice Rubric / content or answer judgement]
  I --> V[Validate structured result]
- L --> V
  V --> D[Deterministic business rules]
  D --> P[(Learning state)]
 ```
 
-В Agent модель разговаривает и может запрашивать инструменты. В Core модель извлекает смысл из свидетельств: например, распознаёт, что ученик правильно использовал определённую конструкцию. Её JSON ещё не является изменением базы. Core проверяет идентификаторы, допустимость и актуальность, затем сам рассчитывает последствия.
+Agent отвечает за диалог и допустимые tools, Core за структурированную аналитику, подбор релевантности, контент UI и проверку ответов. JSON LLM — ещё не изменение базы. Core проверяет каталоги, источники, схему, принадлежность, допустимость и актуальность, затем сам рассчитывает последствия. Закрытые упражнения проверяются без LLM. Цифры, порядок, статусы и доступность не поручаются модели.
 
-LLM: каждый сервис вызывает модель сам в своей области; Core использует тонкий аналитический client и структурированный output без agent loop; Agent использует SP-01 SDK и диалоговые инструменты. Не использовать LLM там, где правило детерминировано. HTTP внутри приватной сети с s2s auth, OpenAPI в Git. Очередь PostgreSQL, River после spike. Никаких cross-schema FK/queries.
+LLM: каждый сервис вызывает модель сам в своей области; Core использует тонкий client и structured output без agent loop; Agent использует SP-01 SDK и диалоговые инструменты. Размещение structured Content Generation и open-answer grading в Core Worker — SHOULD, конкретизация существующего разделения, а не новый отдельный сервис. HTTP в приватной сети с s2s auth, OpenAPI в Git. Очередь PostgreSQL, River после spike. Никаких cross-schema FK/queries.
 
 <a id="section-3"></a>
 ## 3. Domain Model & Student
@@ -182,8 +184,12 @@ flowchart TB
  S --> R[Regular Schedule]
  S --> B[Subscription]
  G --> T[Learning Tasks]
- T --> ST[Stage Attempts]
- ST --> AR[Action Results]
+ T --> ST[Exercise Set: five fixed exercises]
+ ST --> AR[Exercise Results]
+ S --> K[Student Topic Knowledge / Problem Score]
+ S --> Q[Criterion Voice Scores]
+ AR --> SA[Computed Student Assessment]
+ Q --> SA
  L --> LA[Lesson Analysis]
  L -. logical reference .-> V[Agent Voice Conversation]
  S -. logical reference .-> M[Agent Personal Memory]
@@ -192,13 +198,11 @@ flowchart TB
 
 Пример: у ученика один Student ID, два проведённых Lesson, одна действующая Learning Goal и несколько задач. Технический reconnect может создать новую Voice Session в Agent, но не нового ученика или новый бизнес-урок. Логические ссылки на Agent не означают внешние ключи между схемами.
 
-Student — собственный стабильный ID, не Telegram ID. Learning Goal — актуальная цель и история; Lesson — одна бизнес-сущность с типом Trial/Regular; Regular Schedule — правило повторения; Topic/Problem Type/Teaching Method/Action — учебные справочники; Learning Task — персональная единица решения одной проблемы; Stage Attempt/Action Result — исполнение и история; Lesson Analysis — авторитетный постурочный результат; Subscription/Payment — доступ и финансовые факты; Telegram Update/Delivery — надёжный вход/выход. Conversation/Voice Session/Workflow/Memory принадлежат Agent, Core хранит только ссылки. Roadmap — вычисляемое представление упорядоченных Tasks, не самостоятельная сущность. Student Context — операция чтения, не снимок в таблице.
+Student — собственный стабильный ID, не Telegram ID. Learning Goal — актуальная цель и история; Lesson — одна бизнес-сущность с типом Trial/Regular; Regular Schedule — правило повторения; Topic и форматы упражнения — учебные справочники; Learning Task — работа по одной Grammar/Vocabulary Topic; Exercise Set/Exercise Result — неизменяемый набор и история исполнения; Lesson Analysis — авторитетный валидированный результат постурочной обработки; Student Knowledge — локальный статус/P, Student Assessment — оценка владения на основании критериев речи и самостоятельных результатов; Subscription/Payment — доступ и финансовые факты; Telegram Update/Delivery — надёжный вход/выход. Conversation/Voice Session/Workflow/Memory принадлежат Agent, Core хранит только ссылки. Roadmap, Skill Scores и Overall — вычисляемые представления, не самостоятельные сущности. Student Context — операция чтения, не снимок в таблице.
 
 ### 3.2. Регистрация, цель, контекст
 
-Регистрация только `/start`, повтор не сбрасывает данные. Telegram identity уникальна среди действующих студентов. Имя/обращение, timezone, предпочтения, самооценка входят в профиль. Единственное обязательное содержательное поле до Trial — основная цель. Goal Map объединяет категорию из [GoalCategory](../core/api/openapi/text-v1.yaml) и исходную формулировку ученика. Целевой CEFR и срок могут отсутствовать при регистрации. Целевой CEFR явно согласовывается до генерации Roadmap. Интенсивность определяется расписанием.
-
-Во время знакомства `updateGoal` сохраняет однозначную цель сразу и исправляет ту же запись с сохранением `goal_id` (TG-13). При содержательной смене учебной цели с переходом на новую программу создаётся новая запись. Корректировка параметров сохраняет прежнюю запись. Актуальная цель всегда одна.
+Регистрация только `/start`, повтор не сбрасывает данные. Telegram identity уникальна среди действующих студентов. Имя/обращение, timezone, предпочтения, самооценка — структурированные данные, минимальный профиль. Единственное обязательное содержательное поле до Trial — основная цель. Goal Map: стабильная категория из согласованного каталога плюс оригинальная формулировка ученика. Точный каталог категорий в источниках этой консолидации не восстановлен; не придумывать. Target CEFR и deadline могут отсутствовать при регистрации, но целевой CEFR явно согласовывается до генерации Roadmap; интенсивность определяется расписанием. Сохранять цель сразу, уточнять ту же запись при onboarding, новую запись создавать при содержательном изменении цели; параметры корректировать в существующей. Только одна актуальная цель.
 
 Self-Reported Skills: `students.self_reported_skills` JSONB, массив `{skill, assessment: strength|weakness, description}`; исходная формулировка, sparse, без баллов. Собирать при знакомстве, обновлять позже; передавать на Trial, Assessment, Roadmap. Самооценка — гипотеза, не доказательство; не меняет текущий Knowledge Status/метрики напрямую. При Initial Assessment может быть исходным ориентиром CEFR по fallback-правилу и повлиять на первоначальные lower-level assumptions (§5.2.4). Фактические свидетельства приоритетны.
 
@@ -223,7 +227,7 @@ flowchart TD
 
 Agent не должен собирать профиль множеством произвольных SQL-запросов. Единая операция выдаёт актуальное представление данных, необходимых для разговора. Изменение цели через Tool сначала подтверждается Core; только после этого агент использует новый факт.
 
-Student Context возвращает профиль, текущую цель, самооценку, диагностический ориентир и его происхождение, nullable первоначальный/текущий вычисленный CEFR, lifecycle, readiness assessment/roadmap, оплаченный доступ, ближайший урок и учебный контекст, релевантные кандидатные проблемы. Null означает отсутствие вычисленного уровня, не A1. Ориентир сообщается только как предварительный; forecast либо использует подтверждённые входы действующей формулы, либо отсутствует с причиной. Context не содержит Agent memory/history. Точные имена DTO nullable/provenance полей уточняются в wire schema; их смысл не требует нового выбора. Актуальность проверяется при mutation, не по старому снимку.
+Student Context возвращает профиль, текущую цель, самооценку, per-skill диагностические ориентиры с источником (nullable), актуальные Criterion/Skill/Overall Scores и CEFR с preliminary/absent признаками, lifecycle, readiness assessment/roadmap, оплаченный доступ, ближайший урок и релевантный учебный контекст: Topic statuses, актуальные Tasks и их прогресс, рекомендуемый доступный Task. Null не A1. Forecast использует подтверждённые входы действующей формулы либо отсутствует с причиной. Context не содержит Agent memory/history. Для UI Tutor отдельная ограниченная проекция Task/Exercise/Theory/result/error/help (§10); Agent добавляет свою память. Актуальность проверяется при mutation, не по старому снимку.
 
 <a id="section-4"></a>
 ## 4. Lessons & Scheduling
@@ -264,7 +268,7 @@ Lesson type Trial/Regular. Business status: Scheduled, In Progress, Completed, C
 | In Progress → Ended Early | добровольное прекращение до intended finish |
 | In Progress → Interrupted | terminal technical failure / reconnect timeout |
 
-Классификация детерминированная по фактам Agent и Core, не LLM (§10.1). Terminal state не переписывается устаревшими callback. Technical recovery не завершает урок преждевременно. Прогресс, уже подтверждённый во время звонка, сохраняется независимо от исхода. Анализ независим от закрытия урока. Termination reasons сохраняются: workflow_completed, user_ended_call, lesson_time_limit, reconnect_timeout, provider_error, worker_crashed, startup_failed. Обычное истечение Lesson Timer инициирует wrap-up на безопасной границе; оно не означает автоматический Completed. Принудительный hard cap без выполненных обязательных этапов даёт Interrupted. Число для hard cap проверяется исходным spike, новый бизнес-статус не вводится.
+Классификация детерминированная по фактам Agent и Core, не LLM (§10.1). Terminal state не переписывается устаревшими callback. Technical recovery не завершает урок преждевременно. Подтверждённые голосовые исходные факты сохраняются независимо от исхода; независимый UI-прогресс не зависит от Lesson. Анализ независим от закрытия урока. Termination reasons сохраняются: workflow_completed, user_ended_call, lesson_time_limit, reconnect_timeout, provider_error, worker_crashed, startup_failed. Обычное истечение Lesson Timer инициирует wrap-up на безопасной границе; оно не означает автоматический Completed. Принудительный hard cap без выполненных обязательных этапов даёт Interrupted. Число для hard cap проверяется исходным spike, новый бизнес-статус не вводится.
 
 ### 4.2. Scheduling
 
@@ -329,7 +333,7 @@ End немедленно останавливает локальные mic/playb
 
 ### 4.4. Workflow продукта
 
-Core предоставляет факты и учебный шаг, но не управляет каждой репликой Саши. Agent Workflow организует ход разговора и таймеры. Две схемы ниже показывают разные назначения уроков.
+Core предоставляет факты и релевантный учебный контекст, но не обязательный учебный шаг в звонке. Agent Workflow организует естественный разговор и таймеры.
 
 ```mermaid
 flowchart LR
@@ -342,758 +346,682 @@ flowchart LR
 
 ```mermaid
 flowchart LR
- C[Conversation] --> P[Roadmap Practice]
- P --> W[Wrap-up]
- W --> O[Async Observations]
- P <--> S[Core learning step and action result]
+ C[Conversation] --> W[Wrap-up]
+ W --> O[Async Topic Observations + Voice Assessment]
 ```
 
-Trial исследует возможности ученика, не является первым полноценным уроком Roadmap. Regular сначала даёт пространство для живого общения, затем целевую работу над проблемой; Core может выбрать Conversation как учебный метод внутри Roadmap Practice. Это отличается от свободной Conversation по назначению, а не по технологии звонка.
+Trial исследует возможности ученика, не является первым полноценным уроком Roadmap. Regular — естественный разговор с адаптацией темы, языка, сложности и темпа. Контекст изученных Topics возможен, но обязательной проверки или Roadmap Practice нет.
 
-Trial 20 минут ориентир: introduction RU около 2 мин (имя/обращение если неизвестно, допускается отказ), conversation EN 15 мин (естественная диагностика, Саша слушатель, адаптация без экзамена), feedback RU около 1 мин (наблюдаемые факты, не выдуманный CEFR), next_steps RU около 1 мин (объяснить последующую оценку и Roadmap, без обязательной продажи/согласования расписания), farewell RU около 1 мин. Последние три интервала мягкие; guard безопасной границы реплики и actual farewell playout — SP-01. После Trial Roadmap всем, после согласования target CEFR, независимо от желания купить. Не вести Roadmap Practice и не изменять Stage Score в Trial.
+Trial 20 минут ориентир: introduction RU около 2 мин (имя/обращение если неизвестно, допускается отказ), conversation EN 15 мин (естественная диагностика, Саша слушатель, адаптация без экзамена), feedback RU около 1 мин (наблюдаемые факты, не выдуманный CEFR), next_steps RU около 1 мин (объяснить последующую оценку и Roadmap, без обязательной продажи/согласования расписания), farewell RU около 1 мин. Последние три интервала мягкие; guard безопасной границы реплики и actual farewell playout — SP-01. После Trial Roadmap всем, после согласования target CEFR, независимо от желания купить. Не проводить UI-упражнения либо обязательную целевую практику в Trial.
 
-Regular: базовая длительность минимум 30 минут (v5.5 §9.A); 15 мин Conversation сначала, около 13 мин Roadmap Practice, около 2 мин wrap-up для 30 мин. Пропорции не универсальны; по желанию ученика адаптируем. Conversation — естественный диалог, не перебивать, исправлять значимые/повторяющиеся ошибки, поддерживать ученика и упрощать при трудностях; большой разбор переносить в Practice, если ученик не попросил иначе. Practice использует актуальный Core step. Wrap-up: реальные успехи, обратная связь, следующее занятие если известно, прощание; не озвучивать внутренние score. Agent контролирует workflow/таймеры, Core бизнес-прогресс. Homework из v5.5 исключён из MVP.
+Regular: базовая длительность минимум 30 минут (Product v6.0 §9.A). Почти всё время — Conversation, около 2 минут Wrap-up для 30-минутного занятия. Conversation — естественный диалог, не перебивать, исправлять значимые/повторяющиеся ошибки, поддерживать ученика и упрощать при трудностях; краткий разбор помогает продолжать общение, объёмный можно вынести в UI Tutor. Wrap-up: реальные успехи, обратная связь, следующее занятие если известно, прощание; не выдумывать внутренние score. Agent контролирует workflow/таймеры, Core обрабатывает voice evidence после урока. UI Learning Task не является этапом урока; упражнения доступны независимо от звонка. Расширенный Homework — после MVP.
 
 <a id="section-5"></a>
 ## 5. Learning Engine
 
 ### Как устроена образовательная модель целиком
 
-Learning Engine — не ещё один LLM и не отдельный сервис. Это часть Core, которая превращает учебную цель и фактические знания в последовательность задач. Новому разработчику важно различать **что изучается**, **почему это необходимо**, **что ученик уже знает** и **каким действием мы решаем проблему**.
+В v6.0 два независимых входа в учебный цикл. Voice Lessons — главный источник свидетельств реального владения языком. UI Exercises помогают целенаправленно работать над Grammar/Vocabulary Topics.
 
-В редакции v1.2 уточнена модель знания: одна оцениваемая способность определяется комбинацией `Student + Topic + Problem Type`. Именно на этой гранулярности принимаются решения о наличии пробела, необходимости Learning Task и подтверждении знания. Ученик может понимать Present Perfect, но не использовать его в естественной речи: это два отдельных учебных состояния, а не противоречие.
+| Представление | Уровень | Что означает |
+|---|---|---|
+| Student Knowledge | Student × Topic | Knowledge Status и Problem Score |
+| Task Progress | Learning Task | Сколько из 5 фиксированных упражнений пройдено |
+| Student Assessment | Student × Criterion / Skill / Overall | Оценка речи + ограниченная прибавка за UI-упражнения |
 
 ```mermaid
 flowchart TD
- G[Learning Goal] --> R[Roadmap]
- S[Skill] --> T[Topic]
- T --> K[Student + Topic + Problem Type]
- K --> KS[Knowledge Status]
- K --> LT[Learning Task if needed]
- R --> LT
- LT --> LP[Learning Plan snapshot]
- LP --> M[Teaching Method stage]
- M --> A[Teaching Action]
- A --> X[Action Result]
- X --> PR[Stage Score / Task Progress]
- PR -->|Mastered| KS
- TR[Trial transcript] --> IA[Initial Assessment]
- IA --> KS
- RL[Regular lesson transcript] --> O[Observations]
- O --> P[Problem Score or Knowledge Score]
- P --> KS
- KS --> R
- KS --> C[Deterministic CEFR calculation]
+ G[Goal + catalog] --> R[Roadmap]
+ R --> T[Grammar/Vocabulary Task]
+ T --> U[Fixed exercise set + tutor]
+ U --> E[Exercise results]
+ E --> P[Task progress]
+ P -->|5 of 5| K[Known / P=20]
+ E --> B[Exercise Bonus]
+ V[Voice lesson] --> O[Topic Observations]
+ O --> K
+ K --> R
+ V --> A[Voice Assessment Rubric]
+ A --> Q[Smoothed Criterion Voice Scores]
+ Q --> S[Skill / Overall / CEFR]
+ B --> S
 ```
 
-Пример: цель — свободнее общаться на работе. Skill — Grammar. Topic — конкретная способность использовать Present Perfect (условный пример каталога). Problem Type — ученик не знает конструкцию. Learning Task — устранить именно этот пробел у конкретного ученика. Learning Plan — Explanation и Exercises. Teaching Action — выбранный формат задания, например составление предложения. После завершения базовой задачи создаётся или продолжается задача самостоятельного применения. Goal, Topic, Knowledge, Task, Plan и Action — разные уровни абстракции, а не взаимозаменяемые слова.
-
-| Уровень | Вопрос | Пример |
-|---|---|---|
-| Skill | В какой области учимся? | Grammar |
-| Topic | Какой конкретной способностью хотим владеть? | Present Perfect |
-| Problem Type | Какая сторона способности оценивается? | Knowledge или Application |
-| Knowledge | Что известно о владении этой стороной способности у конкретного ученика? | Present Perfect + Application: Not Known |
-| Learning Task | Какой персональный пробел устраняем? | Task ученика по Knowledge |
-| Learning Plan | Какие этапы нужны? | Explanation → Exercises |
-| Teaching Action | Что делаем сейчас? | Sentence Construction |
-| Action Result | Как прошло действие? | Independent success |
-
-Knowledge здесь — термин для комбинации, а не новая отдельная сущность поверх существующего student_topic_knowledge. Далее понятия раскрываются в порядке использования.
+Нет отдельных Problem Types, K, Stage Score, обязательных Learning Plans, этапов recovery или successor Grammar Knowledge→Application / Passive→Active. Эти решения SUPERSEDED. Core не оценивает уровень из процента освоения каталога. Speaking не имеет Topic Tasks в MVP, Listening/Reading/Writing — после MVP.
 
 ### 5.1. Справочники и модель знаний
 
-**Каталог** описывает общие знания продукта, а персональное состояние — конкретного ученика. Если в каталоге тысяча Topics, это не означает тысячу записей на каждого нового ученика: до инициализации отсутствие записи означает Unknown. Стабильный идентификатор позволяет менять формулировку темы без потери ссылок.
-
-```mermaid
-flowchart LR
- C[Topic catalog in Git] --> V[Validate IDs and prerequisites]
- V --> DB[(topics / topic_prerequisites)]
- DB --> E[Learning Engine]
- P[Problem Types in Go] --> E
- L[Fixed Plans in Go] --> E
- S[(Student knowledge and scores)] --> E
-```
-
-Prerequisite — обязательная зависимость одной способности от другой. Она ограничивает выбор учебной задачи, а не право говорить по-английски. Для перехода к зависимой **Grammar Topic** достаточно `Grammar Knowledge = Known` у обязательной предыдущей Grammar Topic: Application развивается параллельно и не задерживает изучение следующей конструкции. Это согласованное уточнение допуска, а не изменение полного освоения Topic: для полного Grammar Topic Known по-прежнему нужны Known у Knowledge и Application. Правило Knowledge-only не переносится на Vocabulary или другие Skills. Отсутствие Tasks само по себе не доказывает удовлетворение prerequisite.
-
-Skill Map: Speaking, Listening, Grammar, Vocabulary в MVP; Reading/Writing предусмотрены концептуально, но не реализуются как полноценные skills; Pronunciation отдельно не вводится. Topic Map — конкретные способности Skill × CEFR A1–C1, отдельные IDs для различной сложности, обязательные prerequisites внутри одного Skill, без блокировки общей Conversation. Topic catalog в Git, загружается в PostgreSQL, проверяется на уникальность ID, совместимость и отсутствие циклов. Не вводить обязательные subtopics. Полный каталог Topics — отдельный контентный артефакт, не реконструировать из иллюстраций.
-
-Problem Map: стабильные типы в Go; идентичность проблемы = Student + Topic + Problem Type. 6 MVP типов после CR-006:
-
-| ID плана | Skill / Problem Type | Default при неопределённости |
-|---|---|---|
-| LP-001 | Grammar Knowledge: не знает конструкцию | Grammar |
-| LP-002 | Grammar Application: недостаточное самостоятельное применение (не только ошибки, но и неиспользование при уместной возможности) | — |
-| LP-003 | Passive Vocabulary: недостаточное понимание лексики | Vocabulary |
-| LP-004 | Active Vocabulary: недостаточное самостоятельное употребление | — |
-| LP-005 | Speaking: разговорный барьер | Speaking |
-| LP-006 | Listening: недостаточное понимание устной речи | Listening |
-
-**Knowledge Status (R-002.3, MUST)** хранится для `student_id + topic_id + problem_type`, а не только для Topic. Сохранять основание, источник и время изменения. Не создавать отдельную Knowledge Map. Сохраняются четыре значения:
-
-| Status | Семантика |
+| Справочник | Правила |
 |---|---|
-| Unknown | Нет достаточной информации о владении соответствующей способностью |
-| Presumed Not Known | Есть обоснованное предварительное предположение о пробеле |
-| Not Known | Пробел подтверждён первоначальной диагностикой или накопительным правилом Problem Detection |
-| Known | Способность считается освоенной по правилам Speaky: диагностический вывод, исходное допущение по уровню, достижение Knowledge Score threshold или Mastered соответствующей Task |
+| Skill Map | Grammar, Vocabulary, Speaking в оценке; остальные навыки — целевая концепция |
+| Topic Map | Stable Topic ID, skill, CEFR, title, description/ability, Core/Elective, stable order; активный каталог из Git с версией. Для Tasks только Grammar/Vocabulary |
+| Prerequisites | Обязательные связи внутри одного Skill, без циклов/self links, validate catalog at load; guard = Knowledge Status Known |
+| Goal Map | Сохранённые категории целей и оригинальная формулировка ученика |
+| Exercise formats | Grammar: Multiple Choice, Fill in the Blank, Sentence Correction, Sentence Construction, Translation; Vocabulary: Meaning Recognition, Word Recall, Fill in the Blank, Contextual Use |
+| Voice Assessment Rubric | Versioned normative 10 criteria × 7 levels × 3 mastery degrees, Product v6.0 Appendix A; в Git, согласованная версия целиком; не создавать отдельный score pronunciation |
 
-Known, присвоенный по умолчанию для нижележащих уровней, — рабочее предположение, а не доказательство владения каждой темой. Его происхождение должно отличаться от Known по фактическим свидетельствам и Mastered. Самооценка сама по себе не доказывает конкретную способность, но может быть fallback для исходной оценки уровня (§5.2.3). Не маркировать Not Known за отсутствие реплики. При переходе между порогами сохранять предыдущий статус; отсутствие значимых свидетельств ничего не меняет.
+Ключ Student Knowledge — (student_id, topic_id). Одна Topic, один status, один P; нет разных способностей-сущностей для знания/применения и passive/active. Начальные значения Known 20, Unknown 50, Presumed Not Known 65, Not Known 80. Sparse representation допустима, если отсутствующая запись однозначно означает Unknown/P=50 и не затирает инициализацию. Храним основание (initial finding, diagnostic assumption, voice evidence, task completion), source identity, timestamp, boundary последнего завершения. Known после Task Completion — рабочая гипотеза, не доказанная речь.
 
-```mermaid
-flowchart LR
- T[Present Perfect] --> K[Grammar Knowledge]
- T --> A[Grammar Application]
- K --> Y[Known]
- A --> N[Not Known]
- N --> LT[Application Learning Task]
-```
+### 5.2. Аналитические процессы: Topic Observations и Voice Assessment
 
-Knowledge и Application различаются: знание правила не доказывает самостоятельное применение. Task Mastered теперь **устанавливает Known именно для соответствующей атомарной способности** (R-002.3 заменяет старое правило CR-001/ADR-037 в этой части). Known не означает автоматически, что был пройден Learning Plan или все Tasks темы Mastered. Topic полностью освоена, если все применимые к ней комбинации Known (§5.7).
+Core после состоявшихся Trial и Regular получает один immutable LessonResults + source cutoff (§10.1). На Trial Initial Assessment состоит из Topic Findings и Voice Assessment; на Regular — Topic Observations и Voice Assessment. Это отдельные типизированные семантические контракты и prompts, один логический accepted analysis на Lesson, никаких дополнительных начислений при retry. Не анализируем материал несостоявшегося урока; при непригодных данных возвращаем пустые observations/Insufficient Evidence. Не блокируем release Agent, следующий урок, чат или построение Roadmap из известных данных.
 
-### 5.2. Аналитические процессы: Observations и Initial Assessment
+#### 5.2.1. Observations — входной контракт
 
-**Решения:** R-001A, R-001B, R-002.5, CR-004; заменяют общий LLM-анализ Trial/Regular из ADR-036. Initial Assessment и Observations — две самостоятельные бизнес-операции с разными целями, входами, выходами и промптами. Общие client, загрузку transcript, каталог и техническую валидацию переиспользуем. Не вводим отдельный Assessment Engine или дополнительный сервис.
+| Поле | Тип / семантика |
+|---|---|
+| lesson | lesson_id, lesson_type, duration_seconds, transcript_complete, immutable source_result_id/cutoff |
+| transcript | ordered committed messages обоих участников: message_id, conversation_id, sequence_no, role, text, occurred_at, workflow stage, доступные interruption/playout/STT признаки |
+| topic_map | Допустимые Grammar/Vocabulary Topics из версионированного каталога: id, skill, CEFR, name, description |
 
-```mermaid
-flowchart TD
- F[Terminal lesson result] --> Q[Durable analysis job]
- Q --> T[Fetch immutable transcript range]
- T --> L{Lesson type}
- L -->|Trial| I[Initial Assessment]
- L -->|Regular| O[Observations]
- I --> V1[Validate initial findings]
- O --> V2[Validate evidence]
- V1 --> A1[Initialize Knowledge and initial CEFR]
- V2 --> A2[Select applicable metric and apply rules]
- A1 --> R1[Initial roadmap after target agreement]
- A2 --> R2[Roadmap reconciliation and deterministic CEFR]
-```
+Не передаём текущие оценки, статусы, Roadmap, Task Progress, цели и прошлые выводы в evidence extraction: они не должны подталкивать модель к ожидаемому результату. Наличие задачи не меняет интерпретацию речи. Повторение готового образца не является независимым успехом; естественный вопрос собеседника не является подсказкой.
 
-Trial: Initial Assessment самостоятельно анализирует transcript; отдельные Observations не запускаются и не передаются в Initial Assessment. Regular: Observations извлекают свидетельства, но не присваивают Knowledge Status или CEFR. **Action Result**, напротив, поступает сразу после конкретного целевого действия и нужен для текущего перехода в Learning Plan. Не смешивать эти пути: иначе одно событие может дважды изменить образовательное состояние.
-
-Core Worker запускает соответствующий анализ по terminal Lesson с материалом; Completed/Ended Early/Interrupted могут анализироваться. No-show/Cancelled без материала не анализируются. Agent предоставляет immutable transcript range и технические факты, не вычисляет авторитетную assessment. Если состоявшийся Trial не имеет материала для оценки, fallback остаётся допустимым без выдуманных свидетельств. Ошибка провайдера — bounded retry, не новый Trial. Анализ не блокирует освобождение admission, следующую Telegram-реплику или создание следующего регулярного урока.
-
-#### 5.2.1. Observations — входной контракт (R-001A)
-
-**Назначение:** извлечь и классифицировать отдельные значимые эпизоды демонстрации способности из одного регулярного урока. LLM отвечает «что фактически продемонстрировал ученик?». Core отвечает «что теперь делать с этими данными?». Модель не должна знать текущий Score, чтобы не подгонять наблюдения под ожидаемый результат.
-
-| Поле | Тип / обязательность | Семантика |
-|---|---|---|
-| `lesson` | object, required | lesson_id, lesson_type, duration_seconds, transcript_complete |
-| `transcript` | ordered array, required | Committed реплики обеих сторон с устойчивыми IDs и контекстом стадии |
-| `topic_map` | array, required | Существующие допустимые Topics: topic_id, skill, cefr, name, description конкретной способности |
-| `problem_map` | array, required | Согласованные Problem Types: problem_type, skill, description |
-| `action_results` | array, required, empty allowed | Краткие результаты уже обработанных Teaching Actions и ссылки на исходные реплики |
-
-**Не передаём** текущий CEFR, Learning Goal, Knowledge Status, Problem Score, Knowledge Score, Stage Score, Task Progress, полную Roadmap и историю предыдущих уроков. Action Results нужны для понимания контекста и разграничения evidence, а не для передачи баллов. Передавать необходимый MVP-каталог без ограничения текущим уровнем/roadmap; оптимизация объёма — только после измерений (SPIKE-002). `student_id`, source_result_id, cutoff, provenance и ключи применения остаются доверенными данными Core execution envelope; не доверять произвольным идентификаторам модели.
-
-Пример Input (каталог и transcript сокращены, имена ID и enum encoding иллюстративны):
-
-```json
-{
-  "lesson": {
-    "lesson_id": "lesson-042",
-    "lesson_type": "regular",
-    "duration_seconds": 1800,
-    "transcript_complete": true
-  },
-  "transcript": [
-    {"message_id":"msg-101","sequence_no":101,"role":"assistant","text":"Tell me about your recent trip.","timestamp_ms":312000,"stage":"conversation"},
-    {"message_id":"msg-102","sequence_no":102,"role":"student","text":"I've been to Rome twice.","timestamp_ms":316000,"stage":"conversation"},
-    {"message_id":"msg-103","sequence_no":103,"role":"assistant","text":"What did you do there?","timestamp_ms":321000,"stage":"conversation"},
-    {"message_id":"msg-104","sequence_no":104,"role":"student","text":"I visit the Colosseum last summer.","timestamp_ms":325000,"stage":"conversation"},
-    {"message_id":"msg-201","sequence_no":201,"role":"assistant","text":"Make a sentence about your experience using have or has.","timestamp_ms":1100000,"stage":"roadmap_practice"},
-    {"message_id":"msg-202","sequence_no":202,"role":"student","text":"I have visited Rome twice.","timestamp_ms":1110000,"stage":"roadmap_practice"}
-  ],
-  "topic_map": [
-    {"topic_id":"grammar.present_perfect","skill":"grammar","cefr":"B1","name":"Present Perfect","description":"Describe life experiences and past events connected to the present."},
-    {"topic_id":"grammar.past_simple","skill":"grammar","cefr":"A2","name":"Past Simple","description":"Describe completed events at a specific time in the past."}
-  ],
-  "problem_map": [
-    {"problem_type":"grammar_knowledge","skill":"grammar","description":"Does not know or understand the construction."},
-    {"problem_type":"grammar_application","skill":"grammar","description":"Cannot independently apply a known construction in speech."}
-  ],
-  "action_results": [
-    {"action_result_id":"result-501","topic_id":"grammar.present_perfect","problem_type":"grammar_knowledge","teaching_method":"exercises","outcome":"independent_success","message_ids":["msg-201","msg-202"]}
-  ]
-}
-```
-
-`sequence_no` задаёт достоверный порядок в Conversation и не сбрасывается при смене технической Voice Session. Source facts включают исходное время события (`occurred_at`), workflow stage и доступные media/STT признаки; `created_at` загрузки или время прихода анализа не подменяет время реплики. `timestamp_ms` — относительное source time для диагностики, не паузируемый учебный elapsed timer. `role` различает ученика и репетитора; нормализация SP-01 user/assistant в student/assistant выполняется typed adapter. Признаки interruption, actual playout и ненадёжного STT передаются только когда доступны из фактического исполнения. Отсутствующий признак остаётся unknown; SDK mapping проверяется существующими spikes. Core использует committed immutable range и сохранённые границы попыток (§10.4), не принимает provenance от произвольного вывода LLM.
-
-**Почему передаём обе стороны?** Одинаковая фраза `I've been to Rome twice` может быть самостоятельным ответом на открытый вопрос или механическим повторением готового примера. В первом случае это потенциальное свидетельство Application, во втором — не подтверждение самостоятельного знания. Выполнение контролируемого упражнения может свидетельствовать о Knowledge, не обязательно о свободном Application. LLM оценивает эпизод в контексте реплик и Action Result.
-
-#### 5.2.2. Observations — выходной контракт (R-001A)
+#### 5.2.2. Observations — выходной контракт
 
 ```json
 {
   "observations": [
     {
       "topic_id": "grammar.present_perfect",
-      "problem_type": "grammar_application",
       "outcome": "independent_success",
       "evidence_message_ids": ["msg-101", "msg-102"],
-      "reason": "The student independently described a life experience using Present Perfect."
+      "reason": "The student independently described a life experience."
     },
     {
       "topic_id": "grammar.past_simple",
-      "problem_type": "grammar_application",
       "outcome": "error",
       "evidence_message_ids": ["msg-103", "msg-104"],
-      "reason": "The student used the present form instead of the past form in a completed past event."
+      "reason": "Present tense used for a completed past event."
     }
   ]
 }
 ```
 
-| Поле | Тип | Правило |
-|---|---|---|
-| `observations` | array, required | Допускается пустой массив при отсутствии значимых свидетельств |
-| `topic_id` | existing ID, required | Тема из переданного каталога |
-| `problem_type` | enum, required | Атомарная способность; совместима со Skill темы |
-| `outcome` | enum, required | Один из четырёх outcomes ниже |
-| `evidence_message_ids` | non-empty array of IDs, required | Реальные реплики фиксированного диапазона, включая вклад ученика и контекст при необходимости |
-| `reason` | string, required | Краткое содержательное обоснование классификации, не инструкция для Core |
-
 | Outcome | Значение |
 |---|---|
-| `independent_success` | Ученик самостоятельно продемонстрировал способность в подходящем контексте |
-| `error` | Ученик допустил ошибку или не справился с подходящей задачей |
-| `self_corrected` | Ученик сам заметил и исправил ошибку |
-| `assisted` | Ученик справился после содержательной помощи |
+| independent_success | Самостоятельное корректное применение в подходящем контексте |
+| error | Значимая ошибка без самостоятельного исправления |
+| self_corrected | Ученик самостоятельно заметил и исправил ошибку |
+| assisted | Ответ после содержательной поддержки |
 
-Не добавлять отдельный `neutral` для Observations: неоднозначные эпизоды, механическое повторение, технические артефакты и отсутствие возможности применения опускаются. `neutral` в синхронном Action Result имеет собственную семантику и не отменяется этим решением. Одна Observation — один значимый эпизод по одной комбинации. Два глагола в одном Past Simple ответе не обязательно два независимых успеха. Одна реплика может содержать обоснованные свидетельства по нескольким разным способностям; нельзя дублировать один и тот же эпизод по одному Problem Type. Порядок применения Core восстанавливает по source sequence, не по произвольному порядку массива. Правило привязки нескольких эпизодов к одной реплике и стабильный ключ дедупликации — контрактная детализация, не новый Score.
+Один значимый эпизод по Topic — одно наблюдение; ошибку и последующий исправленный ответ не считать дважды. Отсутствие возможности, неоднозначность, технические артефакты и нерелевантные эпизоды опускаются, neutral не нужен. Сам факт отсутствия конструкции не ошибка; допустимая другая формулировка не является неуспехом. Core проверяет schema, ID, outcome, learner contribution, реальные evidence references внутри immutable cutoff, порядок, duplicates. Logical identity SHOULD derive from lesson/source range + topic, а не произвольного id модели. Дубликаты одной попытки не начисляются повторно; конфликтующие классификации требуют bounded retry/validation. LLM не возвращает P, изменение Knowledge Status, Task/CEFR mutations.
 
-LLM не возвращает Score, Knowledge Status, Task Progress, CEFR, confidence_score, create_task, exclude_task или mastered. Не изобретает Topic ID/Problem Type. Если классификация не обоснована, пропускает наблюдение, не насильно выбирает default. `avoidance` обсуждался как возможное свидетельство недостаточного Application, но не утверждён как пятый outcome: отсутствие подходящей возможности не влияет на метрики; обоснованное избегание и корректная альтернативная формулировка должны быть различены. Exact contract/rubric — TBD; третью накопительную метрику не вводим.
+#### 5.2.3. Initial Assessment — Topic Findings и Voice Assessment
 
-```mermaid
-flowchart TD
- O[Structured Observations] --> V{Schema and references valid?}
- V -->|No| X[Reject / bounded retry]
- V -->|Yes| G[Group and order evidence by ability]
- G --> C[Load current task and metric phase]
- C --> A{Relevant evidence in current phase?}
- A -->|No| S[Skip stale or already covered evidence]
- A -->|Yes| M[Apply selected metric chronologically]
- M --> B[Evaluate end of lesson knowledge threshold]
- B --> R[Knowledge status and task reconciliation]
- R --> D[Deterministic CEFR]
- D --> T[Atomic application and durable follow-up]
-```
-
-Core валидирует schema, ID, skill compatibility, допустимые outcomes, evidence references (same lesson, immutable cutoff, реальный learner contribution), duplicates, актуальность. Техническая валидация не доказывает правильность языковой интерпретации; проверяем её Evaluations (§13). Неполный transcript не равен недействительному анализу, но не даёт оснований судить по отсутствующему материалу. Один логический analysis result на Lesson, транзакционное применение, retry того же источника при технической ошибке. O2: результаты применяются по хронологии уроков одного Student; permanently failed ранний анализ пропускается, поздние применяются, старый не replay поверх новых. Новый урок может стартовать по последнему подтверждённому состоянию; устаревшие изменения revalidate/skip только по затронутым фактам. Не пересчитывать Stage Score и не начислять evidence из старой фазы в новую (§5.4.3, §11.3).
-
-#### 5.2.3. Initial Assessment — самостоятельный контракт (R-001B, R-002.5)
-
-Initial Assessment — единовременная первоначальная интерпретация диагностического материала. Цель не идеальная проверка всего английского, а разумная исходная точка. В отличие от Observations LLM предлагает конкретные начальные Knowledge Status и оценку CEFR; Core проверяет выводы и детерминированно инициализирует состояние. После этого статус меняется по накопительным правилам и завершению планов. Два бизнес-процесса и два промпта; Trial не запускает Observations. Они могут использовать общий клиент и общие валидаторы.
+Initial Topic Findings — независимый структурированный вывод по конкретным Grammar/Vocabulary Topics, с source evidence/reason; permitted status Known, Not Known, Presumed Not Known, Unknown (если информации недостаточно). Не объявлять весь каталог проверенным, не выдумывать evidence или уровень. Self-report может быть обозначенным предположением, прямое наблюдение речи приоритетнее. Вход: immutable Trial transcript, каталог, ограничения диагностики, отдельно обозначенная самооценка и контекст исходной цели при необходимости. Оценка Voice использует тот же нормативный rubric и текущие свидетельства, что Regular, не self-reported CEFR и не предыдущие scores. Voice rubric contract — §5.7.
 
 ```json
 {
-  "lesson": {
-    "lesson_id": "trial-001",
-    "lesson_type": "trial",
-    "duration_seconds": 1200,
-    "transcript_complete": true
-  },
-  "student_context": {
-    "self_reported_cefr": "B1",
-    "self_reported_skills": [
-      {"skill":"grammar","assessment":"weakness","description":"I often confuse English tenses."}
-    ]
-  },
-  "transcript": [],
-  "topic_map": [],
-  "problem_map": []
-}
-```
-
-Пустые массивы здесь обозначают сокращённый пример, а не действительный полный диагностический запрос. Для вызова с фактическими данными применяются те же правила transcript и каталога, что в §5.2.1.
-
-| Input field | Обязательность / назначение |
-|---|---|
-| `lesson` | Required; тип Trial, факт и длительность состоявшегося урока, полнота transcript |
-| `student_context` | Required object; структурированная информация знакомства |
-| `self_reported_cefr` | Nullable; самооценка, не подтверждение |
-| `self_reported_skills` | Array, empty allowed; skill, strength/weakness, original description |
-| `transcript` | Required; фактический разговор, не саммари модели |
-| `topic_map`, `problem_map` | Required; допустимые IDs/описания |
-
-Learning Goal относится к последующему подбору Roadmap, не является основанием присвоить фактическое знание. Нет `observations` или `action_results` в Initial Assessment Input: Trial не выполняет Roadmap Practice и не требует отдельного анализа свидетельств. Не передаём предыдущие накопительные баллы.
-
-Пример Output:
-
-```json
-{
-  "estimated_cefr": "B1",
-  "cefr_reason": "The student can sustain familiar conversations but the short sample does not cover every required ability.",
   "knowledge_findings": [
     {
-      "topic_id": "grammar.present_perfect",
-      "problem_type": "grammar_application",
-      "knowledge_status": "known",
-      "evidence_message_ids": ["msg-012", "msg-018"],
-      "reason": "The student uses Present Perfect independently and correctly in distinct contexts."
-    },
-    {
       "topic_id": "grammar.past_simple",
-      "problem_type": "grammar_application",
-      "knowledge_status": "not_known",
-      "evidence_message_ids": ["msg-031", "msg-034"],
-      "reason": "Repeated difficulty using past forms in appropriate contexts."
+      "status": "not_known",
+      "evidence_message_ids": ["msg-104", "msg-109"],
+      "reason": "Repeated tense errors in appropriate contexts."
     }
   ],
-  "limitations": ["Limited diagnostic coverage of advanced constructions."]
+  "limitations": ["limited_sample"]
 }
 ```
 
-| Output field | Назначение |
-|---|---|
-| `estimated_cefr` | A1–C1 в пределах MVP или null при недостатке сведений; ориентировочная оценка LLM, не итог вычисления Coverage |
-| `cefr_reason` | Основание оценки либо объяснение её отсутствия |
-| `knowledge_findings` | Array отдельных обоснованных выводов о конкретных способностях, empty allowed |
-| `topic_id`, `problem_type` | Существующая совместимая комбинация, без дубликатов |
-| `knowledge_status` | Предлагаемый начальный Known, Not Known или Presumed Not Known; Unknown по отсутствию достаточного вывода |
-| `evidence_message_ids` | Ссылки на реальные реплики диагностического диапазона |
-| `reason` | Обоснование результата; не произвольное назначение задачи |
-| `limitations` | Array описаний ограничений диагностики, empty allowed |
-
-Core проверяет IDs, допустимость статуса, provenance и непротиворечивость выводов. Самооценка/косвенные данные не должны выдаваться за прямые фактические свидетельства. Правила различения обоснованной гипотезы и достаточного прямого доказательства, а также представление ссылки на структурированную самооценку без transcript evidence — TBD/SPIKE-002. Не добавлять confidence_score. Не требовать оценки каждого Topic/Skill, не возвращать сотни автоматически Known тем в LLM Output.
+LLM не присваивает численный CEFR или Topic score. Core принимает validated findings и категории 10 критериев, вычисляет per-skill reference и initial scores. При пустых findings и отсутствии criterion evidence Trial считаем состоявшимся, если сохранён start, но диагностику не выдумываем. Self-report не заменяет Voice Score. Не подставлять A1 по умолчанию и не создавать blanket Known по Overall.
 
 #### 5.2.4. Инициализация знаний и стартовой оценки
 
-Сначала определяем исходный ориентир (**assessment reference level**, не новая сущность или метрика): обоснованная оценка Trial → самооценка → уточнение в обычном Telegram диалоге → A1 как предварительный fallback (CR-004). Происхождение и ограничения сохраняются в существующем результате Initial Assessment. Если Trial фактически начался, новый Trial не назначается ради данных. При отсутствии материала не фабрикуем findings. Выбор целевого CEFR остаётся явным, помогает Саша, не выбирает автоматически.
+1. Определить первоначальные Criterion Voice Scores по первому валидному результату (§5.7); возможны частичные или отсутствующие Skill/Overall оценки.
+2. Для Grammar и Vocabulary отдельно вывести диагностический ориентир из доступного initial Voice Skill Score; preliminary при неполном наборе. Ориентир nullable. Он фиксирует исходную диагностику, а не меняется при росте scores. Не использовать Exercise Bonus, Speaking или Overall для предположения обо всём каталоге.
+3. Только Topics строго ниже соответствующего per-skill reference считать Known по assumption, если finding не говорит иначе. На уровне ориентира и выше — findings либо Unknown. При отсутствии skill reference — findings либо Unknown везде. Сохранять provenance.
+4. Инициализировать P по статусу (20/50/65/80); те же Trial свидетельства не применять второй раз к P после инициализации. Не перезаписывать более поздние изменения; one-time initialization per Student source.
+5. Согласовать target CEFR; построить и доставить Roadmap даже при недостающих диагностических входах. Forecast отсутствует при недостатке необходимых данных.
 
-```mermaid
-flowchart TD
- T[Occurred Trial] --> A{Supported LLM estimate?}
- A -->|Yes| E[Assessment reference level]
- A -->|No| S{Self-report within A1 to C1?}
- S -->|Yes| E
- S -->|No| C[Clarify in Telegram]
- C --> Q{Approximate level established?}
- Q -->|Yes| E
- Q -->|No| D[A1 fallback]
- D --> E
- E --> K[Initialize lower-level abilities as Known]
- F[Validated direct findings] --> K
- K --> X[Calculate initial CEFR by coverage]
- X --> G[Agree target and generate roadmap]
-```
-
-Применяем правила R-002.5 один раз для начального состояния; не переинициализируем знания при каждом изменении Current CEFR или цели:
-
-1. Все способности уровней строго ниже исходного ориентира предварительно считаем Known. Основание — level assumption, а не evidence конкретного Topic.
-2. На уровне ориентира и выше используем обоснованные конкретные findings: подтверждённое владение → Known, подтверждённый пробел → Not Known, обоснованное предположение → Presumed Not Known. Остальные — Unknown.
-3. Прямые диагностические свидетельства о пробелах имеют приоритет над предположением Known по уровню. Достаточное свидетельство владения имеет приоритет над предположением незнания. Не считать любое упоминание конструкции доказательством самостоятельного применения. Конфликтующие выводы валидировать; не придумывать уверенность при недостаточных данных.
-4. Вычисляем первоначальный Current CEFR из Knowledge Status по R-003 (§5.7), а не просто присваиваем `estimated_cefr` модели. Важное различие: LLM-оценка B1 может дать стартовое покрытие A2, если B1 не достигает начального порога. Не повторять инициализацию на основании вычисленного более низкого уровня — это уничтожило бы происхождение фактов.
-5. После согласования цели формируем Roadmap из всех необходимых Unknown/Presumed Not Known/Not Known, исключая Known по общему правилу. Initial Roadmap не требует достижения порога Problem Score или повторной диагностики. Все метрики стартуют с собственных исходных значений; данные Trial повторно не начисляются. Нет отдельной Observations по Trial.
-
-Пример: исходный ориентир B1; цель C1. A1/A2 Known по умолчанию, но обнаруженная ошибка Past Simple оставляет соответствующий Application Not Known и попадает в Roadmap. Present Perfect B1 с достаточным подтверждением Knowledge Known, Application при отсутствии подтверждения Unknown и включается в программу. B2/C1 — индивидуальные findings, иначе Unknown; не включать необязательные Elective без нужной релевантности. Каталог может содержать темы выше текущей цели, но мы не создаём задачи на все темы мира.
-
-Отдельный результат `initial_assessment` в `lesson_analyses` инициализирует состояние идемпотентно; результат `observations` хранится для регулярных уроков. При fallback, который требует уточнения в Telegram, сохраняется статус готовности и происхождение оценки; не блокировать обычное общение. Ошибка повторного применения не должна перезаписать новые знания или задачи. Точный persistence contract для fallback/ready/initial assignment — §8, §14.
+Техническая ошибка анализа → retry по стабильной identity, без блокировки продукта и фиктивной диагностики. После исчерпания попыток фиксируется причина недостающих результатов; можно инициализировать из фактически доступного материала, при отсутствии — Unknown. Позднее пригодное наблюдение меняет знания обычным образом, не производит повторную инициализацию.
 
 ### 5.3. Roadmap Generation & Reconciliation
 
-**Roadmap** — упорядоченное представление персональных задач до согласованной цели. Она отличается от Topic Map: каталог одинаков для учеников, программа — персональна. Отличается и от Lesson Plan: не нужно заранее расписывать содержание каждого будущего урока. Core выбирает следующую доступную задачу по текущим данным.
+Roadmap — единый упорядоченный список необходимых Learning Tasks, а не отдельная таблица; выводит ожидаемый путь, рекомендуемую следующую доступную работу, причины, статус, прогресс и историю. Не является сценарием Voice Lesson.
 
 ```mermaid
 flowchart TD
- G[Goal + target CEFR] --> C[Candidate topics]
- K[Knowledge Status by atomic ability] --> C
- S[Self-report] --> L[LLM relevance and problem inference]
- C --> L
- L --> F[Core filters base and relevant electives]
- F --> P[Close prerequisite dependencies]
- P --> A[Include required unknown and gaps]
- A --> O[Deterministic ordering]
- O --> R[Reconcile existing Tasks]
- R --> V[Computed Roadmap]
+ G[Goal + target CEFR] --> C[Core Topics up to target]
+ G --> L[LLM relevance of existing Electives]
+ K[Knowledge and P] --> P[New P ≥ 80 and retained problem-driven tasks until Completed or P ≤ 20]
+ C --> U[Union required Topics]
+ L --> U
+ P --> U
+ U --> D[Close prerequisite dependencies]
+ D --> F[Filter Known / reconcile]
+ F --> O[Stable prerequisite-aware ordering]
+ O --> R[Roadmap]
 ```
 
-Ученик с A2 и целью B2 не должен заново изучать всю программу A1, если темы A1 уже инициализированы Known. Если диагностика выявила пробел A1 или обязательную предпосылку, включаем его. Новое правило R-002: **все необходимые способности со статусом Unknown, Presumed Not Known, Not Known входят в программу**, а не только те, по которым уже есть ошибки. Это защищает от ситуации, когда неизвестная ученику конструкция никогда не появится в речи и проблема не будет обнаружена. LLM помогает интерпретировать цель, но не определяет порядок задач произвольно.
+1. **Согласуем цель и целевой CEFR.** Для Grammar и Vocabulary выбираем необходимую общую базу до цели. Speaking развивается через независимые Voice Lessons. Неполная диагностика позволяет построить Roadmap на обозначенных допущениях, не подставляя произвольно A1.
+2. **Учитываем практическую цель.** Включаем Core Topics до целевого уровня включительно, Elective Topics высокой релевантности цели и обязательные prerequisites. LLM определяет релевантность существующих тем цели, а не создаёт произвольные Topic IDs или порядок маршрута.
+3. **Проверяем каждую необходимую Topic.** Unknown, Presumed Not Known и Not Known входят в программу независимо от порога 80; Known по умолчанию пропускаем. Неизвестная тема не объявляется подтверждённой ошибкой. Не ждём, пока ученик применит конструкцию, о которой ещё не знает.
+4. **Учитываем нижележащие пробелы.** Пробел более раннего уровня или необходимая предпосылка остаётся в программе даже при более высоком общем CEFR. Изменение CEFR само по себе не стирает задачу.
+5. **Первоначальные предположения.** Строго ниже диагностического уровня соответствующего навыка (Grammar или Vocabulary, не Overall) темы считаются Known по исходному допущению; фактические findings имеют приоритет. На уровне ориентира и выше используем обоснованные выводы или Unknown. При отсутствии диагностического ориентира не объявляем нижние уровни Known. Это однократное определение исходной точки, не повторная инициализация при росте CEFR или изменении цели.
+6. **Два основания включения.** Curriculum-driven — материал необходим для цели; Problem-driven — фактически выявленная проблема (PS≥80). Оба основания могут относиться к одной Task. Если задача уже актуальна, обновляем её основание и приоритет, не создавая дубль. При проблеме вне первоначальной программы создаём нужную задачу и её обязательные предпосылки, не добавляя автоматически весь следующий уровень. Полнота пути ограничена реально наполненным каталогом: отсутствие материала не маскируем новым вымышленным Topic.
 
-| Состояние нужной способности | Включение в Roadmap |
+Prerequisites: внутри одного Skill, guard Known. Не вводим искусственных связей, если ранее Known предпосылка стала Not Known, зависимые Tasks временно недоступны; прогресс сохраняется. Отсутствие Task не доказывает знание, Voice Lesson никогда не блокируется. Сортировка: prerequisites → CEFR asc → подтверждённый пробел перед неизвестным того же уровня → relevance desc → stable catalog order (стабильный tie-break ID). SHOULD stable topological sort с этим comparator в ready set. Не вводить числовой Priority Score или автоматически предпочитать последнюю практику.
+
+Reconcile: один актуальный незавершённый Task на Student+Topic. Union curriculum и problem основания, existing Task update, не дубль. P≥80 — только порог создания Problem-driven Task. Существующая актуальная Problem-driven Task при 20 < P < 80 остаётся в required union с прежним problem-driven основанием, прогрессом и необходимыми prerequisites до Completed или P≤20. Пересчёт curriculum основания (включая goal change) не снимает problem-driven основание. При содержательной смене цели новый goal record, актуальные нужные Task сохранять, нерелевантные curriculum-only Task исключать по причине goal change; восстановить прежнюю незавершённую с тем же прогрессом, если снова требуется и не была исключена по подтверждённому знанию. При возврате подтверждённого пробела после Completed/knowledge-based Excluded — новая задача с новым набором. Изменение CEFR само по себе не стирает Tasks/Knowledge; изменение срока/расписания меняет прогноз, не инициализирует каталог. LLM relevance only: High/Medium/Low существующих ID. При сбое relevance сохранить достоверную часть Core/confirmed problems и пометить незавершённое обновление, не выдавать вымышленную релевантность. Initial readiness/delivery и retry сохраняют согласованные purchase gates.
+
+Duration Forecast: справочные часы между текущим и целевым CEFR + недельная интенсивность занятий. При отсутствии интенсивности только reference hours, без календарной даты. Не считать по количеству Tasks, не учитывать домашку или дополнительный коэффициент UI. Источник/таблица часов и календарное округление — детали реализации; не обещать точный срок. При изменении вычисленного CEFR прогноз актуализируется. Если Overall CEFR отсутствует или предварителен, диагностический ориентир можно сообщать только как предварительный с provenance; не подставлять его как подтверждённый уровень в численную формулу. Если нет необходимых подтверждённых входов, прогноз отсутствует с причиной, без фиктивного числа. Roadmap по Knowledge и согласованной цели при этом формируется. Отдельный provisional-forecast режим или новый экран не вводится.
+
+### 5.4. Knowledge Lifecycle & Problem Detection
+
+**Problem Score (P) — единая двунаправленная шкала 0–100 для Student + Topic.** Она заменяет прежние Problem Score и Knowledge Score на уровне Problem Type; рассчитывается по голосовым свидетельствам независимо от наличия и состояния Learning Task. Не является вероятностью знания, процентом Task Progress или общей оценкой уровня.
+
+| Начальный Knowledge Status после Trial | P |
+|---|---:|
+| Known | 20 |
+| Unknown | 50 |
+| Presumed Not Known | 65 |
+| Not Known | 80 |
+
+#### 5.4.1. Обновление по наблюдениям
+
+| Результат | Правило |
 |---|---|
-| Unknown | Да |
-| Presumed Not Known | Да |
-| Not Known | Да |
-| Known | Нет по умолчанию; учитываем явно согласованные задачи и существующий lifecycle |
+| Ошибка без самостоятельного исправления | P_new = P + (100 − P) × 0.15 |
+| Ошибка с самостоятельной коррекцией | P_new = P + (100 − P) × 0.07 |
+| Самостоятельное правильное применение | P_new = P × 0.85 |
+| Выполнение с помощью | P не меняется |
 
-Правило применимо к необходимой программе, а не всему Topic Map. Core Topics необходимой базы и обязательные prerequisites; Elective только High relevance. Прямой запрос/явное согласие и отказ ученика сохраняют прежние бизнес-правила. Нельзя на основании неизвестной способности вне программы объявлять её Known. Если обнаружен новый пробел вне программы, обычный Problem Detection и согласие ученика применяются по CF-009.
+Учитываем подходящие возможности применения, не количество упоминаний темы. По одной попытке не начисляем ошибку и последующий успех после подсказки. Отсутствие подходящей возможности не меняет P. Обновления по голосовым наблюдениям действуют и для Identified/In Progress Tasks, не отключаются с началом упражнений. Индивидуальные ответы в UI непосредственно P не меняют.
 
-Roadmap — полный путь, не только ближайшие задачи. Core детерминированно выбирает и сортирует; LLM только определяет семантическую релевантность цели (High/Medium/Low) и предполагаемый Problem Type на основе данных. Не генерирует новые Topic IDs, Learning Plans, порядок или задачи произвольно. Problem Type inferred либо default per skill для неопределённости. При связанных базовых и прикладных проблемах начинаем с базовой, после неё автоматический переход по §5.5; существующая прикладная Task переиспользуется, явный отказ сохраняется, Mastered не переоткрывается автоматически. R-002 требует охватить все необходимые атомарные способности; физическое представление ещё не начатой Application в Roadmap не меняет этого инварианта и не требует отдельной сущности. Self-report влияет на релевантность/гипотезы, не отменяет prerequisites или подтверждённое знание. Сортировка: prerequisites → CEFR → relevance → стабильный tie-break. Никакого Priority Score. Все новые Tasks с 0% progress и Knowledge Score 0. `learning_goals.roadmap_generated_at` фиксирует готовность, не означает доставку.
+#### 5.4.2. Пороги и изменение Knowledge Status
 
-**Двустороннее уточнение.** Present Simple был Not Known и добавлен в Roadmap. На регулярных уроках ученик самостоятельно применяет конструкцию, Knowledge Score растёт и достигает порога. Core устанавливает Known и исключает неначатую автоматическую задачу, сохраняя историю. Это не зависит от того, была ли первоначальная задача помечена гипотезой. Если ученик уже начал план, Observations не отменяют его через Knowledge Score. Если задача явно согласована, Саша предлагает исключение и ждёт согласия ученика; статус знания может быть Known при сохранённой задаче.
+| Итог после обработки урока | Поведение |
+|---|---|
+| P ≥ 80 | Not Known; автоматически создать Learning Task, если актуальной нет, без согласия или повторного проявления в будущем уроке |
+| 20 < P < 80 | Продолжаем наблюдать, актуальную задачу сохраняем; Known/Not Known сохраняются до противоположного порога |
+| P ≤ 20 | Known; исключить актуальную незавершённую задачу, включая начатую, с сохранением фактического прогресса |
+
+В промежуточном диапазоне предыдущий статус сохраняется; Unknown может стать Presumed Not Known при P≥65 на основе наблюдаемых ошибок. Снижение P ниже 80 не удаляет актуальное problem-driven основание при reconciliation (§5.3). Одно превышение промежуточного порога внутри урока не запускает действие: применяем все относящиеся к Topic наблюдения в их порядке, затем проверяем итог.
+
+Curriculum-driven Task создаётся по необходимости программы и Knowledge Status, даже если P<80. Если по уже актуальной задаче P достигает 80, обновляются основание, статус и приоритет; дубль не создаётся.
+
+#### 5.4.3. Завершение задачи, исключение и возвращение проблемы
+
+После прохождения всех пяти предусмотренных упражнений независимо от ошибок Learning Task становится Completed, Topic получает Known и P=20. Это рабочее предположение, не доказательство самостоятельного владения. Voice Lesson после завершения может доказать обратное. Exercise Bonus определяется качеством ответов, а не переходом Completed. Предыдущий P не переносится в Task Progress.
+
+Если P≤20 по Voice Observations, незавершённая задача исключается, её история и реально выполненные упражнения остаются; она не переводится в Completed с вымышленным 100%. При повторном достижении 80 после Completed или исключения по подтверждённому знанию создаётся новая Task с новым Exercise Set и 0% прогресса.
 
 ```mermaid
 flowchart TD
- E[New validated evidence] --> Q{Active metric phase}
- Q -->|No current task| P[Problem Score]
- P -->|Threshold| C[Not Known and candidate rules]
- Q -->|Identified or not started reopened| K[Knowledge Score]
- K -->|Below threshold| N[Keep task]
- K -->|At threshold after full lesson| Y[Known]
- Y --> A{Explicitly agreed task?}
- A -->|Yes| H[Offer exclusion and wait for consent]
- A -->|No| X[Exclude and preserve history]
- Q -->|In Progress| I[Do not update P or K]
+    O["Voice Observations по Topic"] --> P["Обновить единый P по всем наблюдениям урока"]
+    P --> H{"Итог P"}
+    H -->|>=80| N["Not Known: создать Task, если актуальной нет"]
+    H -->|20<P<80| W["Сохранить актуальную Task, наблюдать"]
+    H -->|<=20| K["Known: исключить незавершённую Task"]
+    T["Learning Task: 5 упражнений пройдены"] --> C["Completed: Known и P=20"]
+    C --> O
+    N --> T
 ```
 
-Состав Roadmap может меняться после каждого анализа без полной перегенерации. Это делает программу точнее, не стирая достигнутый прогресс. CR-005 теперь реализуется через детерминированные правила R-002, а не произвольное `need disproved` от LLM. Ошибочная классификация Problem Type по-прежнему может быть исправлена CF-009: исключить старую и создать/переиспользовать корректную без переноса прогресса. Observations возвращают только evidence, не команду исправления. Точное правило подтверждения ошибочного типа/снятия `problem_is_hypothesis` до начала задачи не определено новыми решениями; не реализовывать автоматическое изменение только по произвольному тексту LLM. Не использовать отсутствие ошибок как доказательство знания. Правила исключения уже начатой задачи по желанию ученика, а также wrong-type correction остаются отдельными явными операциями, не автоматическим эффектом Knowledge Score.
+#### 5.4.4. Численный пример
 
-**Prerequisite CR-001 с уточнением CSAR-005.** Для обязательной зависимости между Grammar Topics guard — `Knowledge Status` предыдущей Topic по `grammar_knowledge` равен Known. Незавершённая Application не блокирует следующую Grammar Topic; сохраняем её самостоятельную Task и работу над применением. Этот guard не означает, что весь Topic Known или что Application Mastered. Для остальных Skills прежнее условие сохраняется: Topic Known и нет актуальной незавершённой Task/подтверждённого пробела по Topic, либо соответствующие непустые актуальные Tasks все Mastered и нет незакрытого подтверждённого пробела. Эта альтернативная ветка для остальных Skills допустима только при покрытии Tasks всех применимых способностей Topic и Known каждой из них; Mastered одной способности, отсутствие Task или отказ от неё не подтверждают знание остальных. Не выводить выполнение условия из пустого набора Tasks. **Не заменять Vocabulary prerequisite на Passive-only:** такого решения не принято. Core применяет один и тот же guard при генерации Roadmap и выборе Learning Step. Общая Conversation доступна независимо от заблокированных задач; граф prerequisites проверяется при импорте и генерации.
+После прохождения темы P=20. Девять последовательных ошибок без самостоятельного исправления (без промежуточных успехов) дают P≈81.47; задача снова создаётся при проверке итогового значения. В обратную сторону из P=80 девять независимых успехов дают P≈18.53 и позволяют исключить ненужную работу. Не требуем отдельного фиксированного числа ошибок или действий: порог основан на накопительной двунаправленной модели.
 
-Goal update: содержательная смена → новый goal record, параметры → update существующего; regenerate candidates по CF-006, reconcile существующие IDs и прогресс, не пересоздавать всё. Явно согласованные задачи сохранять, если ученик не отказался. Mastered не reopen автоматически. Restore ранее excluded unfinished при необходимости с прежним progress, не возвращать ошибочно классифицированные/явно отвергнутые задачи без нового основания (правило конкретного reason/guard TBD P1-008). Пока roadmap updating, обычный разговор разрешён, Roadmap Practice приостановлена; защита от stale goal generation обязательна, конкретная revision схема SHOULD. Изменение дедлайна/расписания только прогноз, не полный regenerate. Не повторять Initial Assessment initialization при изменении цели.
+Коэффициенты являются согласованными стартовыми настройками MVP, не психометрически валидированной вероятностью знания.
 
-Duration Forecast: справочные часы между текущим и целевым CEFR + недельная интенсивность занятий. При отсутствии интенсивности только reference hours, без календарной даты. Не считать по количеству Tasks, не учитывать домашку. Источник/таблица часов и календарное округление — детали реализации; не обещать точный срок. При изменении вычисленного CEFR прогноз актуализируется. Если Current CEFR отсутствует, диагностический ориентир можно сообщать только как предварительный с provenance; не подставлять его как подтверждённый уровень в численную формулу. Если для действующей формулы нет необходимых подтверждённых входов, прогноз отсутствует с причиной, без фиктивного числа. Roadmap по Knowledge и согласованной цели при этом формируется. Отдельный provisional-forecast режим или новый экран не вводится.
 
-### 5.4. Knowledge Lifecycle, Problem Detection & Knowledge Confirmation
+**Core application:** обработка по Topic внутри Student lock, stable source identity/cutoff и order, один порог после всех допустимых наблюдений урока. UI completion reset атомарен с checked count; pre-completion voice evidence не переигрывается после reset. Применяется только evidence после completion boundary, если принадлежность доказуема; §10.4/11.3. История сохраняется, Problem Score не входит в Student Assessment.
 
-**Решения:** R-002.1–002.4. Вариант единой шкалы Mastery Score и вариант двух параллельно рассчитываемых накопительных метрик отклонены. Сохраняем три последовательных механизма для одной комбинации Student + Topic + Problem Type. Задачи и метрики не создают новую независимую сущность Knowledge; это правила состояния существующих records.
+### 5.5. Learning Task Generation & Content
 
-| Фаза | Условие | Активная метрика | Источник |
-|---|---|---|---|
-| Problem Detection | Нет актуальной незавершённой Task | Problem Score (P) | Observations |
-| Knowledge Confirmation | Task Identified или Reopened, новая попытка не начата | Knowledge Score (K) | Observations |
-| Active Learning | Task In Progress (включая временную паузу с сохранённым прогрессом) | Stage Score (S) + вычисляемый Task Progress | Action Results |
+Learning Task хранит Student, Topic, provenance (curriculum/problem/both + goal), status, актуальный immutable Exercise Set (после generation), timestamps. Статусы Identified, In Progress, Completed, Excluded. Task возникает из §5.3/5.4; 0% до проверенного упражнения. Excluded хранит reason, completed/excluded history видна.
 
-Не рассчитывать P и K одновременно для одной способности; не рассчитывать P/K при фактическом прохождении Learning Plan. Независимые способности (например Grammar Knowledge и Grammar Application) могут иметь разные фазы. Task Progress не самостоятельный накопительный показатель. Для темы Known вне Roadmap P отслеживает появление проблемы, а не подтверждает знание повторно.
+**Lazy content materialization:** при первом открытии доступной Task создаётся Theory (опциональна для чтения) и ровно пять различных упражнений. На повторный open/reload тот же набор, не перегенерировать из-за ошибки, изменения порядка или паузы. Только новая Task после возврата проблемы даёт новый набор. Генерация не является началом выполнения. Состояние генерации (pending/ready/failure) — техническая проекция job, не Task Status.
 
-```mermaid
-stateDiagram-v2
- [*] --> Detection
- Detection: No current task / P starts at 0
- Detection --> Confirmation: Task created or unstarted task restored
- Confirmation: Identified / K starts at 0
- Confirmation --> Active: First teaching action actually starts
- Confirmation --> KnownExcluded: K threshold and exclusion allowed
- Confirmation --> Confirmation: Known but explicit task retained
- Active: Stage Score and Task Progress
- Active --> Mastered: All mandatory stages complete
- KnownExcluded --> Detection: Reset P to 0
- Mastered --> Detection: Reset P to 0
- Detection --> Confirmation: Reopen after detection and consent
-```
+SHOULD: Core фиксирует одно generation intent с stable task_id+content_revision, immutable input/catalog/prompt version, ставит durable job. LLM получает Topic, целевой уровень материала, релевантные interests/context/observations и подходящие форматы; не решает состав Roadmap. Core валидирует ровно 5 разных, соответствие Topic/skill, допустимый format, достаточные данные для проверки, progression recognition→independent application, отсутствие произвольных IDs и некорректного содержимого. При ошибке bounded retry, пока нет канонического набора — не выдавать частичный или случайно иной. Один atomic commit для набора, race с exclusion/access/deletion проверяется, повтор возвращает уже committed set. Точный schema generation — freeze при реализации.
 
-Не вводим три новых статуса или таблицу для этих фаз: фазу вычисляем по существующей Task и факту начала её текущей попытки. `excluded_at` независим от последнего Task Status. Mastered и Excluded — разные исходы. Возможна Task с Known (ученик явно попросил практику), тогда подтверждение знания само по себе её не удаляет.
+**Recurrence content novelty (MUST):** при генерации новой Task после возврата проблемы учитывать ранее использованные упражнения данного Student+Topic в generation input; проверять точные дубликаты по содержанию, а не только exercise_id, как внутри набора, так и относительно ранее использованных упражнений. Точный дубликат — invalid generation с действующим bounded retry; сохранять канонический набор только после проверки. Качество новизны проверяется в Exercise Generation Evaluation. Не вводить отдельный семантический дедупликатор; точное представление сравниваемого содержимого фиксируется при реализации схемы.
 
-#### 5.4.1. Problem Score
-
-**Problem Score** отвечает на вопрос, достаточно ли повторяющихся свидетельств проблемы, чтобы предложить ученику новую задачу. Он не измеряет общий уровень английского и не является Task Progress.
-
-```mermaid
-flowchart TD
- E[Validated observations] --> Q{Current unfinished task exists?}
- Q -->|Yes| K[Confirmation or active learning phase]
- Q -->|No| P[Update Problem Score]
- P --> T{Threshold reached?}
- T -->|No| W[Continue observing]
- T -->|Yes| N[Set Not Known]
- N --> D{Previously declined?}
- D -->|Yes| W
- D -->|No| C[Candidate for later lesson]
- C --> R{Problem manifests again?}
- R -->|No| W
- R -->|Yes| A[Offer task]
- A -->|Accepted| B[Create or restore task]
- A -->|Declined| F[Suppress unsolicited proposals]
-```
-
-Problem Score P∈[0,100], старт 0 означает «проблема не подтверждена», а не «знание подтверждено». При ошибке P'=P+(100−P)×0.15; самокоррекция P'=P+(100−P)×0.07; самостоятельный правильный ответ P'=P×0.90. Assisted — без начисления. Учитывать подходящие возможности, не частоту появления темы по календарю; коэффициенты экспериментальные исходные значения, не добавлять minimum N errors. Порог ≥80 — существующий экспериментальный baseline: устанавливает Not Known и формирует кандидата, Agent предлагает только если проблема проявилась снова на последующем уроке; Task создаётся после согласия, не автоматически. Явный запрос ученика bypass threshold. При отказе фиксировать `proposal_declined_at`, не предлагать снова до инициативы ученика; накопление score может продолжаться. При Mastered или подтверждённом исключении неначатой Task P сбрасывается в 0 атомарно; учитываются только новые свидетельства после окончания соответствующей фазы. Reopen через обычный threshold + повторное проявление + согласие, либо явный запрос. CR-006 автоматический переход базовой задачи — отдельное исключение, без threshold.
-
-#### 5.4.2. Knowledge Score
-
-**Knowledge Score** отвечает на вопрос: достаточно ли накопленных свидетельств, что ещё не начатая Learning Task не нужна ученику? Начало 0, диапазон [0,100], накапливается между уроками для той же способности и попытки. Не зависит от того, как Task попала в программу: Initial Assessment, обнаружение проблемы или прямой запрос.
-
-| Outcome | Формула K |
+| Logical object | Поля |
 |---|---|
-| independent_success | K' = K + (100 − K) × α |
-| error | K' = K × (1 − β) |
-| self_corrected | K' = K |
-| assisted | K' = K |
+| Theory | краткое понятное explanation, examples, comparison/clarification as applicable |
+| Exercise | stable exercise_id (Core assigned), ordinal 1–5, format, prompt, learner-visible options / input schema, private expected answer or open evaluation criteria |
+| Exercise Set | task_id, generation identity, catalog/prompt version, Theory, 5 Exercise definitions, generated_at; immutable after acceptance |
 
-MUST: нелинейное накопление, success повышает, error снижает, self-corrected/assisted нейтральны, старт 0. **EXPERIMENTAL:** α=0.15, β=0.10, threshold=80 — стартовые кандидаты для CORE-SPIKE-002, не окончательные параметры. Модель не измеряет вероятность знания и не является научно установленным тестом. Проверять прежде всего преждевременное удаление нужной задачи и слишком долгое сохранение ненужной.
-
-При α=0.15 пять независимых успехов с нуля дадут 55.63, десять — 80.31. Например, три успеха в первом уроке, четыре во втором, три в третьем без ошибок. Нет необходимости заново анализировать предыдущие transcripts. При K=75 два успеха дают 81.9375, следующие две ошибки при β=0.10 снижают до 66.369375. Поэтому порог проверяем **после обработки всех Observations урока по данной способности**, а не при промежуточном пересечении. Порядок эпизодов сохраняем. Если финальный K ниже порога, продолжаем накопление. Точность округления TBD; сравнивать не округлённый UI.
-
-```mermaid
-flowchart TD
- E[Validated evidence ordered by source] --> S[Update K for each episode]
- S --> T{Final K reaches threshold?}
- T -->|No| C[Keep current knowledge and task]
- T -->|Yes| N[Set Known]
- N --> Q{Explicit agreement?}
- Q -->|No| X[Exclude unstarted task]
- Q -->|Yes| O[Offer exclusion]
- O -->|Agreed| X
- O -->|Not agreed| R[Keep task]
- X --> P[Disable K and initialize P at 0]
-```
-
-Если K достиг порога, Core устанавливает Knowledge Status=Known. Для автоматически добавленной неначатой Task в той же транзакции устанавливает `excluded_at`, оставляет прежний статус/ID/history/progress, прекращает K, инициализирует P=0 и актуализирует доступность следующих задач. Для явно согласованной Task статус Known сохраняется, но исключение требует согласия ученика; Agent предлагает убрать ненужную задачу. Это уточнение MT-Q03, не автоматическое исключение по любому Known. Точный момент предложения/защита от повторных предложений и поведение K при уже Known, но сохранённой неначатой Task — TBD; не создавать отдельную метрику для этого. Не ставить Mastered и 100% Progress, если Learning Plan не выполнялся. Ранее начатая Task не может быть автоматически исключена этим механизмом.
-
-#### 5.4.3. Переходы между метриками (R-002.4)
-
-| Переход | Состояние и метрики |
-|---|---|
-| Нет Task → создана новая Task | Identified, выключить P, K=0, Task Progress=0; не переносить баллы |
-| Identified → Known и автоматическое/согласованное исключение | Сохранить историю, выключить K, P=0 |
-| Identified/Reopened → фактически начато первое Teaching Action текущей попытки | In Progress, выключить K, для числового этапа S=50, новый план progress=0; binary stage без score |
-| In Progress → временная пауза / возврат | Сохранить Stage Attempts и progress; P/K не активировать только из-за паузы |
-| In Progress → Mastered | Все обязательные этапы выполнены; Known для этой способности, 100% progress, P=0, история сохранена |
-| Mastered → обнаружена проблема → Reopened | Not Known при threshold, consent/repeat manifestation, новая попытка полного плана; пока не начата K=0, далее S=50/0% |
-| Excluded неначатая → restored | Тот же ID, Identified, K=0 |
-| Excluded начатая → restored | По CF-009 восстановить незавершённую работу и сохранённый progress, не выдавать её за новую Task; точный сброс P и границы новых свидетельств — TBD |
-
-Не переносить или преобразовывать значения между метриками. Выключение означает прекращение расчёта, а не необходимость удалить историческое значение. Точный physical persistence/reset на переходах §8. Изменение Knowledge Status: P threshold → Not Known; K threshold → Known; Mastered → Known; между порогами предыдущий статус сохраняется. `Presumed Not Known` и `Unknown` инициализируются диагностикой/отсутствием данных, не новым числовым порогом. Исходная самооценка не изменяет текущие баллы.
-
-**Когда Task началась?** Не при чтении Learning Step, подборе/генерации упражнения или упоминании темы в свободном разговоре. Когда конкретный Teaching Action готов к немедленному исполнению в активном уроке, Agent выполняет `teaching_action_started` и получает Core ACK **до первого предъявления действия**. Core атомарно фиксирует вход в исполнение текущей попытки, выключает K и сохраняет source boundary (§10.4). ACK не доказывает delivery, ответ ученика или прогресс; при crash после ACK попытка остаётся начатой с нулевым новым прогрессом и продолжается обычным resume. Это не измерение физического first audio и не разрешение заранее отправлять Start из подготовки/connecting.
-
-```mermaid
-sequenceDiagram
- participant A as Agent
- participant C as Core
- participant W as Analysis Worker
- rect rgb(235,243,251)
-  Note over A,C: 1. Свободный разговор, Task ещё Identified
-  A->>A: Student demonstrates ability
- end
- rect rgb(240,248,239)
-  Note over A,C: 2. Ученик приступает к целевой практике
-  A->>C: teaching_action_started at entry to concrete action
-  C->>C: Commit In Progress and deactivate K
-  C-->>A: ACK start before presentation
-  A->>A: Present action and receive response
-  A->>C: Action Result
-  C->>C: Commit Stage Score and progress
- end
- rect rgb(251,245,235)
-  Note over C,W: 3. Постурочный анализ
-  W->>C: Apply Observations with evidence references
-  C->>C: Check current phase and source time
-  C->>C: Do not add old observations to inactive K or new P
- end
-```
-
-MT-Q04: при применении отложенных Observations Core под lock проверяет актуальную Task/attempt и сохранённые source/phase boundaries (§10.4). Если Task уже началась, K не обновляется даже по репликам до начала практики этого урока. После Mastered ошибки до завершения не начисляются в новый P; после exclude/reopen нельзя переносить evidence из предыдущей попытки. Внутри Conversation используем stable sequence/cutoff, между уроками — хронологию Lesson и доверенное время исходных событий, а не порядок доставки. Если принадлежность evidence к действующей фазе нельзя надёжно установить, его не начисляют и сохраняют причину пропуска; не подменяют отсутствующее происхождение текущей фазой. Запоздалый анализ не переписывает подтверждённый синхронный прогресс. Храним необходимые boundaries в существующей истории/records; новая метрика или таблица phase engine не вводится.
-
-Остаются открытые границы: Unknown/Not Known вне необходимой программы или явно отклонённая Task (не считать Known только потому, что P=0), периодическая проверка ранее Known тем без подходящих возможностей использования, обработка wrong-type и подтверждение гипотезы до начала Task. Эти сценарии не являются поводом вводить третью метрику. Не делать вывод о знании из отсутствия свидетельств; при необходимости отдельное продуктово-педагогическое согласование.
-
-### 5.5. Standard Learning Plans (CR-002, CR-006)
-
-Learning Plan — стандартный путь решения Problem Type. Teaching Method определяет педагогический подход, Teaching Action — формат конкретного действия. Agent генерирует сами предложения, вопросы и примеры; Core выбирает согласованный формат и проверяет результат.
-
-| Метод | Что делает ученик | Что не следует считать достаточным |
-|---|---|---|
-| Explanation | Демонстрирует понимание своим объяснением или примером | Формальное «да, понятно» |
-| Exercises | Выполняет контролируемое задание | Повторение готового ответа как самостоятельный успех |
-| Conversation | Применяет способность в содержательном диалоге | Штраф за ошибку, не относящуюся к целевой задаче |
-| Exposure | Слушает, восстанавливает смысл, объясняет и уточняет | Проверку длинной памяти вместо понимания |
-
-```mermaid
-flowchart LR
- subgraph Grammar
-  E[Explanation] --> X[Exercises]
-  X --> K[Knowledge mastered]
-  K --> A[Application task]
-  A --> C[Conversation]
- end
- subgraph Vocabulary
-  P[Passive Vocabulary] --> V[Active Vocabulary]
- end
-```
-
-Оба соответствия согласованы: Grammar Knowledge → Grammar Application и Passive Vocabulary → Active Vocabulary. Базовое знание и самостоятельное применение имеют разные критерии успеха и отдельные Tasks; автоматический переход не объединяет их прогресс.
-
-| Plan | Ordered stages | Primary → alternate Teaching Action |
-|---|---|---|
-| LP-001 Grammar Knowledge | Explanation binary → Exercises 100% | Direct Explanation → Comparison/Example Analysis; Sentence Construction → Sentence Transformation |
-| LP-002 Grammar Application | Conversation 100% | Guided Conversation → Role Play |
-| LP-003 Passive Vocabulary | Explanation binary → Exercises 30% → Exposure 70% | Direct Explanation → Example Analysis; Meaning Recognition → Meaning Matching; Contextual Listening (без alternate) |
-| LP-004 Active Vocabulary | Exercises 30% → Conversation 70% | Word Recall → Sentence Construction; Guided Conversation → Role Play |
-| LP-005 Speaking | Exercises 20% → Conversation 80% | Rapid Response → Sentence Expansion; Guided Conversation → Role Play |
-| LP-006 Listening | Exercises 30% → Exposure 70% | Listening Reconstruction → Listening Comprehension; Listening in Context (без alternate) |
-
-Все включённые этапы обязательны; Explanation проверяет понимание через собственный пример/объяснение, не просто «да». Exposure: Listen → Reconstruct → Translate/Explain → Clarify → Continue; оценивать понимание, не длинную память; допускается повтор. Speaking оценивать целевой skill, не штрафовать несвязанные грамматические ошибки. Agent генерирует контент в рамках Action; Core выбирает Method/Action детерминированно. Learning Plan фиксируется как snapshot при создании Task, стабильные IDs, не создавать отдельный version engine; не менять уже исполняемый план без явного миграционного решения. Дополнительное объяснение допустимо без изменения плана. Веса/коэффициенты экспериментальны, менять после evaluations с явным согласованием.
-
-**CR-006 и уточнение CSAR-005: автоматический следующий шаг.** После Mastered Grammar Knowledge Core переходит к Grammar Application того же Topic; после Mastered Passive Vocabulary — к Active Vocabulary того же Topic. Переход не требует Problem Score threshold или нового предложения ученику. Core создаёт отсутствующую необходимую Task либо переиспользует существующую незавершённую с её ID, попытками и прогрессом. При наличии времени продолжает её в текущем уроке, иначе возвращает её следующим учебным шагом; эта связь имеет приоритет над обычным выбором по порядку Roadmap. Явный текущий выбор ученика сохраняет приоритет.
-
-| Состояние прикладной Task / намерение ученика | Автоматический переход |
-|---|---|
-| Нужная Task отсутствует | Создать по существующим правилам, новый progress=0 и K=0 до первого Action |
-| Есть неначатая или начатая незавершённая Task | Переиспользовать, сохранить progress; не создавать дубль |
-| Есть явный отказ от этой задачи или она исключена по желанию ученика | Не создавать, не восстанавливать и не предлагать автоматически до инициативы ученика |
-| Task уже Mastered | Не переоткрывать и не сбрасывать прогресс; повторное открытие только по обычным правилам |
-
-Known по существующим правилам Roadmap не превращается в новую обязательную незавершённую Task лишь ради перехода. Остальные причины exclusion обрабатываются существующим reconciliation с сохранением причины, а не безусловным восстановлением любой excluded записи. Автоматический переход и возвращаемый next step фиксируются атомарно с Mastered базовой Task. Не вводить граф Problem Types или отдельную сущность Active Task. Это согласованный приоритет выбора, который выводится из существующих Tasks и истории, а не искусственное обновление `last_practiced_at` до фактической практики. Старое правило покрытия полного Grammar Plan заменено атомарностью; не подавлять все evidence Application из-за наличия Knowledge Task: фазу расчёта проверяем отдельно для каждой комбинации.
+Варианты ответа и критерии должны допускать эквивалентные формулировки; closed exercise проверяется deterministic, open — структурированным LLM judgment target ability. Не отдавать answer key в read DTO до feedback/относящейся к ответу помощи. Exercise Set принадлежит Core; Agent Tutor получает scoped context, не создаёт новый обязательный набор и не изменяет критерии. Генерация/проверка — отдельные use cases в Learning, без нового сервиса.
 
 ### 5.6. Learning Task Execution
 
-### Выбор задачи и переходы
+```mermaid
+stateDiagram-v2
+ [*] --> Identified
+ Identified --> InProgress: actual exercise started
+ InProgress --> Completed: 5 checked exercises
+ Identified --> Excluded: knowledge-based P ≤ 20 / curriculum-only goal change
+ InProgress --> Excluded: knowledge-based P ≤ 20 / curriculum-only goal change
+ Excluded --> Identified: eligible unfinished goal restore only
+ Excluded --> InProgress: eligible begun goal restore only
+ Completed --> [*]
+```
+
+Восстановление Excluded по изменению цели не сбрасывает факт начала; после knowledge-based exclusion или Completed при возврате проблемы создаётся новый Task ID, не transition старого. Opening Theory/Exercise Set не запускает Task. Начало фактического выполнения конкретного упражнения фиксируется при действии ученика (SHOULD typed start operation при фактическом переходе к упражнению/ответу, не на read; submitted answer тоже может атомарно засвидетельствовать start). Start не начисляет прогресс или Knowledge. Prerequisite/entitlement/ownership и актуальная Task проверяются при start/submit; stale UI не может создать новый эффект. История read-only доступна по scope.
+
+#### 5.6.1. Выполнение и проверка
 
 ```mermaid
 flowchart TD
- A[Request current learning step] --> Q{Roadmap ready?}
- Q -->|No| C[Conversation]
- Q -->|Yes| L[Filter unfinished accessible tasks]
- L --> P{Explicit student request?}
- P -->|Yes| S[Respect allowed switch]
- P -->|No| R[Required successor then last practiced then roadmap order]
- R --> E{Task available?}
- E -->|No| C
- E -->|Yes| M[Current stage attempt and action]
- S --> M
+    A["Предъявить упражнение"] --> B["Ответ или Не знаю"]
+    B --> V["Проверить ответ"]
+    V -->|правильно| C["Подтвердить"]
+    V -->|неправильно| D["Показать правильный вариант и объяснение"]
+    C --> E["Упражнение пройдено"]
+    D --> E
+    E --> F{"Все 5 пройдены?"}
+    F -->|нет| A
+    F -->|да| G["Completed; Known; PS=20"]
+    G --> R["Добровольно повторить ошибки или перейти к следующей задаче"]
 ```
 
-**Stage Attempt** хранит состояние конкретной попытки этапа. Это позволяет вернуться к упражнению с новым score и одновременно сохранить историю прошлой попытки. **Action Result** — типизированный итог одного завершённого действия. Он должен иметь устойчивую идентичность, иначе потерянный ответ HTTP может привести к двойному начислению прогресса.
+Закрытые задания с однозначным ответом проверяются детерминированно; открытые — LLM по критериям целевой способности. Принимаются равнозначные правильные ответы. Ошибка, не относящаяся к целевой способности, не должна автоматически превращать корректное решение в некорректное.
 
-```mermaid
-sequenceDiagram
- participant A as Agent
- participant C as Core use case
- participant D as PostgreSQL
- A->>C: record action result with operation ID
- C->>D: lock and validate current attempt
- C->>C: calculate score and transition
- C->>D: atomic result, progress, next step and dedup
- C-->>A: confirmed outcome and next step
- A->>A: adapt teaching action at safe boundary
+При ошибке показываем её, допустимый правильный вариант и краткое понятное объяснение. Саша доступен для подробного разбора. Правильный ответ получает обратную связь. При явном «Не знаю» задачу считаем пройденной с неправильным результатом; показываем разбор. Если ученик покидает упражнение без полученного результата, оно остаётся непройденным, без штрафа.
+
+#### 5.6.2. AI Tutor внутри кабинета
+
+Контекстный чат использует ту же персону Саши и общую персональную/учебную память. Он знает текущую Learning Task, конкретное упражнение, Theory, ответ и ошибку, Student Knowledge, Student Assessment и релевантные интересы. Может пояснить правило иначе, разобрать ошибку глубже, дать пример, ответить на вопрос или подсказку. На широком экране чат справа от упражнения; на мобильном может открываться отдельной выдвижной панелью. Чат не обязательный этап; одно только общение в нём не завершает упражнения и не начисляет прогресс.
+
+Обычный вопрос или чтение правила сами по себе не лишают ответ самостоятельности. Подсказка, раскрывающая ответ или существенную часть решения конкретного задания, исключает самостоятельный результат. Если первая попытка уже была ошибочной, исправление после помощи не переписывает её. Упражнение с проверенным ответом может быть пройдено с помощью, но не даёт независимого правильного результата для Exercise Bonus.
+
+#### 5.6.3. Task Progress и завершение
+
+```
+Task Progress = 100 × число пройденных упражнений / 5
 ```
 
-### Почему существуют три фазы расчёта
+Одно пройденное упражнение увеличивает прогресс на 20% независимо от правильности. Одна и та же позиция не засчитывается повторно; пропуск/закрытие без результата не меняет прогресс.
 
-Problem Score помогает решить, стоит ли заводить задачу. Knowledge Score проверяет необходимость ещё не начатой задачи. Stage Score управляет исполнением уже начатой задачи. Для одной способности эти накопительные механизмы взаимоисключающие (§5.4). Task Progress — нормализованное представление выполнения конкретного плана, а не процент знания языка. Пример: ученик начинает новый план с 0% Task Progress, хотя уже может знать часть материала. Числовой Stage Score начинается с 50, чтобы иметь пространство как для успешных, так и для неуспешных действий.
-
-| Событие | Где влияет | Что означает |
+| Результат | Прохождение | Exercise Assessment |
 |---|---|---|
-| Ошибка по ещё не решаемой проблеме | Problem Score | Свидетельство необходимости задачи |
-| Успешный целевой Action | Stage Score | Продвижение текущего этапа |
-| Все обязательные этапы освоены | Task lifecycle | Mastered для конкретного плана |
-| Самостоятельный успех по неначатой Task | Knowledge Score | Свидетельство, что запланированная задача может быть ненужной |
-| Подтверждённое знание после урока | Knowledge Status | Фактическое состояние атомарной способности |
+| Самостоятельный правильный ответ | 1 пройденное упражнение | 1 |
+| Самостоятельный неправильный ответ / явное «Не знаю» до помощи | 1 пройденное упражнение | 0 |
+| Исправление после подсказки | Уже пройденное упражнение; не засчитывать дважды | Сохраняется первая самостоятельная оценка |
+| Ответ после раскрытия решения до самостоятельного ответа | 1 пройденное упражнение | Нет самостоятельного свидетельства |
+| Пропуск без ответа / закрытие | Не пройдено | Без изменений |
 
-### Числовой пример и recovery
+После прохождения всех пяти задача Completed, Topic Known, Problem Score=20 независимо от количества неправильных ответов. Качество упражнений учитывается отдельно по §5.7; сам факт Completed не даёт бонуса. Ученик видит завершение, точность самостоятельных ответов и ошибки, может добровольно повторить ошибочные упражнения без сброса Task Progress и замены исходного результата. Повтор того же задания не даёт нового независимого свидетельства. Новая задача после подтверждённого возврата проблемы содержит новые упражнения.
 
-Для S=50 первый самостоятельный успех даёт 56; следующий — 61,28. При ошибке после этого получаем 55,152. Это не линейный счётчик правильных ответов: прибавка зависит от расстояния до 100, а снижение — от текущего значения. Отображаемое округление не участвует в сравнении с порогами.
+#### 5.6.4. Выбор доступной задачи и независимость звонка
 
-```mermaid
-flowchart TD
- A[Validated Action Result] --> S[Update stage score or binary result]
- S --> Q{Stage outcome?}
- Q -->|Between thresholds| C[Continue action]
- Q -->|Upper threshold or binary pass| N{All mandatory stages done?}
- N -->|No| T[Next or earliest unfinished stage]
- N -->|Yes| M[Task mastered]
- M --> P[Set Known, reset P, successor if applicable]
- P --> FCEFR[Recompute CEFR from Knowledge]
- Q -->|Lower threshold| R[Recovery]
- R --> F[Failed stage new attempt at 50]
- R --> B[Previous stage partial restart or binary repeat]
+Speaky рекомендует следующую доступную Task по Roadmap. Ученик свободно открывает другую доступную задачу, пропускает Theory или прекращает упражнение; непройденное не засчитывается, прогресс сохраняется. Обязательные prerequisites ограничивают доступность зависимых задач. Voice Lessons не блокируются ничем из перечисленного. Если в голосовом уроке P снизился до 20, незавершённая Task исключается с сохранением выполненной работы; не нужно заставлять ученика заканчивать ненужные задания.
+
+**Submit (SHOULD logical protocol):** stable operation_id, Task/Exercise identity, typed answer или explicit_unknown; server derives ownership, canonical exercise, check semantics and independence. For open evaluation: freeze input/answer/criteria and accepted attempt identity; durable bounded work; pending/failed не checked. Core lock and revalidate before first result commit; duplicate same operation returns canonical result, different payload conflict. Concurrent submits for same exercise serialize accepted first attempt (single pending first submission); later intentional repetition marked practice. If Task excluded/blocked, unfinished new result must not produce new progress; preserve already committed history and return current snapshot. Exact pending race/wire polling error semantics are contract implementation decisions; no silently lost committed answer.
+
+**UI Tutor protocol:** Core must know assistance provenance for specific exercise, not trust client self-declaration. SHOULD Agent produce typed help classification bound to task/exercise and actual committed delivered help, with Core durable recording before marking response available; coordinate ordered help/submit, unknown independent provenance cannot be counted as independent success. Exact classification protocol and cross-channel source delivery to freeze in SP-01/SP-03, with tests. Tutor text itself never completes exercise or grants bonus. Voice and UI stay independent; admission for interactive Agent chat follows existing single-execution voice-priority invariant, not an exercise-progress gate (ordinary closed/open submissions use separate Core work).
+
+**Completion transaction:** five distinct checked exercises → Completed once, reset P=20/Known, trusted completion boundary, reconcile Roadmap + availability, recompute Exercise Assessment from eligible outcomes. No bonus for Completed itself. Learner may practice any accessible Task, pause, skip Theory or the exercise; next recommendation uses §5.3, not compulsory stage/successor.
+
+### 5.7. Student Assessment & Scoring (deterministic Core)
+
+Full normative rubric in Product v6.0 Appendix A / Voice Assessment Rubric v1.0; use exact version in Git, no free-form numeric score from LLM. Core owns all mappings, weights, EMA and calculations.
+
+#### 5.7.1. Voice Assessment integration contract
+
+Input: immutable conversation with both roles, lesson metadata/cutoff, versioned Voice Rubric, available authentic audio or reliable utterance/pause timings for Fluency. Do not feed previous scores as anchors; no fabricated acoustic facts. No audio/timing → S-01 Insufficient Evidence.
+
+Output exactly 10 unique criterion entries, typed discriminated union (shortened example):
+
+```json
+{
+  "rubric_version": "1.0",
+  "criteria": [
+    {
+      "criterion_id": "G-01",
+      "status": "assessed",
+      "level": "B1",
+      "degree": "developing",
+      "evidence_message_ids": ["msg-102", "msg-104"],
+      "reason": "Repeated independent use with limited tense errors.",
+      "limitations": []
+    },
+    {
+      "criterion_id": "S-01",
+      "status": "insufficient_evidence",
+      "reason": "No reliable audio or speech timing data."
+    }
+  ]
+}
 ```
 
-Recovery — повтор части плана, а не наказание и не полное стирание прогресса. Если ученик временно отказался от этапа, его незавершённость остаётся видимой. Возврат к нему после других этапов не требует уничтожить уже успешно выполненные части.
+Core checks schema, 10 unique IDs, enums, sources, fluency data availability and rubric version; retries malformed outputs, never silently zero or invent criterion; legitimately insufficient not validation failure. Assessed requires evidence and reason; Insufficient requires reason, no categorical or numerical score. Core archives canonical assessment input and validated output provenance, not another transcript store.
 
-Task ID стабилен; не более одной актуальной незавершённой Task на student/topic/problem; статусы Identified, In Progress, Mastered, Reopened; exclusion независима (`excluded_at`). Restore excluded unfinished с progress, reopen Mastered — новая попытка полного плана, baseline 50/0, history retained. Не переносить progress при смене Problem Type.
+#### 5.7.2. Термины и общая шкала
 
-Selection: если нет текущей готовой Roadmap, обычная Conversation. Иначе явный запрос ученика имеет приоритет; затем применяется непосредственный автоматический переход к необходимой незавершённой прикладной Task по §5.5; затем — последняя практиковавшаяся доступная незавершённая Task, другие начатые и новые по порядку Roadmap. Проверить prerequisites: Grammar Knowledge-only guard из §5.3 не меняет правила других Skills. Не хранить отдельную Active Task; `last_practiced_at` обновлять по фактической практике, не по read или назначению следующего шага. Один основной step: task, stage attempt, method, action, соответствующий контекст. Не хранить подробный Lesson Plan. Явный запрос ученика может временно переключить Task/Action, progress сохраняется; после переключения следующее занятие продолжает последнюю практиковавшуюся. Если все задачи завершены, Conversation и обсуждение новой цели, не повышать CEFR просто по факту окончания Roadmap: изменение вычисляется из Knowledge Status по §5.7. Инициализация attempt при read допустима только идемпотентно (SHOULD), не означает фактическое начало обучения и не выключает K. Identified/Reopened становится In Progress только по протоколу фактического начала конкретного Teaching Action (§10.4).
-
-Teaching Action Started (R-002.4 / §10.4): конкретное действие готово к немедленному предъявлению в Active; Agent передаёт стабильный start operation ID и source cutoff перед первой репликой действия. Core под lock валидирует execution fence и актуальность Task/attempt, сохраняет In Progress/границу фазы, выключает K и инициализирует stage. Agent начинает предъявление только после ACK; unknown — lookup/retry того же ID, conflict — reload step до предъявления. ACK не начисляет прогресс и не означает, что ученик услышал или выполнил действие.
-
-Action Result sync: Agent передаёт `operation_id`, `lesson_id`, `learning_task_id`, `task_attempt_no`, `stage_attempt_id`, ссылку на принятый `start_operation_id`, typed outcome и source/evidence references. Core проверяет runtime execution fence, ownership, принятый start текущей попытки, актуальный stage и idempotency; применяет результат, рассчитывает score, transitions и следующий step атомарно. Result без принятого start не начинает Task неявно. Wrong then corrected with hint = error; hint before attempt neutral; одна оценка на законченный Action. Assisted correct не independent success. Синхронная оценка касается целевого навыка Action. Observations не пересчитывают Stage Score/Task Progress задним числом.
-
-Numeric stage score S∈[0,100], старт 50. Independent success S'=S+(100−S)×0.12. Error S'=S×0.90. Self-corrected error S'=S×0.96. Assisted/neutral — без самостоятельного бонуса. Binary stage — demonstrated understanding true/false, без числового веса. S≥85 завершает этап; S≤15 — recovery; между — продолжать. N(S)=clamp((S−50)/35,0,1). TaskProgress=100×Σ w_i N(S_i), веса numeric sum 1, незапущенный stage contribution 0. Mastered iff all mandatory binary/numeric complete и progress 100. Точность округления TBD, хранить достаточную точность и не сравнивать округлённый UI с порогом. Пример: LP-001 Explanation done, Exercises S=67.5 → 50%; S=85 → 100% и Mastered. LP-004 Exercises mastered и Conversation S=70 → 30+70×20/35=70%. Не добавлять readiness/effectiveness scores.
-
-Recovery: нижний порог failed numeric stage → новая попытка с 50; предыдущий завершённый numeric stage переоткрывается с (old S+50)/2 (85→67.5), binary повторяется; ранее пропущенный незавершённый сохраняет score, не начатый стартует 50. Если первый этап провален — новая попытка 50 и альтернативный Action если имеется, exact cycling TBD. Не автоматически пропускать этап; только явный временный skip, без mastery. После достижения конца возвращаться к первому незавершённому, сохранять уже освоенные последующие stages. Изменение Action по явному запросу сохраняет score, recovery меняет по правилам. После Mastered установить Known для соответствующей атомарной способности, reset P=0 и выполнить CR-006 transition если применимо; пересчитать CEFR по R-003. Knowledge Score не переносится в Stage Score. Дополнительные Explanation вне плана не создают новую Stage. Точные правила при повторном провале без alternate и конфликте переходов TBD, не придумывать новую метрику.
-
-### 5.7. Deterministic CEFR Calculation (R-003; CR-007 superseded)
-
-CEFR в Speaky — внутренняя ориентировочная оценка уровня языковых способностей по Topic Map. Она не является официальной сертификацией CEFR: MVP не оценивает полноценно Reading/Writing; качество и полнота каталога критичны для соответствия внешним уровням. **Регулярный CEFR не оценивается LLM.** Уровень определяется результатами обучения и подтверждёнными/инициализированными Knowledge Status, а не процентом исполнения персональной Roadmap.
-
-```mermaid
-flowchart TD
- IA[Initial Assessment] --> K[Knowledge Status]
- PS[Problem Score threshold] --> K
- KS[Knowledge Score threshold] --> K
- M[Task Mastered] --> K
- T[Topic Map] --> C[Select Core Topics by level]
- K --> A[All applicable abilities Known?]
- C --> A
- A --> P[Compute level coverage]
- P --> R[Initial / promotion / retention rule]
- R --> L[Current CEFR]
- L --> F[Duration Forecast]
-```
-
-#### 5.7.1. Освоение отдельной темы и уровня
-
-Для Grammar требуется Known у Knowledge и Application, для Vocabulary — Passive и Active, для Speaking и Listening — соответствующая одна способность. В общем случае Topic освоена тогда и только тогда, когда **все применимые** к ней комбинации Topic + Problem Type имеют Known. Отсутствие Task не доказывает знание, отсутствие записей не удовлетворяет условию. Topic с пустым/некорректным набором применимых типов — ошибка каталога, не автоматически mastered. Перечень применимости должен быть однозначным (TBD catalog contract).
-
-| Событие | Влияние на освоение |
+| Термин | Значение |
 |---|---|
-| Initial Assessment / lower-level assumption присвоил Known | Способность считается Known с соответствующим происхождением |
-| Knowledge Score достиг порога | Known, даже если явно согласованная Task сохранена |
-| Task Mastered | Known для соответствующей способности |
-| Task Progress 70% | Не является самостоятельным доказательством Known |
-| Task исключена по подтверждённому знанию | Known, не Mastered |
-| Task исключена по отказу или изменению цели | Не присваивает Known автоматически |
-| Problem Score достиг порога | Not Known для соответствующей способности |
+| Criterion Assessment | Категориальная оценка отдельного критерия на конкретном уроке и числовой результат после преобразования в Core |
+| Lesson Skill Assessment | Взвешенная оценка навыка на конкретном уроке (при полном наборе оценок) |
+| Criterion Voice Score | Актуальная сглаженная оценка конкретного критерия |
+| Skill Voice Score | Актуальная взвешенная оценка практического владения навыком |
+| Exercise Assessment | Оценка качества выполнения упражнений по Skill и конкретному CEFR |
+| Exercise Bonus | Актуальная прибавка к Grammar или Vocabulary Voice Score за теоретическое освоение материала |
+| Skill Score | Итоговая оценка навыка: Skill Voice Score плюс применимый бонус |
+| Overall Score | Взвешенная совокупность итоговых Skill Scores |
 
-Учитываются только Core Topics данного уровня. Elective Topics индивидуальной цели не блокируют достижение CEFR. Например, незнание специализированной технической лексики не должно само по себе препятствовать общему B1. Уровни оцениваются **независимо**, не требуется стопроцентное освоение всех предыдущих уровней для освоения следующего.
+Все числовые оценки выражаются на общей абсолютной шкале 0–100; Exercise Bonus — ограниченная прибавка в тех же баллах. Это внутренняя шкала Speaky, а не официальная числовая шкала CEFR.
 
-Для уровня L:
+| CEFR | Нижняя включённая граница | Верхняя граница (исключая, кроме C2) | Целочисленный диапазон |
+|---|---:|---:|---:|
+| Pre-A1 | 0 | 10 | 0–9 |
+| A1 | 10 | 25 | 10–24 |
+| A2 | 25 | 40 | 25–39 |
+| B1 | 40 | 60 | 40–59 |
+| B2 | 60 | 80 | 60–79 |
+| C1 | 80 | 90 | 80–89 |
+| C2 | 90 | 100 (включая) | 90–100 |
 
-`Coverage(L) = 100 × count(fully_known_core_topics(L)) / count(all_core_topics(L))`.
+CEFR определяется по неокруглённому значению Skill Score или Overall Score: 59.99 относится к B1, 60 — к B2. Округление применяется только при отображении, не при вычислении. Нельзя смешивать отсутствие оценки с нулевым результатом. Прогресс внутри уровня — изменение актуального Score; при необходимости расстояние до следующего уровня = его нижняя граница минус текущий Score (для C2 не применяется).
 
-Coverage — вычисляемое значение, не отдельная накопительная метрика и не новый persisted Score. Используем полный набор Core Topics уровня из валидированного каталога, независимо от количества созданных Tasks, цели и отказов от обучения. Уровень с нулевым числом Core Topics не считается освоенным (SHOULD, защитный guard до точного catalog contract). Точное сравнение использует исходные количества/достаточную точность, не округление UI.
+#### 5.7.3. Voice Assessment
 
-#### 5.7.2. Initial CEFR, повышение и сохранение уровня
+##### 5.7.3.1. Критерии и веса
 
-R-003 с уточнением CSAR-006 задаёт следующие асимметричные правила:
+| ID | Skill | Критерий | Вес внутри Skill |
+|---|---|---|---:|
+| G-01 | Grammar | Accuracy | 40% |
+| G-02 | Grammar | Range | 35% |
+| G-03 | Grammar | Complexity | 25% |
+| V-01 | Vocabulary | Range | 40% |
+| V-02 | Vocabulary | Accuracy | 35% |
+| V-03 | Vocabulary | Complexity | 25% |
+| S-01 | Speaking | Fluency | 35% |
+| S-02 | Speaking | Coherence | 25% |
+| S-03 | Speaking | Interaction | 25% |
+| S-04 | Speaking | Independence | 15% |
 
-| Момент | Критерий |
+Полные описания критериев, 210 дескрипторов (10 критериев × 7 уровней × 3 степени) и правила учёта свидетельств находятся в Приложении A, которое является частью данной спецификации.
+
+##### 5.7.3.2. Результат оценки конкретного критерия
+
+LLM не выставляет числовой балл. Она возвращает для каждого Criterion ID:
+
+- Assessed: CEFR Level + Mastery Degree, наблюдаемые свидетельства, краткое обоснование и релевантные ограничения;
+- Insufficient Evidence: конкретную причину, почему критерий невозможно оценить по этому уроку.
+
+Mastery Degree характеризует проявление способности **на данном уроке**, не является историческим статусом Student Knowledge и не требует подтверждения на нескольких занятиях.
+
+| Степень | Определение |
 |---|---|
-| Первоначальное присвоение | Максимальный уровень с Coverage ≥ начального порога 90–95% (точный порог EXPERIMENTAL) |
-| Достижение нового уровня в регулярном обучении | Выбрать самый высокий уровень выше текущего с Coverage=100%; промежуточный уровень не является дополнительным gate |
-| Сохранение уже присвоенного/достигнутого уровня | Coverage текущего уровня ≥90% |
-| Понижение | Если Coverage текущего уровня <90% и нет подходящего повышения, выбрать самый высокий нижний уровень с Coverage≥90%; если такого нет — Current CEFR=null |
-| Повторное достижение после понижения | Обычное повышение: Coverage=100%; прежнее присвоение не снижает порог |
+| Emerging | Признак уровня содержательно проявляется, но ограниченно, эпизодически или с заметными трудностями. Один заученный или случайный удачный пример не достаточен. |
+| Developing | Способность неоднократно проявляется в самостоятельной речи, но ещё заметны ограничения, непоследовательность или отдельные затруднения. |
+| Established | Способность устойчиво проявляется в достаточно содержательном материале текущего урока; возможны несущественные оговорки. |
 
-Важное отличие от CR-004: LLM `estimated_cefr` и fallback — исходный ориентир для инициализации Known на уровнях строго ниже него (§5.2.4), но не безусловный Current CEFR. После инициализации Core вычисляет начальный уровень по Coverage (CEFR-Q06 B). Например, LLM предложила B1, а A1/A2 освоены по исходным допущениям, B1 покрыт на 40%: при пороге 90% Current CEFR = A2. B1 остаётся диагностическим ориентиром. Если ни один уровень не удовлетворяет критерию, вычисленный уровень ещё не определён; не выдавать fallback A1 за подтверждённое освоение. Student Context сохраняет current-null и отдельно предварительный ориентир с provenance; forecast не подставляет неподтверждённый уровень и при недостатке входов отсутствует с причиной (§3.4/§5.3). Сохранять исходное назначение, не повторять lower-level initialization после изменения Current CEFR.
+Выбор производится по рубрике: выделить самостоятельные высказывания, определить предоставленные коммуникативные возможности, найти высший уровень с достаточными содержательными свидетельствами, сопоставить степень со всей картиной, зафиксировать контрпримеры и результат. Предыдущий уровень ученика не влияет на оценку данного урока.
 
-```mermaid
-flowchart TD
- S[Initialized Knowledge] --> I[Find highest level meeting initial threshold]
- I --> C[Assign initial current CEFR]
- C --> N[Regular learning changes Knowledge]
- N --> P[Recompute coverage from catalog]
- P --> H{Higher level fully mastered?}
- H -->|Yes| U[Highest higher level with coverage 100]
- H -->|No| R{Current level meets retention threshold?}
- R -->|Yes| K[Keep current CEFR]
- R -->|No| D[Highest lower level with coverage at least 90 or null]
- U --> F[Recalculate forecast if changed]
- D --> F
- K --> N
- F --> N
+Если возможностей для демонстрации способности не было либо данные непригодны (например, сбой распознавания), возвращается Insufficient Evidence. Если возможности были предоставлены, но ученик не справлялся, это валидное свидетельство ограниченного владения. Речь после готовой языковой подсказки не засчитывается как самостоятельный успех. Нормальные вопросы и реакции собеседника не считаются языковой подсказкой.
+
+Для Fluency необходимы аудио или достоверные данные о речи и паузах. Без них возвращается Insufficient Evidence, поскольку очищенный текст не позволяет надёжно оценить речевой поток. Остальные критерии можно оценивать независимо при наличии пригодного материала.
+
+##### 5.7.3.3. Перевод категорий в баллы
+
+| CEFR | Emerging | Developing | Established |
+|---|---:|---:|---:|
+| Pre-A1 | 2 | 5 | 8 |
+| A1 | 12 | 17 | 22 |
+| A2 | 27 | 32 | 37 |
+| B1 | 43 | 50 | 57 |
+| B2 | 63 | 70 | 77 |
+| C1 | 81 | 85 | 88 |
+| C2 | 91 | 95 | 100 |
+
+Таким образом, B1 Developing для G-01 всегда преобразуется в 50, а B1 Established — в 57. Число выбирает Core по таблице, а не LLM.
+
+##### 5.7.3.4. Lesson Skill Assessment
+
+Для полностью оценённых критериев навыка:
+
+```
+A_G = 0.40 × A_G01 + 0.35 × A_G02 + 0.25 × A_G03
+A_V = 0.40 × A_V01 + 0.35 × A_V02 + 0.25 × A_V03
+A_S = 0.35 × A_S01 + 0.25 × A_S02 + 0.25 × A_S03 + 0.15 × A_S04
 ```
 
-Пример с согласованным порогом сохранения 90%; для первой строки взят кандидат первоначального порога 90%:
+Например, Grammar получило 57 за Accuracy, 50 за Range, 43 за Complexity. Lesson Grammar Assessment = 57 × 0.40 + 50 × 0.35 + 43 × 0.25 = 51.05.
 
-| Событие | A2 | B1 | B2 | Current CEFR |
-|---|---:|---:|---:|---|
-| После Initial Assessment | 96% | 92% | 15% | B1 |
-| Регулярное обучение | 100% | 100% | 95% | B1 |
-| Освоили оставшиеся B2 Core Topics | 100% | 100% | 100% | B2 |
-| Подтверждён один новый пробел B2 | 100% | 100% | 98% | B2 сохраняется |
-| Покрытие B2 стало ниже 90% | 100% | 100% | 89% | B1: самый высокий нижний уровень с Coverage≥90% |
+При частичной оценке урока нельзя выдавать неполный Lesson Skill Assessment за полный или подставлять нулевые значения. Для обновления актуального Voice Score используются оценённые критерии по правилам следующего раздела.
 
-Пробел A2 не блокирует B1 автоматически: уровни оцениваются независимо. Для повышения выбираем максимальный более высокий уровень с Coverage=100%, даже если промежуточный уровень ещё не достиг 100%; необходимые нижние пробелы остаются в Roadmap. При отсутствии повышения сохраняем текущий уровень при Coverage≥90%; ниже 90% выбираем максимальный нижний уровень с Coverage≥90%, независимо от того, присваивался ли он раньше. Если такого уровня нет, Current CEFR=null, без автоматического присвоения A1. Повторное достижение утраченного уровня требует 100%. Понижение вызывается подтверждённым изменением Knowledge Status, а не единичной ошибкой. Первоначальный порог используется один раз после Initial Assessment и не становится разрешением повышать уровень при регулярном обучении на 90%. Если при регулярном пересчёте Current CEFR=null (после initial assignment или понижения), выбирается самый высокий уровень с Coverage=100%; если такого нет, сохраняется null. Первоначальный порог повторно не используется.
+#### 5.7.4. Voice Score: накопительное обновление
 
-**Оставшаяся калибровка и границы текущего scope.** Точный первоначальный порог в диапазоне 90–95% остаётся EXPERIMENTAL и проверяется CORE-SPIKE-002; согласованные 90% для сохранения/понижения не назначают его автоматически. Current CEFR может отсутствовать: Student Context отдельно передаёт null и диагностический ориентир с происхождением; Саша не называет ориентир подтверждённым вычисленным уровнем. Развитую модель миграций каталога не проектируем в текущем MVP. Сохраняется согласованный принцип: **не понижать уже присвоенный CEFR только из-за изменения Topic Map**; механизм изменения каталога для существующих учеников отложен и не добавляет текущему продукту новый процесс. Для выбранного алгоритма достаточно текущего присвоения и его происхождения; отдельный реестр ранее достигнутых уровней для demotion/re-attainment не требуется. Имена nullable/provenance полей, точность вычислений и wire schema — детализация контракта, не новые продуктовые правила.
+##### 5.7.4.1. Математическая модель
 
-Расчёт запускается при значимом изменении Knowledge Status (Initial Assessment, postlesson Observations, sync Mastered), включая завершение Task в ходе урока. Current CEFR и связанные изменения знания должны быть согласованы транзакционно; forecast пересчитывается при изменении уровня, длительные follow-up выполняются durable. Не генерировать Roadmap целиком только из-за изменения CEFR; конкретные пробелы добавляются/исключаются обычными правилами, уровень инициализации не переприсваивается. Target CEFR меняется только по согласию. Не хранить `cefr_update` от LLM в регулярном анализе; CR-007 regular LLM reassessment заменено R-003.
+После каждого завершённого Voice Lesson:
+
+```
+VoiceScore_new = 0.7 × VoiceScore_old + 0.3 × Assessment
+```
+
+Старое значение учитывает предыдущие занятия; новое наблюдение имеет вес 30%. Система не требует повторного подтверждения нового уровня и не ограничивает изменение оценки отдельного урока.
+
+Чтобы при частичных данных не изменять отсутствующий критерий, обновление выполняется на уровне Criterion Voice Scores:
+
+```
+если Assessed и старое значение существует:
+    Q_c_new = 0.7 × Q_c_old + 0.3 × A_c
+если Assessed и старого значения нет:
+    Q_c_new = A_c
+если Insufficient Evidence:
+    Q_c_new = Q_c_old (если отсутствовало — остаётся отсутствующим)
+```
+
+Для Skill Voice Score при наличии всех критериев:
+
+```
+V_G = 0.40 × Q_G01 + 0.35 × Q_G02 + 0.25 × Q_G03
+V_V = 0.40 × Q_V01 + 0.35 × Q_V02 + 0.25 × Q_V03
+V_S = 0.35 × Q_S01 + 0.25 × Q_S02 + 0.25 × Q_S03 + 0.15 × Q_S04
+```
+
+При полных данных обновление на уровне критериев математически эквивалентно обновлению Voice Score навыка по формуле 70/30 (сумма весов равна единице). Отдельно повторно сглаживать Skill Voice Score не нужно.
+
+##### 5.7.4.2. Инициализация на Trial Lesson
+
+Результат первого валидного наблюдения по каждому критерию становится начальным Criterion Voice Score. Предыдущих значений нет; коэффициент 0.3 не применяется к нулевой оценке.
+
+На полноценном Trial все десять критериев получают начальные оценки и формируют первоначальные Skill Scores и Overall Score. Если какая-либо оценка отсутствует:
+
+- при наличии части критериев навыка доступен предварительный Skill Voice Score: взвешенная сумма известных значений, делённая на сумму весов известных критериев;
+- при отсутствии всех критериев навыка Skill Voice Score не определён;
+- при отсутствии хотя бы одного Skill Score Overall Score не определён;
+- если все Skill Scores определены, но хотя бы один является предварительным, Overall Score также предварительный;
+- последующие валидные наблюдения инициализируют отсутствующие критерии; после появления всех обязательных оценок Score становится полным.
+
+Предварительная оценка не является нулевой оценкой. Правила 70/30 для уже существующих значений сохраняются.
+
+##### 5.7.4.3. Пример сглаживания
+
+| Событие | Оценка урока | Grammar Voice Score |
+|---|---:|---:|
+| Trial | 55 | 55.00000 |
+| Урок 1 | 70 | 59.50000 |
+| Урок 2 | 45 | 55.15000 |
+| Урок 3 | 75 | 61.10500 |
+| Урок 4 | 70 | 63.77350 |
+| Урок 5 | 75 | 67.14145 |
+
+Один плохой урок влияет на значение, но не заменяет весь накопленный результат. Последовательные улучшения закономерно повышают Voice Score.
+
+##### 5.7.4.4. Частичная оценка
+
+До занятия оценки G-01 = 50, G-02 = 50, G-03 = 60. На уроке G-01 получает 57, G-02 — 50, G-03 — Insufficient Evidence.
+
+Новые оценки: G-01 = 52.1, G-02 = 50, G-03 = 60. Grammar Voice Score = 0.4 × 52.1 + 0.35 × 50 + 0.25 × 60 = 53.34 (ранее 52.5). Отсутствие результата G-03 не привело к его снижению.
+
+#### 5.7.5. Exercise Assessment
+
+##### 5.7.5.1. Принцип
+
+Exercises оценивают способность самостоятельно решать задания по грамматике и лексике. Они дают ограниченное свидетельство владения материалом в контролируемых условиях, а не заменяют его применение в разговоре.
+
+Упражнения не оценивают Speaking. Выполнение, частота посещений, затраченное время, количество попыток или завершение Learning Task сами по себе не начисляют баллов.
+
+##### 5.7.5.2. Связь результата с материалом
+
+Каждое оцениваемое задание связано с одним целевым Topic, Skill (Grammar или Vocabulary) и CEFR уровня Topic. Результат оценивается по корректности ответа относительно цели задания; допустимые равнозначные формулировки должны признаваться правильными.
+
+Примеры: работа с базовыми утверждениями в Present Simple — Grammar/A1; Third Conditional — Grammar/B2; лексика сложных переговоров — Vocabulary/B2. Это иллюстрации; нормативный CEFR конкретной темы берётся из согласованной Knowledge Model, а не определяется заново после каждого ответа.
+
+##### 5.7.5.3. Самостоятельные результаты
+
+Для Exercise Assessment засчитываются первые самостоятельные попытки на разных заданиях:
+
+- самостоятельно правильно выполненное задание = 1;
+- самостоятельная неправильная попытка = 0;
+- ответ, исправленный после предъявления подсказки/образца, не превращает исходную ошибку в 1;
+- попытка, при которой корректный ответ или его существенная часть были даны до самостоятельного ответа, не является самостоятельным свидетельством;
+- пропуск упражнения не является ошибкой;
+- повтор того же задания не создаёт независимый новый результат, включая фактически идентичное по содержанию упражнение в новой Task с другим exercise_id; только новое по содержанию задание может создать новое свидетельство. Для MVP достаточно контекста прежних упражнений и проверки точных дубликатов (§5.5).
+
+Таким образом, система поощряет реальное освоение, не создавая накопительных баллов за механическое повторение. Результаты отдельных упражнений не меняют Problem Score напрямую.
+
+##### 5.7.5.4. Качество выполнения Topic
+
+Для Topic берутся до пяти последних самостоятельных результатов по различным заданиям. Чтобы тема участвовала в Exercise Assessment, необходимы как минимум три таких результата (включая неправильные).
+
+```
+q_topic = число правильных самостоятельных ответов
+          / число учитываемых самостоятельных ответов
+```
+
+Например: результаты 1, 0, 1, 1, 1 → q_topic = 0.8. Повтор первого задания не добавляет новый результат. Новое отличающееся задание может заменить самое старое в окне последних пяти результатов.
+
+##### 5.7.5.5. Качество выполнения на уровне CEFR
+
+Для каждого Skill и CEFR L отдельно:
+
+- N_L — количество различных Topic данного Skill и уровня L, имеющих достаточные самостоятельные результаты (§5.7.5.4);
+- q_L — среднее арифметическое q_topic всех N_L тем.
+
+```
+q_L = (q_topic_1 + ... + q_topic_N) / N_L
+```
+
+Все темы имеют равный вес, независимо от количества выполненных в них упражнений. Темы с достаточными, но плохими результатами не исключаются из среднего. Темы без достаточного материала не считаются нулевыми.
+
+Если N_L = 0, Exercise Assessment данного уровня отсутствует. Для допуска уровня к Exercise Bonus минимальное качество q_L ≥ 0.70. При меньшем качестве этот уровень не даёт бонуса; сами результаты сохраняются для последующих пересчётов.
+
+##### 5.7.5.6. Числовая оценка Exercise Assessment
+
+Для допущенного уровня L:
+
+```
+E_L = L_min + (L_max - L_min) × q_L
+```
+
+Здесь L_min и L_max — нижний и верхний целочисленные баллы уровня по таблице §5.7.2 (например B2: 60 и 79). Для C2 — 90 и 100.
+
+Пример: q_B2 = 0.75 → E_B2 = 60 + (79 − 60) × 0.75 = 74.25.
+
+Exercise Assessment не равен Skill Score и не получает собственного самостоятельного CEFR ученика. Он является входом в расчёт ограниченного бонуса.
+
+#### 5.7.6. Exercise Bonus
+
+##### 5.7.6.1. Формула
+
+Для каждого навыка отдельно (Grammar и Vocabulary), при наличии Voice Score V:
+
+```
+C_L = min(1, N_L / 5)
+
+B_L = C_L × min(6, 0.3 × max(0, E_L - V))
+
+B = max(B_L по всем допущенным CEFR L)
+```
+
+Если ни одного допущенного уровня нет, B = 0. Если Voice Score навыка не определён, бонус пока не рассчитывается: результаты упражнений сохраняются и могут быть учтены после появления Voice Score. Для предварительного Voice Score применим предварительный бонус, итог остаётся предварительным.
+
+| Параметр | Значение |
+|---|---:|
+| Максимальный Exercise Bonus на навык | 6 баллов |
+| Коэффициент вклада разницы Exercise/Voice | 0.30 |
+| Минимальное качество выполнения на уровне | 70% |
+| Полный коэффициент охвата | 5 различных тем уровня |
+| Учитываемые результаты на Topic | до 5 разных заданий; минимум 3 |
+| Объединение бонусов уровней | максимум, не сумма |
+
+C_L характеризует охват материала только в упражнениях, не является дополнительным механизмом подтверждения Voice Assessment.
+
+##### 5.7.6.2. Поведение формулы
+
+- Каждый бонус неотрицателен и не превышает 6.
+- Если E_L ≤ V, данный уровень не даёт бонус. Изучение более простого материала не повышает уже продемонстрированную практическую оценку.
+- При одинаковом качестве больший охват тематического материала усиливает потенциальный бонус.
+- Бонусы разных уровней не суммируются; берётся наибольшая актуальная величина.
+- Бонус может уменьшиться при ухудшении качества упражнений или увеличении Voice Score.
+- Упражнения не снижают Skill Score ниже Voice Score.
+- Бонус не является накопительной суммой за все когда-либо выполненные упражнения.
+- Упражнения могут обеспечить переход через соседнюю границу CEFR, если итоговый Skill Score или Overall Score достигает порога; дополнительного требования к Voice CEFR нет.
+- Нет временного обнуления или автоматического снижения за пропуск упражнений. При появлении новых свидетельств окно результатов обновляется.
+
+##### 5.7.6.3. Пример охвата
+
+Grammar Voice Score = 52; E_B2 = 74.25; качество 75% (не меняется в примере).
+
+| N_B2 | C_B2 | B_B2 | Grammar Score |
+|---:|---:|---:|---:|
+| 1 | 0.2 | 1.2 | 53.2 |
+| 2 | 0.4 | 2.4 | 54.4 |
+| 3 | 0.6 | 3.6 | 55.6 |
+| 4 | 0.8 | 4.8 | 56.8 |
+| 5 | 1.0 | 6.0 | 58.0 |
+
+В этом примере разница E_B2 − V = 22.25, умножение на 0.3 даёт 6.675, поэтому внутренняя величина ограничивается шестью до применения коэффициента охвата.
+
+##### 5.7.6.4. Замещение бонуса практическим владением
+
+Пусть актуальный Exercise Assessment = 70, C = 1 и остальные уровни не дают более высокий бонус:
+
+| Состояние | Voice Score | Exercise Bonus | Skill Score |
+|---|---:|---:|---:|
+| До упражнений | 50 | 0 | 50 |
+| Изучил материал | 50 | 6 | 56 |
+| Начал применять изученное | 55 | 4.5 | 59.5 |
+| Уверенно применяет изученное | 65 | 1.5 | 66.5 |
+| Практический уровень сравнялся с оценкой упражнений | 70 | 0 | 70 |
+
+Бонус постепенно заменяется реальным Voice Score. Одни и те же знания не сохраняют отдельную постоянную надбавку после подтверждения в практике.
+
+#### 5.7.7. Итоговые Skill Scores и Overall Score
+
+##### 5.7.7.1. Skill Scores
+
+```
+Grammar Score    G = min(100, V_G + B_G)
+Vocabulary Score V = min(100, V_V + B_V)
+Speaking Score   S = V_S
+```
+
+При отсутствии упражнений B_G = B_V = 0, поэтому все три навыка могут свободно развиваться через Voice Lessons. CEFR каждого навыка определяется по его итоговому Skill Score.
+
+##### 5.7.7.2. Overall Score
+
+| Skill | Вес |
+|---|---:|
+| Grammar | 25% |
+| Vocabulary | 25% |
+| Speaking | 50% |
+
+```
+Overall Score = 0.25 × G + 0.25 × V + 0.50 × S
+```
+
+Overall CEFR определяется по текущему Overall Score, без дополнительного сглаживания, требований к слабейшему навыку, ограничения уровнем Speaking или порогов подтверждения на серии уроков.
+
+Максимальный вклад упражнений в Overall Score составляет 0.25 × 6 + 0.25 × 6 = 3 балла (до возможного ограничения Skill Scores значением 100). Вес Speaking — 50%; упражнения не влияют на Speaking напрямую.
+
+Пример: G = 70 (B2), V = 70 (B2), S = 30 (A2). Overall Score = 17.5 + 17.5 + 15 = 50 (B1). Это валидный неоднородный профиль, а не основание принудительно ограничить Overall уровнем A2.
+
+
+
+
+
+#### 5.7.8. Implementation invariants
+
+Persist per-criterion latest Q and accepted per-lesson assessment in existing Learning domain. Lesson Skill Assessment is diagnostic, not second EMA. Skill/Overall/CEFR derived from current Q and exercise evidence; no separate mutable attained-level state. Recompute transactionally after accepted voice assessment or a new independent result. Do not reapply a lesson or duplicate exercise on retries. Exact content duplication within Student+Topic must not create another independent result even when exercise_id differs; preserve checked/progress facts and the original evidence, not a second bonus-bearing result. Topic+CEFR anchors are catalog metadata; all eligible exercise history included independent of task/goal status. Source order and reset semantics §10.4/11.3. Numerical precision and calibration TBD; comparison to thresholds uses unrounded values, display rounding only. AS-01–23 and VA-01–16 in Product v6.0 Appendix B normative for evaluation. Configuration versioned; CEFR is internal reference, not certification.
 
 <a id="section-6"></a>
 ## 6. Billing
@@ -1117,7 +1045,7 @@ flowchart TD
 
 Пример календарной арифметики: период, начатый 31 января, заканчивается 28 февраля в невисокосном году; при продолжении сохраняется anchor day 31, поэтому следующий край — 31 марта. Это не фиксированные 30 суток. Часовой пояс и точный provider protocol ещё открыты. В уже начатом уроке истечение подписки не обрывает разговор.
 
-Один тариф, месячная подписка, без лимита уроков; Telegram бесплатен. Подписка нужна для regular lesson, не для Trial или обычного чата. Initial purchase после состоявшегося Trial, готовой и доставленной Roadmap, согласованного regular schedule. Полнота диагностики не условие. Цена конфигурационная, payment amount/currency snapshot. Access вычисляется `period_start <= now < period_end` по подтверждённому оплаченному периоду; не отдельный active state и не consumption counter. Initial period начинается в момент успешной оплаты, календарный месяц, anchor day с clamp (31 Jan→28 Feb→31 Mar). Timezone для календарной арифметики TBD. Автопродление на границе expiration; failed charge не повторяется автоматически, manual renewal; unknown technical outcome — retry/reconcile той же операции, не новая charge. Без grace. Уже начатый урок заканчивается, новые не допускаются после истечения. Расписание/учебные данные сохраняются; после gap reactivation от момента платежа, ближайший урок, без retro lessons или Trial.
+Один тариф, месячная подписка, без лимита уроков; Telegram бесплатен. Подписка нужна для regular lesson и UI Learning Tasks / contextual Tutor, не для Trial, выданной после него Roadmap или обычного Telegram-чата. Initial purchase после состоявшегося Trial, готовой и доставленной Roadmap, согласованного regular schedule. Полнота диагностики не условие. Цена конфигурационная, payment amount/currency snapshot. Access вычисляется `period_start <= now < period_end` по подтверждённому оплаченному периоду; не отдельный active state и не consumption counter. Initial period начинается в момент успешной оплаты, календарный месяц, anchor day с clamp (31 Jan→28 Feb→31 Mar). Timezone для календарной арифметики TBD. Автопродление на границе expiration; failed charge не повторяется автоматически, manual renewal; unknown technical outcome — retry/reconcile той же операции, не новая charge. Без grace. Уже начатый урок заканчивается, новые не допускаются после истечения. Расписание/учебные данные сохраняются; после gap reactivation от момента платежа, ближайший урок, без retro lessons или Trial.
 
 Payment provider verified webhook/response, ownership/amount/currency checks, stable operation/payment identity. Pending/unknown не даёт access. Не начинать повторную initial purchase при active subscription. Concurrent manual/auto renewal: один pending/unknown платёж на оплачиваемый период, атомарное резервирование и provider idempotency, reconciliation before new charge. Точный lock/unique index/provider contract — зона основателя и TBD (P0-004). Subscription/payment states и refunds/chargebacks/disputes/pricing/taxes — не додумывать; proposed payment lifecycle Pending/Succeeded/Failed/Cancelled, unknown operational outcome отдельно. Интеграцию и тестирование payment provider выполняет основатель, не назначать coding-agent задачу на самостоятельный выбор. Core обязан обеспечить access invariants и contract boundary. Удаление данных отключает renewal, не автоматически refund.
 
@@ -1133,7 +1061,7 @@ flowchart TD
  T[Telegram Update] --> D[Persist and deduplicate]
  D --> A[Acknowledge webhook]
  D --> B[Accumulate per student]
- B --> Q{Active text or voice?}
+ B --> Q{Active Agent text / tutor / voice?}
  Q -->|Yes| B
  Q -->|No| F[Freeze ordered batch and request ID]
  F --> W[Core Worker calls Agent]
@@ -1143,28 +1071,26 @@ flowchart TD
  H --> K[Ack to Agent history]
 ```
 
-**Generated** означает, что ответ сохранён Agent. **Accepted** означает, что Telegram принял отправку. Это не подтверждает чтение пользователем. В текстовом MVP (TG-06, решение владельца от 26.12.2026) Core допускает не более одной попытки отправки каждого сообщения в Telegram. Подтверждение даёт accepted, явный отказ даёт failed, при неопределённом исходе сохраняем unknown. Продолжаем диалог без автоматической повторной отправки и новой генерации.
-
-До вызова Telegram Core надёжно фиксирует начало попытки. При перезапуске до этой отметки отправляет сохранённое сообщение в порядке очереди. Если попытка начата, но исход не записан, выставляет `unknown`, даже если сбой произошёл до сетевого вызова. Это допускает потерю сообщения. При подтверждении сохраняет внешний ID в пределах чата. См. [сценарии доставки](../verification/text/delivery.json).
+**Generated** означает, что ответ сохранён Agent. **Accepted** означает, что Telegram принял отправку. Это не подтверждает чтение пользователем. Если Telegram не ответил на запрос, нельзя узнать из одного timeout, была ли доставка; повторяем тот же payload по согласованной D1 policy. Новую реплику модели ради повторной доставки не создаём.
 
 ### 7.2. Сервисные уведомления
 
 Сервисное сообщение сообщает факт: урок состоится, оплата подтверждена или программа готова. Для него не нужно просить LLM сочинять текст и рисковать неверным временем. Agent генерирует разговорные ответы. Core планирует напоминания при создании урока; изменение записи делает старые задания неактуальными.
 
-Production webhook, local long polling; durable persist incoming update до ACK, dedup по update_id в пределах бота. Бот и чат остаются в Core, исходный message_id уникален в пределах чата. `/start` единственный entry регистрации. Debounce группирует сообщения одного student по quiet/max window (2/8 sec только пример, TBD). Frozen batch immutable, stable request_id; сообщения во время active text/voice накапливаются, после остановки объединяются в следующий turn (V2), без отмены текущего turn. Во время voice молчим, не отправляем автоматический ответ; после gate release не ждать Initial Assessment/Observations. Core Worker синхронно ждёт Agent HTTP response, на timeout/unknown повтор того же request_id, безопасное восстановление. Следующий text возможен после durable persist предыдущего ответа для delivery, не ждёт Telegram accepted. До final delivery ack Agent продолжает по подтверждённым Core facts: не повторяет уже сохранённые цель/запись; завершает Onboarding только по accepted final message, привязанному к его существующему workflow/message ID. Поздний ack не завершает иной workflow; Core сообщает delivery facts, а Agent применяет собственный guard (CSAR-007). Если turn окончательно failed, безопасно остановить, уведомить и продолжать, не заявлять ложный business outcome.
+Production webhook, local long polling; durable persist incoming update до ACK, dedup по update_id. `/start` единственный entry регистрации. Debounce группирует сообщения одного student по quiet/max window (2/8 sec только пример, TBD). Frozen batch immutable, stable request_id; сообщения во время active text/tutor/voice накапливаются, после остановки объединяются в следующий turn (V2), без отмены текущего turn. Во время voice молчим, не отправляем автоматический ответ; после gate release не ждать Initial Assessment/Observations. Core Worker синхронно ждёт Agent HTTP response, на timeout/unknown повтор того же request_id, безопасное восстановление. Следующий text возможен после durable persist предыдущего ответа для delivery, не ждёт Telegram accepted. До final delivery ack Agent продолжает по подтверждённым Core facts: не повторяет уже сохранённые цель/запись; завершает Onboarding только по accepted final message, привязанному к его существующему workflow/message ID. Поздний ack не завершает иной workflow; Core сообщает delivery facts, а Agent применяет собственный guard (CSAR-007). Если turn окончательно failed, безопасно остановить, уведомить и продолжать, не заявлять ложный business outcome.
 
-Core формирует deterministic service messages; Agent — conversational responses. Relevant delivered service messages и delivery receipts передаются Agent history без нового AI loop. Accepted Telegram означает provider accepted, не read. Durable delivery per message, порядок dialog relative, один in-flight send на chat; urgent reminders могут обойти retrying dialogue, не ломая относительный порядок остальных dialog messages. Stable payload и delivery ID, не regenerating LLM response. Для текстового MVP при unknown не повторяем отправку даже после перезапуска. Возможна потеря сообщения. Повтор receipt между сервисами допустим. За пределами текстового пилота сохраняется D1 с ограниченным повтором того же сообщения и риском дубля. Proposed statuses Pending/Sending/Accepted/Unknown/Failed/Cancelled.
+Core формирует deterministic service messages; Agent — conversational responses. Relevant delivered service messages и delivery receipts передаются Agent history без нового AI loop. Accepted Telegram означает provider accepted, не read. Durable delivery per message, порядок dialog relative, один in-flight send на chat; urgent reminders могут обойти retrying dialogue, не ломая относительный порядок остальных dialog messages. Stable payload и delivery ID, не regenerating LLM response. Unknown outcome D1: bounded retry того же сообщения; Telegram может физически доставить дубликаты, не обещать exactly-once. Retry/backoff/dead-letter handling TBD. Proposed statuses Pending/Sending/Accepted/Unknown/Failed/Cancelled.
 
-Reminders Trial и Regular: −24h и −5min, plan при создании, прошедшие времена пропускаются, перед отправкой проверить актуальное время/статус/paid entitlement, отмена/перенос отменяет старые jobs и ставит новые. Roadmap delivery: summary + полный PDF, deterministic Core rendering, стабильный артефакт на retry, без Mini App. Готовность Roadmap ≠ delivery. Для purchase требуется accepted обоих компонентов; grouping contract/retry scope TBD (P1-011), не блокировать обычный диалог. Хранение PDF/retention TBD, не создавать storage service без необходимости.
+Reminders Trial и Regular: −24h и −5min, plan при создании, прошедшие времена пропускаются, перед отправкой проверить актуальное время/статус/paid entitlement, отмена/перенос отменяет старые jobs и ставит новые. Roadmap delivery: summary + полный PDF, deterministic Core rendering, стабильный артефакт на retry, без необходимости открывать Mini App. Готовность Roadmap ≠ delivery. Для purchase требуется accepted обоих компонентов; grouping contract/retry scope TBD (P1-011), не блокировать обычный диалог. Хранение PDF/retention TBD, не создавать storage service без необходимости.
 
-Mini App: verify Telegram initData server-side (B1), authenticity, expiry, ownership, replay/security policy; не доверять client student_id. Mini App только для voice call. Точные token TTL/clock skew/session binding TBD. Telegram webhook authenticity и s2s auth отдельны.
+Mini App: verify Telegram initData server-side (B1), authenticity, expiry, ownership, replay/security policy; не доверять client student_id. Mini App для voice call и учебного кабинета; public Learning APIs проверяют ownership и paid entitlement. Точные token TTL/clock skew/session binding TBD. Telegram webhook authenticity и s2s auth отдельны.
 
 <a id="section-8"></a>
 ## 8. Data Architecture
 
 ### Почему таблицы разделены именно так
 
-В базе храним авторитетные факты, а не копии всех вычисляемых представлений. Например, одна Task и её попытки позволяют получить текущий прогресс и историю; отдельная таблица Roadmap с дублированными состояниями задач породила бы рассинхронизацию. Lesson Analysis хранит результат проверки вместе с происхождением, а не заменяет оригинальную историю Agent.
+Храним авторитетные факты, а не копии вычисляемых представлений. Task, неизменяемый набор и результаты позволяют восстановить прогресс и историю. Lesson Analysis хранит допустимый output и provenance, Student Knowledge и Criterion Scores — актуальные накопительные состояния. Не создаём таблицу Roadmap или отдельный Assessment service.
 
 ```mermaid
 erDiagram
@@ -1172,15 +1098,13 @@ erDiagram
  STUDENTS ||--o{ STUDENT_TOPIC_KNOWLEDGE : learns
  TOPICS ||--o{ STUDENT_TOPIC_KNOWLEDGE : describes
  TOPICS ||--o{ TOPIC_PREREQUISITES : requires
- STUDENTS ||--o{ STUDENT_PROBLEM_SCORES : observes
- TOPICS ||--o{ STUDENT_PROBLEM_SCORES : concerns
  STUDENTS ||--o{ LEARNING_TASKS : practices
  TOPICS ||--o{ LEARNING_TASKS : concerns
  LEARNING_GOALS ||--o{ LEARNING_TASKS : guides
- LEARNING_TASKS ||--o{ LEARNING_TASK_STAGES : attempts
- LEARNING_TASK_STAGES ||--o{ LEARNING_ACTION_RESULTS : records
+ LEARNING_TASKS ||--o{ LEARNING_EXERCISES : contains
+ LEARNING_EXERCISES ||--o{ LEARNING_EXERCISE_RESULTS : records
+ STUDENTS ||--o{ STUDENT_CRITERION_VOICE_SCORES : has
  STUDENTS ||--o{ LESSONS : attends
- LESSONS ||--o{ LEARNING_ACTION_RESULTS : contains
  LESSONS ||--o| LESSON_ANALYSES : analyzed
  STUDENTS ||--o{ REGULAR_SCHEDULES : schedules
  STUDENTS ||--o{ SUBSCRIPTIONS : pays
@@ -1189,24 +1113,24 @@ erDiagram
  STUDENTS ||--o{ TELEGRAM_DELIVERIES : delivers
 ```
 
-ERD поясняет логические связи, не утверждает nullable-поля, cardinality истории или SQL constraints сверх описанных правил. Idempotency records и таблицы очереди — инфраструктурные структуры; связь с операцией определяется scope и стабильным ключом. Telegram Update может предшествовать созданию Student, поэтому на диаграмме показана связь после идентификации, а не обязательный FK на приёме. Agent хранит собственную историю в отдельной схеме; cross-schema FK запрещены.
+ERD поясняет логические связи, не утверждает DDL. Agent хранит собственную историю в отдельной схеме; cross-schema FK запрещены. Telegram Update может предшествовать Student. Queue и idempotency infrastructure сохраняются.
 
 ### Назначение и логические поля таблиц
 
-MUST: одна schema `core`; PostgreSQL transactions, constraints, migrations; sparse records, стабильные IDs, предметная история, без универсального event sourcing. pgx/sqlc/Goose. Ниже логическая модель 17 согласованных предметных таблиц; точные типы, имена полей и индексы — SHOULD до DDL. River-managed tables не часть этого перечня. Не создавать отдельные таблицы roadmap, context, active_task, observations, proposal, knowledge_map, lesson_plan, homework.
+MUST: одна schema core; PostgreSQL transactions, constraints, migrations; sparse records, стабильные IDs, предметная история, без универсального event sourcing. pgx/sqlc/Goose. Имена новых/заменяемых таблиц, точные типы и индексы — SHOULD до DDL. Можно сохранить раздельное физическое хранение status/P под тем же составным ключом, если выполняются атомарность и инварианты; ниже рекомендовано объединить их. Не создавать отдельные таблицы roadmap/context/active_task/lesson_plan/homework.
 
 | Table | Logical columns / semantics |
 |---|---|
-| `students` | id PK, telegram_user_id unique among live students, name/preferred address, timezone/preferences, self_reported_cefr, self_reported_skills JSONB, timestamps; deletion_requested_at proposed; persist current_cefr (nullable) and assignment provenance for the agreed initial/promotion/retention rules; no separate attained-level registry is required; current Agent execution fence {execution_id, execution_epoch, lease_expires_at} as technical metadata on this record (§10.3); exact column names/types TBD |
+| students | id PK, telegram_user_id unique among live students, name/preferred address, timezone/preferences, self_reported_cefr, self_reported_skills JSONB, timestamps; deletion_requested_at proposed; initial diagnostic per-skill reference nullable, source and initialization marker; execution fence tuple per §10.3. Current CEFR derived from Assessment, not stateful attained level |
 | `learning_goals` | id, student_id FK, category, original_goal, target_cefr, deadline nullable, active marker, roadmap_generated_at, timestamps; one current goal per student |
 | `topics` | stable id, skill, cefr, title/ability, core/elective classification, catalog metadata; loaded from Git |
 | `topic_prerequisites` | topic_id, prerequisite_topic_id composite PK; no self/cycles, compatible skill |
-| `student_topic_knowledge` | student_id+topic_id+problem_type composite PK (R-002.3), status, reason/provenance, source_analysis_id or source action/task reference as applicable, updated_at; missing = Unknown unless explicitly initialized by level assumption; physical sparse representation TBD |
-| `student_problem_scores` | student_id+topic_id+problem_type PK, P score, proposal_declined_at nullable, updated_at; active only outside current unfinished Task; reset/activation boundary per phase (§5.4); physical phase boundary fields SHOULD |
-| `learning_tasks` | id, student_id, topic_id, problem_type, learning_goal_id, status, position, goal_relevance, problem_is_hypothesis, plan_config snapshot, current_stage_index, attempt_no, excluded_at, timestamps; Knowledge Score (SHOULD field on existing task/current attempt, 0 initially, active only before first action); actual first-action phase boundary, last_practiced_at, source/explicit consent and exclusion reason metadata, exact column names/types TBD |
-| `learning_task_stages` | id, task_id, task_attempt_no, stage_index, stage_attempt_no, method/action, score or binary result, attempt outcome/start/end; historical attempts preserved |
-| `learning_action_results` | operation_id unique, lesson_id, task/current attempt and stage_attempt_id, accepted start_operation_id, source message refs and source_to_sequence_no, outcome, score_before/after, result snapshot, created_at; typed start/source linkage per §10.4 |
-| `lesson_analyses` | id, lesson_id, source_result_id, conversation_id, transcript_cutoff, transcript_complete, analysis_result JSONB, model/prompt_version, created_at/applied_at; one accepted application per lesson; analysis kind initial_assessment OR observations, separate output schema; trusted catalog/schema provenance, initial fallback/initialization and applied result metadata SHOULD |
+| student_topic_knowledge | student_id+topic_id PK, status, problem_score, reason/provenance, source_analysis_id / task_id, updated_at, last_completion boundary with stable ordering provenance; default missing Unknown/P=50 unless initialized explicitly; status + P update atomically |
+| learning_tasks | id, student_id, topic_id, learning_goal_id nullable/source association, curriculum/problem flags, relevance, status, position or derived order, start/completion/exclusion times & reason, generation identity/version/status, immutable theory, generated_at; one current unfinished per Student+Topic, no problem_type or stage state |
+| learning_exercises | id PK, task_id FK, ordinal 1–5, stable immutable generated definition (type, user prompt/options/input, protected grading criteria/answer, provenance); unique task+ordinal; semantic distinctness; exactly five when generation accepted; separate mutable assistance/attempt metadata or append-only scoped provenance associated with exercise, not changes to immutable definition |
+| learning_exercise_results | id, operation_id, exercise_id, task_id reference derived, attempt kind/ordinal, answer or explicit_unknown, correct/incorrect, independent_value nullable/0/1, help provenance, checked_at, feedback, source/assessment version, canonical outcome. Durable first accepted attempt + result identity; checked distinct count, one immutable first independent outcome per exercise. Practice retries distinguish from first assessment; protected answer payload |
+| student_criterion_voice_scores | student_id+criterion_id PK, value 0–100 nullable/absent, source_analysis_id, rubric/config version, updated_at; criteria absent until assessed |
+| lesson_analyses | id, lesson_id, source_result_id, conversation_id, immutable cutoff, transcript_complete, analysis_result JSONB typed Trial findings/Regular observations plus 10 criteria, rubric/catalog/prompt/model versions, accepted/applied timestamps, application provenance per observation and assessment; one accepted application per lesson |
 | `regular_schedules` | id, student_id, recurrence (days/times/durations), timezone, revision/timestamps; exact representation TBD |
 | `lessons` | id, student_id, type, status, scheduled_start, duration, actual_start/end (Core `started_at` is the same start fact in the contract), termination_reason, schedule_id nullable, agent conversation/session references; current connection_epoch and readiness facts, canonical stop_intent {id, accepted_at}, timer projection/revision and terminal facts in existing record/metadata; timestamps; occurrence identity storage TBD |
 | `subscriptions` | id, student_id, paid period start/end, billing_anchor_day, auto-renewal setting/provider refs; period history semantics TBD |
@@ -1215,34 +1139,19 @@ MUST: одна schema `core`; PostgreSQL transactions, constraints, migrations; 
 | `telegram_deliveries` | stable id, student/chat, source, ordered message/group identity, immutable payload/file ref, status, provider message id, attempts, timestamps |
 | `idempotency_records` | scoped operation_id, request fingerprint, canonical outcome, timestamps; distinct identity for each logical mutation |
 
-Relationships: students 1:N goals, lessons, tasks, analyses through lessons, payments, schedules; topics 1:N student knowledge/problem/task; tasks 1:N stage attempts; attempts 1:N action results; lessons 1:0..1 accepted analysis. No cross-schema FK to Agent. `analysis_result` is typed by lesson/analysis kind: `initial_assessment` contains validated estimated_cefr, reason, knowledge_findings, limitations, selected fallback/reference source and initialized state provenance; `observations` contains structured evidence and existing application result metadata. No regular LLM `cefr_update`. Exact provisional level persistence if resolved later in Telegram requires contract TBD, no separate table by default. TaskProgress computed from current attempts, not independently mutable counter. `position` derived/reconciled stable ordering; no numerical priority score. Status history via domain records; `excluded_at` alone may be insufficient to distinguish wrong-type vs declined vs goal exclusion; reason/source guard design TBD P1-008. Financial retention and deletion tombstone may require minimal non-domain metadata; explicit design approval before introducing table.
 
-#### 8.1. Изменения модели хранения знаний и метрик
+### 8.1. Constraints, derivations and historical transition
 
-В v1.1 статус знания был на уровне Topic. В v1.2 его ключ включает Problem Type; существующие 17 предметных таблиц сохраняются как логическая модель. `student_topic_knowledge` хранит Knowledge Status, `student_problem_scores` — P и suppression отказа, `learning_tasks` или существующая запись текущей попытки — K для неначатой задачи (SHOULD, не новая таблица), `learning_task_stages` — S/binary и историю. Не хранить отдельные Knowledge Score records для всех Topics. Нельзя использовать K как второй активный P. `Task Progress` и `Coverage` вычисляются. Инициализация Known нижележащих уровней должна иметь авторитетное происхождение: либо materialized записи, либо явно определённое эквивалентное представление с overrides; нельзя трактовать missing row одновременно как Known и Unknown без правила. Рекомендуется materialize применимые lower-level assumptions один раз; физическое решение TBD.
+One current goal; one active unfinished Task per Student+Topic; one accepted analysis/lesson; idempotency unique per scope; no concurrent active lessons; one nearest regular occurrence; one pending/unknown renewal per period. Generated set accepted all 5 atomically; duplicate task/ordinal not allowed. Unique first result semantics and one checked flag per exercise (can derive from immutable results rather than extra column). Task Progress = distinct checked / 5 × 100. Exercise Assessment per latest distinct independent results by Topic; compute Skill/Overall from current Q and eligible evidence. No separate current_cefr state machine or accumulated Bonus counter. Application projections may be cached only as transactionally consistent derived values. Preserve source evidence and historic outcomes even after exclusion/recurrence/goal change.
 
-```mermaid
-flowchart TD
- K[Student + Topic + Problem Type] --> KS[(student_topic_knowledge)]
- K --> P[(student_problem_scores)]
- K --> T[(learning_tasks)]
- T --> Q{Current attempt begun?}
- Q -->|No| C[Knowledge Score on existing task]
- Q -->|Yes| S[(learning_task_stages)]
- S --> AR[(learning_action_results)]
- KS --> CE[Computed level coverage]
- CE --> CS[Current CEFR assignment in existing state]
-```
-
-Фаза определяется Task presence, exclusion/status и принятым Core фактом начала текущей попытки (§10.4). Start metadata содержит operation_id, task attempt, conversation_id, source_after_sequence_no и Core first_action_started_at; результаты содержат исходный диапазон до source_to_sequence_no. Для Mastered/exclude/reopen сохраняются источник изменения и момент вступления новой фазы в силу; source старого анализа не становится моментом нового перехода. Точные column names допустимо выбрать в существующих таблицах/JSONB, не создавать отдельный lifecycle framework. Не переносить P/K/S друг в друга, не повторять Trial initialization поверх нового прогресса. Восстановление начатой Task сохраняет попытки и прогресс.
-
-**Current CEFR — stateful deterministic assignment:** Coverage вычисляется из каталога и Knowledge Status, но правила initial/promotion/retention требуют помнить текущее присвоение. Минимальное хранение — существующий Student record с nullable Current CEFR и provenance; первоначальная оценка и начальное присвоение остаются в Initial Assessment. Не выводить Current CEFR из последней LLM-оценки. При повышении/повторном достижении требуется 100%; при понижении выбирается самый высокий нижний уровень с Coverage≥90%, поэтому история ранее достигнутых уровней не нужна как дополнительный gate. Предметная история сохраняется по общим правилам, отдельный CEFR Score или version engine не вводится. Принцип отсутствия понижения только из-за изменения Topic Map сохранён; механизм миграций каталога находится вне текущего scope (§5.7).
+**Migration boundary:** previous triple-key status/P records, stage/action results and old achieved CEFR are legacy facts, not direct equivalents of v6.0. Keep historical data/provenance; do not convert scores by arbitrary average, invent five exercise completions, or infer Voice Scores from coverage. Migration of live learners, catalog/version mapping, legacy task projection, and backfill/re-diagnosis policy require explicit migration plan; no destructive DDL or silent reclassification in this spec. New model must work for new Students without legacy dependencies. Earlier physical tables may be retained read-only during migration; no active P/K/S logic. Original v1.3 unchanged.
 
 #### 8.2. Диагностические данные не расширяют предметную модель
 
 OpenObserve хранит технические logs/traces/metrics, Langfuse — LLM telemetry. Не создавать application_logs, traces, llm_generations, evaluation_runs или business_event_store в `core`. Evidence, statuses, action history и idempotency results остаются authoritative domain data. Trace Context может быть в существующем metadata/payload durable job или входящего batch; не отдельная таблица. Production payload retention/deletion описаны в §13.9; обязательная business persistence не зависит от доставки телеметрии.
 
-Constraints: one current goal, one active unfinished Task per identity, one accepted analysis/lesson, idempotency unique per scope, no concurrent active lessons, one nearest regular occurrence, one pending/unknown renewal per period; implement locks/unique constraints as appropriate, not just application read checks. Score bounds [0,100], binary/numeric schema validity, plan weights sum 1; valid Topic/Problem pair, phase-exclusive calculation, no duplicate attempt result, Known/Task changes and level assignment consistent in transaction. Transactions include business mutation + operation result + mandatory durable follow-up enqueue; external network not held in SQL transaction. Atomic goal reconciliation; no stale commit overwriting newer goal/lesson changes. Migration and catalog loading validated before serving. Indexes based on query access: student/status/start, active task ordering, evidence analysis by student chronology, pending delivery/job; exact SQL TBD.
+
+Не хранить полные копии Agent history или media по умолчанию. При необходимости S-01 evidence — scoped доступ к доступным данным Agent, provenance/cutoff/limitations в analysis. Deletion covers new exercise content/results, help/criterion state and accepted analyses; current source-bound jobs fenced. Точный retention и DDL подлежат проверке.
 
 <a id="section-9"></a>
 ## 9. Core Execution Flows
@@ -1251,7 +1160,7 @@ Each CF describes product scenario, transaction boundary and failure behavior. L
 
 ### CF-001 — Student Registration & Context
 
-**Сценарий ученика.** Ученик пишет `/start`, сообщает цель и сведения о себе, возвращается в чат и решает, записаться ли на Trial. Порядок вопросов задают [Product §7.2](product-specification.md#onboarding-telegram) и [SP-01 §5.5](SP-01-agent.md#onboarding-state).
+**Сценарий ученика.** Ученик впервые пишет /start, сообщает цель и позже возвращается в чат.
 
 **Техническая последовательность (логическая).**
 
@@ -1269,50 +1178,26 @@ sequenceDiagram
   C->>D: atomic student creation if absent
  end
  rect rgb(240,248,239)
-  Note over B,E: 2. Каждый ход знакомства, включая возврат
+  Note over B,E: 2. Знакомство с Сашей и сохранение цели
   B->>E: text turn with trusted ID
-  E->>B: getStudentProfile
-  B-->>E: current goal, computed CEFR, self-report
-  opt Clear goal or correction
-   E->>B: updateGoal
-   B-->>E: confirmed goal
-  end
-  opt New or corrected profile facts
-   E->>B: updateStudentProfile
-   B->>D: check execution, commit changes and result
-   B-->>E: confirmed profile
-  end
+  E->>B: save agreed goal
+  B->>D: persist goal
  end
  rect rgb(251,245,235)
-  Note over B,E: 3. Резюме и предложение в Agent
-  opt Goal, consent and agreed time
-   E->>B: schedule_trial (CF-002)
-   B-->>E: confirmed Lesson or error
-  end
+  Note over B,E: 3. Продолжение общения с актуальным контекстом
+  E->>B: read student context
+  B-->>E: confirmed context
  end
 ```
 
-**Проверяемый результат.** Повторный `/start` сохраняет ID, цель и профиль. Если цель известна, неизвестный уровень и пропущенные вопросы не блокируют Trial. Без цели Core отклоняет запись.
+**Проверяемый результат.** Повторный /start сохраняет ID и цель; отсутствие цели не позволяет подтвердить запись на Trial.
 
-**Данные и их происхождение.** Только доверенный `/start` создаёт Student. Для существующего ученика Core возвращает согласованный снимок актуальных данных. Agent сохраняет связь операции с исходными сообщениями ученика в истории turn. Статусы вопросов остаются в Workflow State. Отказ, пропуск или «не знаю» сами по себе не создают запись и не стирают прежние факты.
+**Правила основного пути и отказов.**
 
-| Поле [OpenAPI](../core/api/openapi/text-v1.yaml) | Кто задаёт значение |
-|---|---|
-| `context.goal` | Core возвращает актуальную цель TG-13 или `null`. При смене намерения во время знакомства остаётся одна активная цель. |
-| `context.current_cefr` | Core вычисляет A1–C1 по §5.7. До вычисления возвращает `null`. |
-| `profile.self_reported_cefr` | Ученик сообщает «с нуля» (`from_scratch`), A1, A2, B1, B2, C1 или C2. Без самооценки возвращаем `null`. Отдельные варианты «с нуля» и C2 не округляем до границ каталога. |
-| `profile.self_reported_skills` | Список наблюдений со слов ученика по §3.2. Если сведений нет, возвращаем `[]`. У одного навыка могут быть и сильная сторона, и трудность. |
-| `profile.experience`, `preferred_address`, `deadline`, `desired_result`, `availability` | Опыт, удобное обращение, срок, желаемый результат и доступное время в формулировке ученика. Неизвестные поля опускаем. Доступность не создаёт расписание. |
-
-Профиль передаётся на Trial и в Initial Assessment. Запись сведений не меняет Knowledge Status, вычисленный CEFR или каталог. Для ориентира по §5.2.4 подходят только уровни каталога A1–C1. Предварительный fallback после Trial не заполняет пустую самооценку.
-
-**Чтение, запись и восстановление.** [Контракт TG-23](https://app.notion.com/p/445045c3d57681bbac05c5a31552e8e1) задаёт операции для реализации в TG-24. Общий префикс путей `/internal/core/v1`. Пилот TG-15 сохраняет прежний `GET /students/{student_id}/context`.
-
-1. В начале хода полного знакомства Agent получает контекст одним `GET /students/{student_id}/profile`. Доверенные ID ученика в адресе, заголовке и результате должны совпадать. Недоступность Core не означает пустой профиль.
-2. Agent сохраняет `operation_id` и изменения до `PATCH /students/{student_id}/profile`. Core обновляет только переданные поля. При исправлении уровня A2 на B1 список навыков сохраняется. Если передан сам список, он заменяется целиком, поэтому Agent включает все актуальные наблюдения. Явный отзыв самооценки передаётся как `null`. При разборе PATCH в Go нужно проверить присутствие ключа. Обычный указатель даёт `nil` и для пропуска, и для `null`.
-3. Core проверяет владельца, исключает удаляемого ученика и применяет §10.3. Для новой записи требуется действующий `execution` под блокировкой Student. Просроченное право даёт 403, неверные данные 422. Изменения и результат фиксируются атомарно. Повтор с тем же содержимым возвращает прежний результат даже после истечения права. Подмена данных под тем же ID даёт 409.
-4. При потере ответа Agent вызывает `GET /profile-operations/{operation_id}`. При 202 ждёт, при подтверждённом 404 повторяет те же изменения с тем же ID и действующим правом. Ошибка чтения оставляет исход неизвестным. Ответ 200 подтверждает исходный результат. Для резюме после восстановления Agent читает свежий профиль.
-5. После резюме и согласия Agent согласует время. В CF-002 Core повторно проверяет цель, право на Trial, полномочия исполнения, время, часовой пояс и конфликты. Согласие не создаёт Lesson. Подтверждение возможно только по результату Core.
+1. Receive durable `/start` and verify external identity; transaction get-or-create Student; repeat returns existing Student, never reset.
+2. Load computed Student Context, Agent onboarding starts/continues. Save main goal as soon as expressed, optional name/timezone/skills/CEFR as learned; use typed idempotent updates. Only main goal required for Trial, not all profile fields.
+3. Goal refinement updates same current goal during onboarding. Self-Reported Skills structured JSONB, no score. Return confirmed facts to Agent; context is freshly calculated on each new turn/lesson.
+4. If mutation timeout, query/retry same operation. No creation by arbitrary message, stale worker or deletion-in-progress identity. Agent personal memory is not substitute for structured profile. Lifecycle computed from independent facts.
 
 ### CF-002 — Lesson Scheduling & Management
 
@@ -1429,207 +1314,145 @@ sequenceDiagram
 
 **Правила основного пути и отказов.** Проверки admission и окно −5/+15 сохраняются. Media First предшествует join/resume mutation. Core/Agent согласуют одну пару `voice_session_id + connection_epoch`; readiness loss инвалидирует её однократно, сбрасывает оба ready-факта и приостанавливает generation/timer до восстановления. Mute не является readiness loss. Runtime effects дополнительно защищены execution fence (§10.3). Для первого старта Core атомарно проверяет барьер/Stop Intent и сохраняет started_at; Agent ждёт ACK до таймера/приветствия. Начатый урок после допустимого recovery или expiry подписки продолжается без нового старта. End относится ко всему указанному Lesson, а старый session ref не отменяет намерение завершить его текущее исполнение. До started_at explicit End → Cancelled, technical startup failure → Interrupted; после старта исход определяется §10.1. Terminal outcome и jobs анализа/материализации фиксируются надёжно и независимо; анализ не блокирует освобождение gate. SDK timeout/grace/cleanup и точные wire forms подтверждаются существующими spikes, без нового сервиса.
 
-### CF-005 — Lesson Analysis & Initial Assessment
+### CF-005 — Lesson Analysis & Initial Assessment / Voice Assessment
 
-**Сценарий ученика.** После разговора Саша получает новые факты о знаниях; ученик может продолжать Telegram до окончания анализа.
-
-**Техническая последовательность (логическая).**
+**Сценарий:** после разговора обновляются локальные знания и оценка речи, независимо от UI.
 
 ```mermaid
 sequenceDiagram
  participant A as Agent
- participant B as Core API
- participant C as Core Worker
+ participant C as Core API
+ participant W as Core Worker
  participant D as LLM
- participant E as PostgreSQL
- rect rgb(235,243,251)
-  Note over A,E: 1. Урок завершён, анализ поставлен в очередь
-  A->>B: final immutable result
-  B->>E: accept and enqueue
-  B-->>A: durable ack
-  C->>A: fetch transcript range
+ participant P as PostgreSQL
+ A->>C: immutable LessonResults
+ C->>P: accept once and enqueue
+ C-->>A: durable acknowledgement
+ W->>A: fetch history + available timing evidence
+ alt Trial
+  W->>D: Initial Topic Findings and Voice rubric
+ else Regular
+  W->>D: Topic Observations and Voice rubric
  end
- rect rgb(240,248,239)
-  Note over C,E: 2. Выполняем соответствующий анализ
-  alt Trial with diagnostic material
-   C->>D: Initial Assessment input
-   D-->>C: initial estimate and findings
-  else Regular with material
-   C->>D: Observations input
-   D-->>C: structured evidence only
-  else No usable material
-   C->>C: no fabricated findings; Trial fallback if occurred
-  end
- end
- rect rgb(251,245,235)
-  Note over C,E: 3. Уточняем учебное состояние ученика
-  C->>C: validate; initialize or select current metric phase
-  C->>E: apply chronologically, reconcile and compute CEFR
- end
+ D-->>W: typed evidence, categories or insufficient
+ W->>W: validate schema / provenance
+ W->>P: lock student, apply in source order, reconcile, recalculate
 ```
 
-**Проверяемый результат.** Повтор результата не удваивает изменения; старый анализ не переигрывается поверх новых; без материала не фабрикуем свидетельства.
-
-**Правила основного пути и отказов.**
-
-Agent terminal conversation snapshot and durable result; Core accepts idempotently and enqueues analysis. Fetch immutable transcript with cutoff, flags. No material → no fabricated findings; Trial fallback still available if started. **R-001A/R-001B:** Trial runs only independent Initial Assessment (own input/output and prompt), not Observations; initialize Knowledge Status per R-002.5, then determine initial CEFR per R-003. Regular runs only Observations (five fields and four outcomes, no current state in LLM input). Core validates schema, IDs, evidence scope, compatibility, dedup and source order. Load current state, choose P for no task, K for unstarted Task, skip both for started Task; do not apply old evidence across phase boundaries. Check final K after all relevant lesson observations, set status, apply consent/exclusion rules. No stage score recalculation. Apply status, Task, CEFR and applicable follow-up atomically. No LLM CEFR update. Forecast update on changed level. One accepted result per Lesson; chronological per student; permanent failure earlier is skipped, not replayed later. Technical failure retry same result, no repeat Trial for insufficient data. No retrospective reanalysis of all history. New lesson allowed while pending using last confirmed state; revalidate affected records before commit. See §5.2, §5.4, §5.7, §11.3.
+No material → no fabricated findings; occurred Trial still allows Roadmap. Same lesson/result does not apply twice. Analysis and delivery independent of runtime gate. Per-topic source boundary prevents older lesson undoing newer UI completion; criterion EMA chronological and independent of P. §5.2, §5.4, §5.7, §11.3.
 
 ### CF-006 — Initial Roadmap Generation
 
-**Сценарий ученика.** Ученик выбирает целевой уровень и получает индивидуальный полный путь, даже если исходный уровень предварителен.
-
-**Техническая последовательность (логическая).**
+**Сценарий:** ученик согласует target, получает полный путь даже при неполной диагностике.
 
 ```mermaid
 sequenceDiagram
- participant A as Student
- participant B as Agent
- participant C as Core Worker
+ participant S as Student
+ participant A as Agent
+ participant C as Core API
+ participant W as Worker
  participant D as LLM
- participant E as PostgreSQL
- participant F as Core API
- rect rgb(235,243,251)
-  Note over A,F: 1. Ученик согласовывает целевой уровень
-  A->>B: agree target CEFR
-  B->>F: request confirmed goal update
-  F->>E: persist agreed target and enqueue
- end
- rect rgb(240,248,239)
-  Note over C,E: 2. Формируем необходимую программу
-  C->>E: load initialized Knowledge and catalog
-  C->>D: relevance and problem inference
-  D-->>C: classifications
-  C->>C: include required gaps, prerequisites, order, reconcile
- end
- rect rgb(251,245,235)
-  Note over C,E: 3. Программа готова к доставке
-  C->>E: save tasks, initial K and readiness
-  C->>E: enqueue roadmap delivery
- end
+ participant P as PostgreSQL
+ S->>A: agree goal and target
+ A->>C: confirmed goal update
+ C->>P: save and enqueue
+ W->>P: load initial Knowledge and catalog
+ W->>D: classify elective relevance
+ D-->>W: classifications of existing IDs
+ W->>W: union curriculum and problem topics, close dependencies
+ W->>P: reconcile and save readiness + delivery job
 ```
 
-**Проверяемый результат.** Новые задачи начинают с 0%; Known не добавляется без соответствующей проблемы; readiness не означает доставку.
+Core initializes once, includes required Unknown/Presumed/NotKnown independently of P≥80; excludes Known by default. LLM relevance only. Stable order and guard §5.3. Task starts 0%, set generated on first available open. Roadmap summary + PDF accepted delivery required as before.
 
-**Правила основного пути и отказов.**
+### CF-007 — Roadmap Read, Task Selection & Generation
 
-After occurred Trial, resolve diagnostic reference level via CR-004 and initial Knowledge Status/initial CEFR via R-002.5/R-003; explicitly agree target. Gather structured goals, atomic Knowledge Status, self-reported skills, catalog. LLM relevance/problem inference only. Core includes necessary Core base up to target, high-relevance electives, lower gaps/prerequisites, all required Unknown/Presumed Not Known/Not Known; omits Known by default while respecting explicit requests/declines. Default types for necessary unknowns, graph closure. Sort deterministic prerequisites/CEFR/relevance/tie-break; for linked problem types start basic, then use the agreed successor priority/consent/reuse rules in §5.5; preserve coverage of both necessary abilities without weakening Vocabulary prerequisites. Create/reuse Tasks with 0 new progress and snapshot plans; new unstarted K=0, no P while task current. Known outside roadmap P=0 initially. Do not count diagnostic findings again in accumulated scores. Set roadmap_generated_at atomically, enqueue summary/PDF delivery. No Problem Score threshold; all students receive plan regardless of purchase intention. Reference hours and optional calendar estimate only if intensity known. Retry idempotent; stale goal rejects generation. Target≤current (maintenance goal) and catalog content remain outside this clarification. Current-null/provenance and unavailable numeric forecast follow §§3.4/5.3/5.7; do not ask for a new null policy or substitute A1.
-
-### CF-007 — Learning Step Selection
-
-**Сценарий ученика.** После свободного разговора ученик возвращается к ранее начатой задаче.
-
-**Техническая последовательность (логическая).**
+**Сценарий:** ученик открывает доступную Task в Mini App, не начиная звонок.
 
 ```mermaid
 sequenceDiagram
- participant A as Agent
- participant B as Core
- participant C as PostgreSQL
- rect rgb(235,243,251)
-  Note over A,C: 1. Ученик переходит к Roadmap Practice
-  A->>B: get learning step
-  B->>C: read current roadmap and attempts
- end
- rect rgb(240,248,239)
-  Note over A,C: 2. Выбираем доступную задачу и учебный шаг
-  B->>B: filter prerequisites and choose task
-  B-->>A: task, stage and action
- end
- rect rgb(251,245,235)
-  Note over A,B: 3. Репетитор готовит учебное действие
-  A->>A: generate exercise or conversation content
-  Note over A,B: Selection alone does not start the task
+ participant M as Mini App
+ participant C as Core
+ participant W as Worker
+ participant D as LLM
+ participant P as PostgreSQL
+ M->>C: get Roadmap
+ C->>P: read states and prerequisites
+ C-->>M: ordered tasks and recommended next
+ M->>C: open chosen task with operation ID
+ C->>P: check access; get/create generation intent
+ alt Existing set
+  C-->>M: canonical exercise set
+ else New set
+  C-->>M: pending
+  W->>D: generation input
+  D-->>W: theory + 5 definitions
+  W->>P: validate and persist once
+  M->>C: read task snapshot
+  C-->>M: same canonical set on future opens
  end
 ```
 
-**Проверяемый результат.** Выбор не создаёт искусственный прогресс; отсутствие доступных задач не блокирует обычный разговор.
+No reading/selection/generation declares Task started. Any accessible Task allowed; unavailable dependency returns reason. Voice Lesson independent. Lost response/reload uses same generation identity. No regenerate on pause/error; no old stage/action selector.
 
-**Правила основного пути и отказов.**
+### CF-008 — UI Exercise Execution & Tutor
 
-At Roadmap Practice obtain a fresh Core step: explicit student choice first; then the required automatic successor under §5.5; then latest practiced unfinished Task, other started Tasks, and ordered new Tasks. Use the same prerequisite guard as generation: Grammar Knowledge Known permits the dependent Grammar Topic while Application continues; do not extend Knowledge-only to Vocabulary. Return task/current attempt/stage/action and context; Agent prepares content. An attempt may be prepared idempotently on read, but this does not start the Task. Change Action for recovery or explicit request, not random LLM choice. No task or all completed → Conversation and new-goal discussion, with no automatic CEFR inference. While roadmap is updating, pause Practice, not dialogue. Trial does not select roadmap step.
-
-R-002.4: selecting/reading a step does not transition Identified→In Progress or deactivate K. If an attempt is prepared on read, that is not proof of actual Teaching Action. Agent must report the first action start in CF-008. Fully mastered Roadmap is not a direct CEFR trigger; only Knowledge Status changes drive deterministic CEFR.
-
-### CF-008 — Learning Action & Stage Recovery
-
-**Сценарий ученика.** Ученик отвечает на упражнение, достигает порога и переходит к следующему этапу или задаче применения.
-
-**Техническая последовательность (логическая).**
+**Сценарий:** ученик решает упражнение, просит помощь или откладывает, затем продолжает.
 
 ```mermaid
 sequenceDiagram
- participant A as Agent
- participant B as Core
- participant C as PostgreSQL
- rect rgb(235,243,251)
-  Note over A,C: 1. Ученик фактически начинает целевое действие
-  opt First action in current attempt
-   A->>B: start concrete action with stable ID and source cutoff
-   B->>C: persist In Progress and metric boundary
-   B-->>A: start ACK
-   A->>A: present first action after ACK
-  end
+ participant M as Mini App
+ participant C as Core API
+ participant A as Agent Tutor
+ participant W as Worker
+ participant P as PostgreSQL
+ M->>C: actual start (stable op)
+ C->>P: check entitlement, prerequisite and task
+ opt Contextual help request before answer
+  M->>C: tutor turn scoped to exercise
+  C->>A: context + turn identity
+  A-->>C: response + scoped help evidence
+  C->>P: persist help provenance before response made available
+  C-->>M: tutor reply
  end
- rect rgb(240,248,239)
-  Note over A,C: 2. Ученик выполняет действие, обновляем прогресс
-  A->>B: typed outcome and operation ID
-  B->>C: validate current attempt and lock
-  B->>B: calculate score and transition
+ M->>C: submit answer or explicit unknown (stable op)
+ C->>P: reserve accepted first attempt or practice retry
+ alt Closed or explicit unknown
+  C->>C: deterministic check
+ else Open
+  C->>P: enqueue immutable answer and criteria
+  W->>W: typed LLM verdict then validate
  end
- rect rgb(251,245,235)
-  Note over A,C: 3. Переходим к следующему шагу или закрепляем освоение
-  B->>C: commit result, stage, Known, CEFR and successor if applicable
-  B-->>A: confirmed score and next step
- end
+ C->>P: atomic accepted result / completion / score update
+ C-->>M: canonical feedback and updated snapshot
 ```
 
-**Проверяемый результат.** Повтор Action не удваивает score; recovery сохраняет историю; автоматический переход Grammar не ждёт 80.
-
-**Правила основного пути и отказов.**
-
-Agent enters execution of a concrete ready Teaching Action only in Active: it sends stable teaching_action_started with task/current attempt and immutable source cutoff, waits for Core ACK, then presents the action. Core validates the execution fence and current Task under lock; saves In Progress, deactivates K and initializes the stage (numeric S=50, binary without numeric score). The start ACK is not evidence of delivery, a student answer or progress. Unknown outcome is reconciled with the same operation ID; a conflict reloads the step before presentation. After a crash following ACK, resume the same attempt without awarding progress. Action Result carries its own stable ID, accepted start identity, current stage attempt and source/evidence range; without accepted start no implicit phase transition is allowed. Core commits result, score, recovery/next step, Knowledge Status and CEFR atomically. Wrong corrected with help error, pre-attempt hint neutral, no double count. S≥85 advances; S≤15 creates recovery under §5.6. Mastered requires all stages and 100%; set Known, reset P=0 and record source boundary, recompute CEFR. The required Grammar/Vocabulary successor is returned with priority, reuse and explicit-decline/Mastered guards (§5.5). Repeated operation returns its canonical result; stale attempt requires reload. No P/K reactivation just because the voice session ended.
+Diagram illustrates separate calls; help is optional before or after any checked response. First independent result immutable, assisted pre-answer no independent evidence, progress distinct checked; skip no effect. If async judge, response pending and subsequent current snapshot; retry same operation. On 5 checked Task Completed/P=20/Known, reconcile; no Completion Bonus. Repetition voluntary no duplicate evidence. Use cases §5.6/§10.4 with transactional boundary independent from Lesson.
 
 ### CF-009 — Problem Detection & Task Lifecycle
 
-**Сценарий ученика.** Повторяющаяся ошибка проявляется снова, Саша предлагает задачу; ученик может согласиться или отказаться.
-
-**Техническая последовательность (логическая).**
-
 ```mermaid
 sequenceDiagram
- participant A as Core Worker
- participant B as PostgreSQL
- participant C as Agent
- participant D as Student
- participant E as Core
- rect rgb(235,243,251)
-  Note over A,E: 1. Уточняем состояние знаний после урока
-  A->>B: update eligible P or K and apply status rules
+ participant W as Core Worker
+ participant P as PostgreSQL
+ participant M as Mini App
+ participant C as Core API
+ W->>P: lock student and read Topic / completion boundary
+ W->>W: order and apply eligible topic evidence
+ alt P >= 80
+  W->>P: Not Known; add or reuse current task
+ else P <= 20
+  W->>P: Known; exclude current unfinished task
+ else Intermediate
+  W->>P: retain status or Unknown to Presumed
  end
- rect rgb(240,248,239)
-  Note over B,E: 2. Репетитор предлагает изменить программу при необходимости
-  alt New problem candidate and renewed manifestation
-   C->>E: read candidate problems
-   E-->>C: eligible candidates
-   C->>D: offer task
-  else Explicitly agreed unstarted task confirmed unnecessary
-   C->>E: read applicable exclusion decision
-   C->>D: offer exclusion
-  end
- end
- rect rgb(251,245,235)
-  Note over B,E: 3. Сохраняем согласованное решение ученика
-  D->>C: accept or decline
-  C->>E: confirmed intent and operation ID
-  E->>B: create, restore, exclude or persist decline
- end
+ W->>P: reconcile prerequisites and ordering, preserve history
+ M->>C: read updated Roadmap
+ C->>P: load authoritative projection
+ C-->>M: snapshot
 ```
 
-**Проверяемый результат.** Нет дубликатов; отказ подавляет повторные предложения до инициативы ученика; прямой запрос не требует порога.
-
-**Правила основного пути и отказов.**
-
-After regular Observations, no current Task → update P; P≥80 (existing experimental baseline) sets Not Known and, absent decline, creates candidate. Agent next lesson proposes only if problem manifests again. Acceptance creates/reuses Task (Identified or Reopened), disable P, K=0 for unstarted attempt, normally keep practicing current until explicit switch; the immediate successor priority in §5.5 is the separately agreed exception. Decline records timestamp, suppress proposals until student's initiative. Direct request bypass threshold, map to appropriate existing Topic, if none help in dialogue without fake Topic. For Identified/unstarted Reopened, Observations update K instead of P, evaluate threshold after all lesson evidence; confirmed knowledge → Known, automatic task excluded preserving history, explicitly agreed task retained until student agrees to exclusion. After exclusion by confirmed knowledge P=0. In Progress → neither P nor K, only Action Results drive stage/progress. Restore unfinished retains appropriate state/progress; reopen Mastered resets full plan attempts and starts K=0 before actual start. Exclusion preserves history/progress, not Mastered. Wrong Problem Type exclude old and create/reuse correct without copying progress; exact automatic evidence-based correction guards TBD, not free LLM decision. CR-006 auto transition is an exception to ordinary detection, with stable uniqueness, explicit-decline precedence, preserved progress and no automatic restart of a Mastered successor (§5.5). No separate proposal entity or independent problem record beyond score identity. Source-time/revision checks prevent old observations affecting new phase. See §5.3–5.4.
+No consent/proposal gate. P updates during In Progress too. New Task ID and set on recurrence after Completed/knowledge-based exclusion. Threshold after all observations, not each one. Goal-based exclusion/restore distinction. Source order prevents stale evidence from crossing the completion reset.
 
 ### CF-010 — Learning Goal & Roadmap Update
 
@@ -1663,10 +1486,7 @@ sequenceDiagram
 **Проверяемый результат.** Старые задачи не пересоздаются автоматически; обычный разговор возможен, пока программа обновляется.
 
 **Правила основного пути и отказов.**
-
-Substantive new goal creates new current record/history; parameters update existing. Mark roadmap not ready/updating and reconcile with new desired set via CF-006. Keep relevant existing IDs/progress, protect explicitly agreed Tasks, exclude no longer necessary, restore appropriate unfinished, do not resurrect mastered automatically. Wrong-type/declined task guard TBD. While generation pending allow Conversation, suspend planned practice. Commit only if goal revision still current; no stale overwrite. Deadline/schedule changes forecast only. CEFR reassessment updates forecast, not full generation by itself. Delivery policy for revised PDF outside initial purchase TBD, don't send every minor change by default without decision.
-
-R-002/R-003: include required Unknown/Presumed Not Known/Not Known in regenerated desired set; preserve current Knowledge Status and applicable metric phases for unchanged tasks. Never reinitialize Known from newly calculated CEFR. New unstarted tasks start K=0; restored started tasks keep existing progress. CEFR computed from full Core catalog, independent of goal selection. Current level alone is not a reason to clear lower-level gaps.
+Substantive new goal creates new current record/history; parameters update existing. Mark roadmap updating and reconcile by CF-006; preserve relevant IDs/progress, exclude only no longer necessary (problem-driven confirmed gaps retained), restore appropriate unfinished goal-excluded Tasks without resetting. New confirmed problems after Completed/knowledge-based Excluded generate new Tasks. Never reinitialize Known from changed CEFR/goal. Schedule/deadline only update forecast.
 
 ### CF-011 — Subscription Purchase
 
@@ -1806,7 +1626,7 @@ sequenceDiagram
 
 **Правила основного пути и отказов.**
 
-On lesson create schedule −24h/−5m reminders, skip elapsed; reschedule/cancel invalidates old by revision; dispatch revalidate status/time/entitlement. Core deterministic templates, Agent dialog payload durable; one in-flight per chat, relative dialog order preserved, urgent reminders may overtake. Telegram acceptance != read; receipt to Agent; text MVP (TG-06) sends once and records unknown without automatic resend. Outside this scope D1 retries the same payload with a bound and a risk of duplicates. Roadmap summary + full deterministic PDF, stable artifact, grouped accepted delivery prerequisite purchase. Persist relevant delivered service message into Agent history without LLM. Failure doesn't roll back business fact; retry independent. Notification/receipt IDs stable, no regenerated responses. Exact storage/retry/group semantics TBD.
+On lesson create schedule −24h/−5m reminders, skip elapsed; reschedule/cancel invalidates old by revision; dispatch revalidate status/time/entitlement. Core deterministic templates, Agent dialog payload durable; one in-flight per chat, relative dialog order preserved, urgent reminders may overtake. Telegram acceptance != read; receipt to Agent; D1 retry unknown bounded same payload, duplicate possible. Roadmap summary + full deterministic PDF, stable artifact, grouped accepted delivery prerequisite purchase. Persist relevant delivered service message into Agent history without LLM. Failure doesn't roll back business fact; retry independent. Notification/receipt IDs stable, no regenerated responses. Exact storage/retry/group semantics TBD.
 
 ### CF-015 — Student Data Deletion
 
@@ -1855,30 +1675,28 @@ OpenAPI in Git; typed requests/results, versioning, UTC timestamps, request/oper
 
 | Direction | Logical operation | Input → output / invariant |
 |---|---|---|
-| Agent→Core | get_student_context | student_id → computed profile/goal/status/CEFR/roadmap/schedule/access/candidates |
+| Agent→Core | get_student_context | student_id → profile/goal/lifecycle, per-skill reference, nullable/preliminary Assessment, roadmap/schedule/access/relevant Topics |
 | Agent→Core | update_student / update_goal | typed fields, student_id, operation_id → confirmed value/revision |
 | Agent→Core | schedule_trial | starts_at + timezone/duration, student_id, operation_id → confirmed Lesson; no slot_id |
 | Agent→Core | reschedule/cancel_lesson | lesson_id, time or reason, operation_id → confirmed state |
 | Agent→Core | set_regular_schedule | student_id, recurrence, operation_id → confirmed schedule and nearest eligible lesson if any |
 | Agent→Core | get_lesson_context | lesson_id → ownership/type/timing/goal/permissions/learning context |
-| Agent→Core | get_learning_step | lesson/student, optional explicit request → typed current Task/stage/action or no step |
-| Agent→Core | teaching_action_started | operation_id, lesson_id, conversation_id, task_id, task_attempt_no, stage_attempt_id, source_after_sequence_no + runtime fence → durable entry into the concrete action, In Progress/K off and ACK before presentation (§10.4) |
-| Agent→Core | record_action_result | operation_id, lesson_id, task/current attempt, stage_attempt_id, accepted start_operation_id, outcome, source/evidence range + runtime fence → confirmed score/transition/next step |
-| Agent→Core | accept/decline_problem, request_task | student/lesson/topic/problem, operation_id, explicit intent → confirmed lifecycle/result |
-| Agent→Core | agree/decline_task_exclusion (logical) | student/task/operation ID + explicit intent → confirmed state; relevant for explicitly agreed unstarted Task with Known; exact operation and proposal state TBD |
+| Agent→Core | get_tutor_context | trusted student/task/exercise identity → scoped Theory, prompt, answer/results, feedback, help context and relevant learning state; no arbitrary foreign student access |
+| Agent→Core | record_tutor_help (logical SHOULD) | stable operation ID, scope and source of delivered/available help, material disclosure classification, trusted runtime fence when sync → canonical provenance; not an exercise result or score |
 | Agent→Core | lesson_started | operation_id, lesson/session/conversation, connection_epoch + runtime fence → Core started_at committed once after the current barrier, ACK before timer/greeting |
 | Agent→Core | register/renew/release_execution_fence | trusted student/execution identity, monotonic execution_epoch, confirmed claim lease boundary, stable operation ID → canonical fence acknowledgement (§10.3) |
 | Agent→Core | lesson_results | immutable result envelope with end_stage/required_stages_completed/farewell_delivered → durable acceptance; authenticated background delivery, not an active runtime mutation (§10.1) |
 | Agent→Core | get_operation_result | scope+operation_id → prior canonical result or unknown/not found per contract |
 | Core→Agent | text_turn | request_id, student_id, ordered frozen message batch → turn ID, ordered responses, status |
+| Core→Agent | contextual_tutor_turn (logical SHOULD) | stable request_id, student/task/exercise scope, ordered learner messages and canonical context → scoped responses and help provenance, same Sasha/memory, admission fence |
 | Core→Agent | delivery_ack / service_message | stable message/delivery ID, outcome, external ID, content where relevant → idempotent receipt/history event |
 | Core→Agent | prepare_voice_session | request_id, student/lesson/type and current connection binding → reservation/session/conversation/workflow/room; ready/start control bound to voice_session_id + connection_epoch |
 | Core→Agent | end_voice_session | operation_id, session_id, reason → durable stop intent ack |
 | Core→Agent | get_voice_session | session ID scoped → technical readiness/status/termination |
-| Core→Agent | get_conversation_history | conversation ID + immutable cutoff/range + pagination → committed transcript with stable message IDs/sequence, source occurred_at, roles, workflow stage and available interruption/playout/STT facts; missing facts stay unknown (§10.4) |
+| Core→Agent | get_conversation_history | conversation ID + immutable cutoff/range + pagination → committed transcript with stable message IDs/sequence, source occurred_at, roles, workflow stage and available interruption/playout/STT and reliable speech/pause timing or scoped audio reference; missing facts stay unknown (§10.4) |
 | Core→Agent | delete_student_data | stable deletion operation, student_id → durable ack then verified completion; exact protocol TBD |
 
-**Analytical boundaries:** RunObservations and RunInitialAssessment are separate typed functions (§5.2), not mutation APIs for a model. Core loads trusted source facts and applies validated results. Student Context separates diagnostic reference, nullable Current CEFR and provenance. Selection is not start; start/result/phase semantics are fixed in §10.4. W3C tracing uses trusted headers (§13.3), not a new business JSON field for every trace.
+**Analytical boundaries:** RunTopicObservations, RunInitialAssessment, RunVoiceAssessment, GenerateExerciseSet and EvaluateOpenAnswer are typed Learning functions (§5), not mutation APIs for a model. Core loads trusted source facts and applies validated results. Student Context separates initial diagnostic references from current computed scores. UI start, result and voice evidence semantics §10.4. W3C tracing uses trusted headers (§13.3), not a new business JSON field for every trace.
 
 ### 10.0. Public Mini App contracts
 
@@ -1890,6 +1708,24 @@ OpenAPI in Git; typed requests/results, versioning, UTC timestamps, request/oper
 | `POST /lessons/{id}/end` | Authorized lesson-scoped durable intent; canonical intent persisted before `202`; block Join/Resume/Ready/start and finish independently of browser; session ref is diagnostic |
 
 Telegram initData is checked on every public request; client student IDs, trace IDs or execution rights are not trusted. End freshness policy must preserve the ability to finish an already started lesson. Exact TTL/skew/header/error wire forms remain implementation/security verification within the approved contract. Repeated End and a new client after reload reconcile with canonical Stop Intent/current Snapshot instead of creating parallel stopping operations. Terminal Lesson never reactivates. Timer Snapshot projects Agent elapsed/running/as_of with freshness binding; Core does not run a second teaching timer. Frontend telemetry ingress remains a separate technical boundary under SP-03, not a fifth lesson operation.
+
+### 10.0.1. Public Learning APIs (logical names/routes SHOULD)
+
+All calls authenticate Telegram initData + server-resolved student; verify ownership, paid period for exercise execution/Tutor, and current task readiness where applicable. Issued initial Roadmap remains available independent of purchase. Do not mix voice readiness/session identity with UI exercise identity. Exact HTTP status codes, schema and route naming to be frozen with SP-03. Existing voice endpoints above unchanged.
+
+| Operation | Input → output / invariant |
+|---|---|
+| GET /learning/roadmap | current goal, ordered tasks with reason/status/progress, availability/blocked prerequisite IDs, recommended next, history/readiness/forecast; read-only |
+| GET /learning/assessment | per-skill Voice Score, Bonus, final score, Overall/CEFR, nullable/preliminary flags; no fabricated numbers |
+| GET /learning/tasks/{id} | task snapshot, stable set if ready, theory, help state, exercise projection and permitted feedback; read-only, no generation as GET side effect |
+| POST /learning/tasks/{id}/open | operation_id, paid access/availability; ensure canonical generation intent, return ready set or pending/failure; does not start Task |
+| POST /learning/tasks/{id}/exercises/{exercise_id}/start | explicit actual practice, stable operation_id; Task start once, no checked progress |
+| POST /learning/tasks/{id}/exercises/{exercise_id}/submit | operation_id + typed answer or explicit_unknown, attempt semantics derived/validated in Core; canonical result, feedback, progress/status and current assessment or pending |
+| GET /learning/operations/{id} | scoped committed/pending/failed outcome for recovery, no mutation |
+| POST /learning/tasks/{id}/tutor/turn | stable request_id + optional exercise scope, learner message(s) → Agent response/operation status; Core tracks material help provenance before making help visible; not checked result |
+| GET /learning/tasks/{id}/tutor/history | own scoped context/history via Agent; not a new Core conversation store |
+
+A new correct answer after feedback is repetition, not a new independent result. Intentional practice of completed/excluded historical exercises is read/practice only, no progress/bonus effects; exact availability within paid access/UI rules coordinated with SP-03. User can pause/back without mutation. Pending open-submit/grade recovery returns same identity. Never expose private answer key before appropriate feedback/help. Contract fields above logical, not independently approved API wire freeze.
 
 ### 10.1. Lesson Finalization Contract (P0-003)
 
@@ -1911,7 +1747,7 @@ Agent предоставляет immutable LessonResults: `result_id`, `lesson_i
 
 Agent прекращает media/execution, flushes committed history и в своей локальной транзакции сохраняет terminal Conversation/workflow, immutable cutoff и три независимых job: extract_personal_memory, generate_conversation_summary, deliver_lesson_results. Recoverable disconnect не запускает terminal jobs. Admission освобождается после фактической остановки и отзыва runtime fence, не после assessment. Final-result delivery выполняется background job с обычной s2s auth, scoped immutable result identity и идемпотентностью; **действующий runtime fence уже завершённого worker для этой доставки не требуется**. Это не разрешение выполнять новые пользовательские mutations от stale runtime.
 
-Core принимает результат надёжно один раз, проверяет lesson/conversation/source binding и классификацию, сохраняет terminal outcome и ставит анализ/материализацию независимо. Анализ не задерживает release, следующую Telegram-реплику или следующий Lesson. Trial запускает только Initial Assessment, Regular — только Observations. Неполная история явно помечается, источник остаётся immutable; нет Agent-generated authoritative assessment и отдельного record_observation пути.
+Core принимает результат надёжно один раз, проверяет lesson/conversation/source binding и классификацию, сохраняет terminal outcome и ставит анализ/материализацию независимо. Анализ не задерживает release, следующую Telegram-реплику или следующий Lesson. Trial запускает Initial Topic Findings + Voice Assessment, Regular — Topic Observations + Voice Assessment. Неполная история явно помечается, источник остаётся immutable; нет Agent-generated authoritative assessment и отдельного record_observation пути.
 
 ```mermaid
 sequenceDiagram
@@ -1930,26 +1766,24 @@ sequenceDiagram
  C->>C: classify and persist outcome with durable follow-up
  C-->>A: durable result acknowledgement
  W->>A: fetch immutable transcript range
- W->>W: Initial Assessment or Observations
+ W->>W: Topic analysis + Voice Assessment
 ```
 
-### 10.2. SP-01 change register
+### 10.2. Cross-specification change register
 
-| SP-01 area | Compatibility update required |
+SP-01 v3.0, SP-03 v2.0 and SP-04 v1.2 are aligned with the following logical contracts. Exact wire DTOs and integration tests remain to be implemented and verified.
+
+| Area | Compatibility update required |
 |---|---|
-| §5.4 Trial workflow | CR-003 five stages, 20/15, roadmap irrespective purchase, no mandatory schedule discussion or repeated Trial due insufficiency |
-| EF-001 text | ordered batch input, frozen request identity, silence while voice, next turn may precede delivery ack; guard confirmed onboarding facts |
-| EF-002 booking | no slot catalog/slot_id; typed free Trial start, fixed recurring Regular only |
-| EF-003 initialization | Media First; current session + Core connection_epoch, Client/Agent Ready, barrier → lesson_started → Core started_at/ACK before timers/greeting; recovery re-arms without new start |
-| EF-004 tools | Concrete Teaching Action start before presentation with Core ACK/source cutoff; accepted start required by Action Result; runtime execution fence on mutations; Core owns progress/CEFR |
-| EF-005 finalization | Lesson-scoped durable Stop Intent/202/Snapshot; pre-start End Cancelled, startup failure Interrupted; Core start truth, runtime end_stage/required_stages_completed/farewell_delivered, independent final result delivery after fence release |
-| EF-006 continuity | after voice release, pending assessment/roadmap visible, no wait; updated Student Context |
-| §12.2 API | remove/replace get_available_slots and record_observation, update typed contracts/operation keys |
-| §8/11 deletion | coordinated stop/purge, Mem0 fencing, provider/backup policy |
-| §13 testing | align with R-005 hybrid Judge + deterministic validation, component/system evaluations, shared harness, reports with IDs; verify new business contracts, cross-channel races, early Trial, regular practice recovery |
-| §2/6/10–13 Observability | R-006 common OTel/OpenObserve/Langfuse, structured JSON stdout, trace propagation and job links, protected payloads, retention/access, AGENTS.md diagnostics; deferred observability tasks per INFRA-Q06 B |
+| SP-01 Trial workflow | CR-003 five stages, 20/15, Roadmap irrespective purchase; no mandatory sales pitch/repeated Trial due insufficient data; return immutable history and available timing evidence |
+| SP-01 Regular | Conversation → Wrap-up; no Roadmap Practice/Teaching Action start or stage transitions; voice history/available media provenance for topic and rubric analysis |
+| SP-01 context/tools | Student Context uses current Skill/Overall and local knowledge; remove old step, stage/action/result, accept/decline problem/exclusion commands; add scoped UI Tutor context + help provenance contract |
+| SP-01 Telegram/Agent admission | Preserve frozen ordered batch, voice priority, response delivery receipts, one interactive execution; shared persona and memory for Tutor |
+| SP-01 voice reliability | Retain Media First, connection_epoch readiness/start ACK, execution fence, lesson-scoped durable End, independent finalization jobs and immutable source |
+| SP-03 | Existing voice snapshot/join/ready/end unchanged; paid UI Roadmap, assessment, 5 exercises, Theory, feedback and tutor; stable operation recovery; null/preliminary and blocked task states, no answer-key leaks |
+| SP-04 | New contracts, calculations, source-order races, independence/idempotency/reconciliation, grading/content/Voice Rubric evaluations, retain infrastructure and unaffected voice/Telegram/payment cases |
 
-Do not rewrite SP-01 SDK, memory or runtime decisions not affected by these changes. SP-01 §11.1 admission, §11.2 idempotency, §10.5 finalization and ADR-010 harness remain binding unless explicitly revised.
+The compatibility register is not authorization to change previously agreed voice security, SDK/media or billing mechanics. Exact routes/API/SDK verification remain open.
 
 ### 10.3. Runtime Execution Fence — получатель Core проверяет право исполнителя
 
@@ -1965,21 +1799,15 @@ Register/renew/release выполняются существующими API/run
 
 `connection_epoch` Lesson защищает readiness текущего подключения, а `execution_epoch` — серверного worker. Их нельзя использовать взаимозаменяемо. `lesson_started` и синхронные tools проверяют оба применимых scope. Idempotent LessonResults, delivery receipts и другие отдельные durable source-bound jobs авторизуются своим сервисным/предметным контрактом, а не требуют вечного активного lease прежнего runtime.
 
-### 10.4. Teaching Action Start и источник границ фаз
+### 10.4. UI exercise provenance and authoritative source ordering
 
-**Минимальный Start Request:** `operation_id`, `lesson_id`, `conversation_id`, `task_id`, `task_attempt_no`, `stage_attempt_id`, `source_after_sequence_no`; отдельно trusted runtime fence. Последнее поле — stable cutoff committed history непосредственно перед первым действием текущей попытки, а не вычисленное LLM время. Agent сохраняет operation ID и payload до вызова, как для других Core mutations.
+The previous Teaching Action Start protocol (lesson-scoped start with stage attempt and P/K/S cutoff) is SUPERSEDED for learning. Voice history still requires reliable source sequence and immutable cutoff; runtime fence and readiness continue for voice mutations.
 
-**Порядок:** get_learning_step → подготовить конкретное действие → в Active войти в его исполнение через Start → дождаться Core ACK → немедленно предъявить первое действие. Подготовка контента/selection/read не запускают Task; нельзя заранее отправлять Start из очереди, Connecting или неактивного урока. Это точка атомарного входа в исполнение готового Action, а не измерение DSP first-audio.
+**UI operations:** explicit start distinct from read/open; operation identity retained before mutation, actual exercise start fact is idempotently persisted. Result scope student+task+exercise; Core validates current ownership, paid access, prerequisite, generation version, accepted attempt and independence facts. Immutable first independent result separate from checked fact; checking another response or repetition doesn't create another distinct result. Protected expected answer/criteria loaded server side. Async open evaluation bound to the exact accepted answer and criteria. Never hold transaction over LLM. Under Student lock revalidate before commit, so concurrent completion/exclusion/entitlement changes cannot double-increment or resurrect. Already committed operation reconciles even after access/Task state changes; new effect must be legitimate. Record help facts by exact task/exercise/source delivery, first wrong cannot be replaced by assisted correction. No Lesson ID, Voice Session or readiness precondition for exercise operation.
 
-Core под lock проверяет execution fence, активный Lesson с текущей readiness без Stop Intent, текущую Task/attempt, отсутствие exclusion/conflict и валидность source binding. В одной транзакции сохраняет принятый start, `first_action_started_at`, source cutoff, In Progress/K off и начальный stage (numeric S=50, binary без score), canonical outcome. До ACK Agent не предъявляет действие. ACK не отменяет пришедший End или потерю readiness: runtime предъявляет действие только пока остаётся Active. Если Knowledge Confirmation успела исключить Task первой, Start конфликтует и Agent перечитывает step; если Start принят первым, анализ видит In Progress и не начисляет K. Unknown outcome → lookup/retry того же operation ID, без нового старта и предъявления неподтверждённого действия.
+**History/source contract:** Agent exports committed messages with message_id, conversation_id, monotonic sequence_no within Conversation, roles, workflow stage, original occurred_at, actual available interruption/playout/STT and audio/timing evidence, missing remains unknown. Technical reconnect doesn't reset Conversation order; no gapless requirement. Source time != callback delivery time or paused lesson timer. No timing inference from clean transcript for Fluency. Preserve reliable ordering across lessons based on business/source chronology; verify mapping across services in SPIKE-004.
 
-ACK не является доказательством delivery, ответа ученика или прогресса. При crash после ACK попытка остаётся начатой с нулевым новым прогрессом; обычное resume продолжает её, не начисляет успех и не создаёт новую попытку. Следующие действия этой попытки используют тот же accepted start; не нужен новый phase-start на каждую реплику.
-
-Action Result имеет собственный stable operation ID, task/current attempt, current stage attempt, ссылку на accepted `start_operation_id` и фактические evidence IDs/`source_to_sequence_no`. Core не применяет новый результат без принятого Start; после recovery подтверждённый старый исход сверяется идемпотентно. Завершение Mastered сохраняет boundary по фактическому source range результата; старые реплики не становятся evidence новой P-фазы.
-
-**History/source contract:** Agent экспортирует committed сообщения с message_id, conversation_id, sequence_no с монотонным порядком в рамках Conversation, role, workflow stage, исходным `occurred_at` и фактически доступными interruption/playout/STT признаками. Перезапуск Voice Session не сбрасывает порядок Conversation; gapless-нумерация не требуется. Source time не равен моменту прихода callback/анализа и не равен паузируемому учебному таймеру. Пары tool call/result и ссылки Action Result сохраняют происхождение; технически недоступный признак остаётся unknown.
-
-Core проверяет источник до начисления P/K: актуальная Task phase и её границы, тот же accepted attempt, immutable cutoff, порядок внутри Conversation и хронология Lesson. Источник старого анализа и момент фактического изменения фазы хранятся раздельно в существующих records; поздний анализ не может назначить свою delivery time временем реплики или перенести старый источник через reopen/exclude/Mastered. Недоказуемая принадлежность evidence к фазе приводит к пропуску с причиной, а не к начислению в текущую фазу по умолчанию. Physical metadata fields, SDK extraction и clock mapping проверяются CORE-SPIKE-004/ARCH-SPIKE-003; новая накопительная метрика, таблица или второй history pipeline не вводятся.
+**Completion boundary:** fifth checked result commits Task Completed + P=20/Known under Student lock, store server authoritative completion event time and identity. During topic evidence apply skip observations from before that reset, even if analysed later; if lesson spans reset use only eligible newer source episodes. If order cannot be established reliably, skip topic observation with reason, not apply stale evidence. Voice Criterion EMA unaffected by topic reset; chronological per-student lesson order and one accepted analysis. No second history pipeline or event-sourcing framework. Exact event clock correlation/precision, dedup and source cutoff fields SHOULD be verified, not trusted to LLM or client time.
 
 <a id="section-11"></a>
 ## 11. Reliability, Security & Deletion
@@ -2021,17 +1849,17 @@ Lease — временное право исполнителя на работу
 ```mermaid
 sequenceDiagram
  participant W as Analysis Worker
- participant A as Agent
+ participant M as Mini App
  participant C as Core
- W->>A: fetch transcript of lesson N
- A->>C: next lesson action result
- C->>C: commit newer progress
- W->>W: extract evidence from N
- W->>C: apply validated analysis
- C->>C: revalidate affected facts, preserve newer progress
+ W->>W: fetch and classify lesson N
+ M->>C: submit final exercise
+ C->>C: commit completion & P=20 boundary
+ W->>C: apply validated lesson N
+ C->>C: validate topic source vs reset; preserve newer facts
+ C->>C: ordered Voice EMA; recompute scores & roadmap
 ```
 
-Хронологическое применение Observations одного ученика не требует остановить новые уроки. После загрузки Task/attempt под lock Core применяет MT-Q04 и общий source contract §10.4: accepted Start выключает K до предъявления упражнения; In Progress не получает P/K; после Mastered/exclude/reopen старые реплики не начисляются в новую фазу. Сравниваются source sequence/range, факты переходов и доверенная хронология, не время доставки анализа. Неподтверждённая принадлежность фазе означает skip с причиной. Stage Score не пересчитывается задним числом, Trial initialization не повторяется поверх нового прогресса. Это детализация существующей надёжности, не новый образовательный показатель.
+Use per-student ordering for accepted lesson analyses, without stopping new lessons. Individual LLM requests may run concurrently, but apply each valid analysis chronologically once (wait earlier pending or mark terminal failure per existing policy, no stale replay after later accepted analysis). Under Student lock re-read Topic, completion boundary and task state; filter pre-reset observations, update P once in source order then thresholds. A voice lesson may span UI completion; compare source occurrence vs durable boundary, not job arrival time. Topic reset does not skip Voice Assessment; criterion scores update using chronological lesson source. No double application by retry, no repeated Trial initialization over newer progress. Serialize UI result/help and completion/exclusion effects under same Student locking discipline; no transaction spans remote judge. Keep frozen content and confirmed checked outcomes even if generation/judge fails or task becomes unavailable; uncommitted results require current guard before new effect. Precise clocks/same-time and pending result recovery are integration verification, not new scoring semantics.
 
 ### 11.4. Обработка отказов и защита данных
 
@@ -2046,9 +1874,9 @@ Core uses durable queue for all required async tasks, no cron scanning as primar
 | finalization job duplicate | same result_id/cutoff, one accepted Core application |
 | LLM invalid schema/IDs | reject, retry bounded, no partial score mutation |
 | lesson N analysis delayed | N+1 may start, apply analyses chronologically or skip terminal failed N; no stale replay |
-| sync progress during analysis | revalidate only affected facts; do not undo newer stage progress, update inactive K/P or add evidence from previous metric phase |
+| sync progress during analysis | revalidate only affected facts; do not undo newer checked progress or apply pre-completion topic evidence after reset; ordered independent Voice EMA |
 | schedule/renewal jobs race | one nearest occurrence, one pending renewal per period |
-| delivery timeout | Text MVP (TG-06) records unknown without resend. Otherwise D1 retries the same payload with possible duplicates |
+| delivery timeout | D1 retry same payload, possible duplicate external message |
 | deletion during jobs | fence, stop/drain, no stale write or reactivation |
 
 Security: private internal network, service authentication/least-privilege DB roles, secrets env/config secret store, TLS/transport requirements TBD deployment, verified Telegram initData/webhooks/payment callbacks, user ownership authorization, room tokens scoped to lesson/participant, no trusting model-supplied authorization or client IDs. Log redaction, minimize transcript exposure, trace access control, no raw secrets. Deletion covers Core/Agent/PDF/Mem0 and approved OpenObserve/Langfuse telemetry handling (§13.9); backup and provider retention/financial exceptions explicitly TBD; non-resurrection test before production. No claim data fully deleted until applicable verified steps; final user-facing notification policy must accurately reflect remaining retention.
@@ -2070,32 +1898,38 @@ flowchart LR
  U --> L[Thin LLM client]
 ```
 
-### CORE-ADR-101. Границы модулей и входы Core
-
-У Agent общий приватный HTTPS-вход с проверкой Bearer. Health доступен отдельно без токена Agent. Без настроек HTTPS запускается только health, при неполной конфигурации запуск прерывается.
-
-Для текстового пилота [TG-06](https://app.notion.com/p/433045c3d57681caad8af31eca1069e6) оба сервиса передают исходный X-Correlation-ID, проверяют принадлежность данных независимо от сервисного токена и не логируют секреты и тела сообщений. Модель не задаёт идентификаторы доступа. Ключи запросов и операций уникальны в пределах инициатора и вида операции. Если request_id недоступен, получатель назначает технический ID попытки для ошибки. Вызовы требуют конечного тайм-аута. Значения тайм-аутов, лимитов размера и частоты согласуются до настройки соответствующего сервиса.
-
-TG-08 определяет транспорт Telegram. Для webhook нужен отдельный маршрут со своей проверкой подлинности. Для `/start` регистрация получает независимо проверенный идентификатор отправителя.
-
-До утверждения Goal Map категория `fixture-category` используется только в тестах. TG-13 добавляет `updateGoal` и `getOperationResult` в ту же группу Agent, что и `getStudentContext`. Цель и результат операции сохраняются атомарно по [контракту Core](../core/api/openapi/text-v1.yaml). Вызовы внешних сервисов внутри транзакции запрещены.
-
 ### Выбранные технологии и организация кода
 
-MUST Go idiomatic modular monolith, pgx + sqlc + Goose, Chi + oapi-codegen, River contingent on spike, thin LLM Client, API/Worker same source, slog + OpenTelemetry + OpenObserve + Langfuse (R-006). Prompts/versioned catalogs in Git; typed LLM structured output and schema validation; no generic AI orchestration framework in Core. OpenRouter was proposed, exact provider/config TBD. Python Agent stack remains SP-01, TypeScript Mini App. Local compose PostgreSQL+pgvector and LiveKit from SP-01 F01; Core configuration/migrations/health/readiness integrate; target deployment unified Docker Compose including observability; separate implementation tasks after main functionality (INFRA-Q06 B), exact sizing/config TBD.
+MUST Go idiomatic modular monolith, pgx + sqlc + Goose, Chi + oapi-codegen, River contingent on spike, thin LLM Client, API/Worker same source, slog + OpenTelemetry + OpenObserve + Langfuse (R-006). Prompts/versioned catalogs in Git; typed LLM structured output and schema validation; no generic AI orchestration framework in Core. OpenRouter was proposed, exact provider/config TBD. Python Agent stack remains SP-01, TypeScript Mini App. Local compose PostgreSQL+pgvector and LiveKit from SP-01 F01; Core configuration/migrations/health/readiness integrate; target deployment unified Docker Compose including observability; separate implementation tasks after main functionality (INFRA-Q06 B), exact sizing/config TBD. Example organization SHOULD:
 
-Future modules include lessons, learning (catalog, analysis, roadmap, execution), billing, Telegram and notifications. Keep queue, LLM and observability infrastructure shared.
+```text
+core/
+  cmd/api/
+  cmd/worker/
+  internal/students/
+  internal/lessons/
+  internal/learning/{catalog,analysis,roadmap,execution}/
+  internal/billing/
+  internal/telegram/
+  internal/notifications/
+  internal/platform/{db,queue,llm,auth,observability}/
+  api/openapi/
+  migrations/
+  catalogs/
+  prompts/
+  tests/
+```
 
 Avoid artificial abstraction layers and package cycles; domain rules testable without network; use cases orchestrate tx, adapters isolate external calls. Generated sqlc and API types not domain authority; stable contracts checked in CI. No universal repository or dependency injection framework required. Deployment one API process and Worker process scalable independently, same codebase/config version; migrations before serving, graceful drain, health checks distinguish dependencies; scaling must preserve concurrency invariants. Suggested sequencing: infrastructure/catalog/model → student/lesson/telegram reliable paths → Agent contracts → learning execution/analysis/roadmap → delivery and scheduling → founder payment integration → end-to-end harness; exact implementation backlog separate, not created here. Dedicated Unified Observability integration/verification tasks follow main implementation per INFRA-Q06 B; security/payload policy verified before enabling production capture. R-005 test/evaluation requirements remain part of functional work.
 
 <a id="section-13"></a>
 ## 13. Observability, Testing & Spikes
 
-**Решения:** CORE-ADR-098–100, R-005, R-006.1–006.7; SP-01 v2.1 §13, ADR-010. Раздел описывает итоговый общий стандарт для Core и Agent Service. SP-01 будет приведён в соответствие отдельной редакцией; в рамках SP-02 его файл не изменяется. Observability (наблюдаемость кода и исполнения) не следует путать с Observations (педагогический анализ регулярного урока).
+**Решения:** CORE-ADR-098–100, R-005, R-006.1–006.7; SP-01 v3.0 §13, ADR-010. Раздел описывает итоговый общий стандарт для Core и Agent Service, синхронизированный на уровне спецификаций. Observability (наблюдаемость кода и исполнения) не следует путать с Observations (педагогический анализ регулярного урока).
 
 ### 13.1. Зачем нужна единая наблюдаемость
 
-Представьте, что Саша неожиданно вернулся к ранее завершённой теме. Причина может быть в классификации LLM, применении старого анализа, выборе Task или ошибке сохранения Action Result. Финальная реплика не объясняет, что произошло. Нужно связать входные данные, решение и подтверждённую запись. Разработчик или coding-агент должен найти причину по существующим данным, без необходимости сначала добавить временные print/log statements и заново провести урок.
+Представьте, что Саша неожиданно вернулся к ранее завершённой теме. Причина может быть в классификации LLM, применении старого анализа, выборе Task или ошибке сохранения Exercise Result. Финальная реплика не объясняет, что произошло. Нужно связать входные данные, решение и подтверждённую запись. Разработчик или coding-агент должен найти причину по существующим данным, без необходимости сначала добавить временные print/log statements и заново провести урок.
 
 ```mermaid
 flowchart LR
@@ -2169,7 +2003,7 @@ Trace — цепочка причинно связанных шагов одно
 | Voice Turn | Отдельный Trace на обработку реплики/логическое исполнение; LLM и tool calls — дочерние spans |
 | Lesson finalization | Отдельный Trace terminal операции |
 | Initial Assessment / Observations / Roadmap Job | Отдельный Trace на каждую попытку фонового задания |
-| Stage Score update, SQL, отдельный LLM request внутри use case | Дочерние Spans, не новый Trace |
+| Problem Score / Criterion Voice Score / Exercise Result update, SQL, отдельный LLM request внутри use case | Дочерние Spans, не новый Trace |
 
 Урок не один открытый Trace на 30–60 минут. Он бизнес-объект, история которого состоит из множества технических исполнений. Не удерживать активный span в памяти во время ожидания Job/debounce/reconnect. Уже завершённые spans экспортируются независимо от окончания урока. Для voice turn точная привязка STT committed turn / first audio / interruptions к SDK hooks — TBD, не предполагать неподтверждённые SDK возможности.
 
@@ -2238,7 +2072,7 @@ flowchart TD
  E -. span link .-> D[Trace: delivery attempt]
 ```
 
-Regular Lesson: admission, voice initialization, каждый voice turn, finalization и analysis имеют отдельные Trace IDs с общим lesson_id. LiveKit dispatch передаёт только необходимый технический контекст, не transcript или профиль; точный propagation механизм проверяется. Reconnect может создавать новый технический trace/session без смены Lesson ID. Внутри turn LLM generation, Core Action Result и Stage Score update причинно связаны. Долгий lesson_id — корреляция, не Span, который нужно держать открытым весь звонок.
+Regular Lesson: admission, voice initialization, каждый voice turn, finalization и analysis имеют отдельные Trace IDs с общим lesson_id. LiveKit dispatch передаёт только необходимый технический контекст, не transcript или профиль; точный propagation механизм проверяется. Reconnect может создавать новый технический trace/session без смены Lesson ID. Внутри turn LLM generation и Core tools причинно связаны; postlesson Topic/Voice updates имеют собственный job Trace, а UI result — отдельную correlated execution. Долгий lesson_id — корреляция, не Span, который нужно держать открытым весь звонок.
 
 ```mermaid
 flowchart LR
@@ -2250,7 +2084,7 @@ flowchart LR
  E -. span link .-> O[Observations job trace]
 ```
 
-Observations: один trace попытки job включает загрузку immutable transcript, построение input, фактические LLM generations (каждая retry отдельно), validation, выбор фазы и применение метрик, Knowledge Status, reconciliation, CEFR и commit. Для разных способностей применяются разные активные метрики; не означает расчёт P и K одновременно для одной комбинации. Initial Assessment использует собственные spans и контракт.
+Topic Observations / Voice Assessment: один trace попытки job включает immutable transcript, доступные timing/audio references, input, LLM generations (retry отдельные), validation, source-bound application of Problem Score and criterion EMA, Knowledge Status, reconciliation, Skill/Overall/CEFR and commit. Exercise content and open grading jobs each have their own trace and links to intake, with task_id/exercise_id and operation identity.
 
 ```mermaid
 flowchart TD
@@ -2260,10 +2094,11 @@ flowchart TD
  A --> V[observations.validate]
  A --> P[learning.apply_observations]
  P --> K[knowledge_lifecycle.resolve]
- P --> S[problem or knowledge score update]
+ P --> S[problem score update with source boundary]
+ P --> VQ[criterion voice score update]
  P --> U[knowledge_status.update]
  P --> R[roadmap.reconcile]
- P --> C[cefr.calculate]
+ P --> C[skill overall and cefr calculate]
  P --> D[database.commit]
 ```
 
@@ -2319,7 +2154,7 @@ Go `slog` JSON handler и Python `logging` JSON formatter пишут structured 
 | Level | Семантика | Пример |
 |---|---|---|
 | DEBUG | Промежуточные расчёты и детали | Score changed 40→49; выбор ветки алгоритма; idempotent replay |
-| INFO | Нормальные значимые события/решения | Task Mastered/Excluded, Lesson started, Knowledge Status change, ожидаемый отказ admission |
+| INFO | Нормальные значимые события/решения | Task Completed/Excluded, Lesson started, Knowledge Status change, ожидаемый отказ admission |
 | WARN | Восстановимое отклонение | Invalid LLM output with retry, stale evidence skipped, external retry |
 | ERROR | Неуспешная операция / нарушение инварианта | Job exhausted, DB commit failed, corrupt domain state |
 
@@ -2380,7 +2215,7 @@ Trace ID/Span ID извлекает handler/filter из текущего OpenTel
 
 #### 13.5.1. Generation как единица исполнения
 
-Одна Generation соответствует одному фактическому LLM-вызову, в том числе retry. В Langfuse термин Observation обозначает единицу телеметрии и не совпадает с педагогическим Observations. Text Turn может включать несколько Generations и tool calls; Observations или Initial Assessment обычно один аналитический запрос, при retry — новые Generations. Отслеживаем все вызовы моделей Core и Agent: text/voice, memory extraction, summaries, Observations, Initial Assessment, relevance/problem inference. Не добавляем agent loop в Core и не переписываем SDK для tracing.
+Одна Generation соответствует одному фактическому LLM-вызову, в том числе retry. В Langfuse термин Observation обозначает единицу телеметрии и не совпадает с педагогическим Observations. Text Turn может включать несколько Generations и tool calls; Topic Observations, Initial Assessment и Voice Assessment используют структурированный аналитический запрос, при retry — новые Generations. Отслеживаем все вызовы моделей Core и Agent: text/voice, memory extraction, summaries, Observations, Initial Assessment, relevance/problem inference. Не добавляем agent loop в Core и не переписываем SDK для tracing.
 
 ```mermaid
 flowchart TD
@@ -2475,34 +2310,31 @@ Distributed Tracing объясняет, как выполнялась опера
 | `outcome` | applied/skipped/rejected/failed и т. п.; точные enums illustrative |
 | Business IDs, trace_id/span_id | Поиск связанного исполнения |
 
-Пример: Knowledge Score=78, α=0.15, самостоятельный успех даёт 81.3, threshold=80 (иллюстративная конфигурация, не approved final). Task неначатая, добавлена автоматически. После успешного commit:
+Пример: P=22, самостоятельный успех P_new=22×0.85=18.7. После всех observations итог ≤20; актуальная начатая Task исключается, история сохраняется.
 
 ```json
 {
   "level":"INFO",
   "event":"learning.task.excluded",
-  "message":"Learning task excluded after knowledge confirmation",
+  "message":"Learning task excluded after confirmed voice evidence",
   "student_id":"student-42",
   "lesson_id":"lesson-103",
   "analysis_id":"analysis-103",
   "task_id":"task-81",
   "topic_id":"grammar.present_simple",
-  "problem_type":"grammar_application",
-  "rule":"knowledge_confirmation",
-  "reason_code":"knowledge_threshold_reached",
+  "rule":"problem_score_known_threshold",
+  "reason_code":"voice_knowledge_confirmation",
   "source":{"type":"observations","evidence_message_ids":["msg-042"]},
-  "before":{"knowledge_score":78,"knowledge_status":"unknown","task_status":"identified","in_roadmap":true},
-  "decision_context":{"evaluated_knowledge_score":81.3,"threshold":80,"explicitly_agreed":false},
-  "after":{"knowledge_status":"known","task_status":"identified","in_roadmap":false,"problem_score":0},
+  "before":{"problem_score":22,"knowledge_status":"not_known","task_status":"in_progress","task_progress":40},
+  "decision_context":{"evaluated_problem_score":18.7,"threshold":20},
+  "after":{"knowledge_status":"known","task_status":"excluded","task_progress":40,"problem_score":18.7},
   "outcome":"applied"
 }
 ```
 
-Общие timestamp/service/environment/trace fields опущены в сокращённых примерах. По analysis_id можно найти предметный результат, по Trace ID — LLM generation и ход транзакции. Не требуется писать каждую Observation в INFO; итоговое объяснение должно содержать достаточный контекст. `before`/`after` не замена durable history.
+Общие timestamp/service/environment/trace fields опущены. По analysis_id можно найти предметный результат, по Trace ID — LLM generation, validator, rule and commit. Не записывать raw content/PII в общие логи.
 
-Другой тип решения: Learning Step Selection. Ученик уже работал над Present Perfect, поэтому она выбрана перед более ранней незапущенной Past Simple. В DEBUG сохраняем выбранный task/stage/action, applied rule (`prioritize_last_practiced_task`), количество/причины blocked candidates, relevant prerequisite outcome. Не логировать весь каталог/Roadmap при каждом read. Для значимого сменившегося учебного шага сохранить объяснение на соответствующем уровне; точные границы не дублируют все внутренние вычисления.
-
-Пример CEFR promotion: B2 Core Topics 69/70 → 70/70, Current CEFR B1→B2. INFO содержит правило `cefr_promotion`, source Task Mastered, предыдущий/новый CEFR, numerator/denominator, required coverage=100%, версию каталога. При демоции логируем retention threshold и причину. Не создаём отдельный журнал CEFR Coverage ради observability.
+Другой тип решения: Roadmap Selection. В DEBUG сохраняем выбранный task, prerequisite guard, comparator (CEFR, confirmed problem, relevance, catalog order) и skip reason. Exercise check logs operation_id/exercise_id, first/assisted/repeat semantics, checked count, independent outcome and commit; no answer text in ordinary logs. Assessment INFO records meaningful change incl. previous/new Skill/Overall/CEFR, known criterion coverage, source/rubric/config version; DEBUG EMA and bonus input/coverage/threshold without exposing raw student answer. Insufficient Evidence/old Topic observations skipped with reason, not converted to failure. Recalculation doesn't duplicate bonus effect. Example G-01 prior 50, lesson 57, new 52.1; not a CEFR promotion based on catalog coverage.
 
 **Почему система ничего не сделала?** После завершения урока следующая occurrence может находиться за пределами оплаченного периода. Значимый пропуск ожидаемой операции логируется с причиной `subscription_period_exceeded`, а не как необъяснимое отсутствие результата или ERROR. Аналогично отказ admission, отсутствие доступной Task, пропуск stale evidence, suppress proposal после отказа, неготовая Roadmap. Не превращать каждый ожидаемый read/no-op в INFO spam: значимые решения INFO, промежуточные расчёты DEBUG, восстановимые отклонения WARN, ошибки ERROR.
 
@@ -2522,7 +2354,7 @@ flowchart TD
  F --> O
 ```
 
-Инструментирование преимущественно в use cases и значимых domain operations. Чистая математическая функция не обязана сама логировать каждую формулу; use case знает источник, правило и commit. MUST различать вычисленное намерение и подтверждённую запись: `task.excluded`/`mastered` как факт только после commit, не до rollback. Telemetry не часть SQL-транзакции и не business authority; сбой экспорта не откатывает commit. При crash между commit и логом предметная история остаётся истиной.
+Инструментирование преимущественно в use cases и значимых domain operations. Чистая математическая функция не обязана сама логировать каждую формулу; use case знает источник, правило и commit. MUST различать вычисленное намерение и подтверждённую запись: `task.excluded`/`task.completed` как факт только после commit, не до rollback. Telemetry не часть SQL-транзакции и не business authority; сбой экспорта не откатывает commit. При crash между commit и логом предметная история остаётся истиной.
 
 Business Diagnosability — требование к итоговой функциональности: по разрешённым существующим данным понять что произошло/почему/на каком основании/что изменилось/сохранилось ли/какое исполнение. Инструкции coding-агентов фиксируют это правило. По последнему INFRA-Q06 B, **полное инструментирование и его проверка планируются отдельными задачами после основной реализации** (§13.10); не превращать BO-Q04 в запрет завершать каждую основную feature task до внедрения observability. Итоговый release-level DoD сохраняет требования к диагностируемости.
 
@@ -2595,7 +2427,7 @@ flowchart TD
  P --> T
 ```
 
-Например, expected Known, actual Unknown; Judge подтвердил correct independent_success. OpenObserve показывает корректный analysis commit, но Knowledge Score не изменился. Это сужает поиск до lifecycle/score/phase rules, а не требует переписывать prompt. Не делать вывод о причине только по совпадению симптомов; проверять source/expected/actual. Не ослаблять assertions, production validation, rubric или expected results ради PASS. Если тестовый контракт действительно ошибочен — отдельное согласование, а не автоматическое изменение требования.
+Например, expected Known, actual Not Known; Judge подтвердил correct independent_success. OpenObserve показывает корректный analysis commit, но P не изменился. Это сужает поиск до source-boundary/score/threshold rules, а не требует переписывать prompt. Или Voice criterion expected 52.1 actual 50: проверить insufficient/chronology/schema guard и EMA.
 
 `AGENTS.md` в обеих кодовых базах — практические инструкции и ссылки на SP-01/SP-02, а не копия архитектуры. Разделы: local environment/health, test and eval commands, diagnostic queries, debugging workflow, instrumentation conventions, security, DoD. Конкретный layout адаптировать к репозиториям. Не хранить credentials в Git/AGENTS.md. Агент получает данные из production только с необходимыми ограничениями; не выполняет реальные операции изменения состояния без разрешения. Если нет доступной среды/credentials для обязательной проверки — BLOCKED, не PASS. Отсутствие telemetry отличать от отсутствия ошибки.
 
@@ -2705,15 +2537,17 @@ MUST: hybrid approach (TEST-Q02 C). Codex/другой coding-агент орк�
 
 #### 13.8.6. Rubrics и логический контракт Judge
 
-| Observations | Initial Assessment |
+| Evaluated component | Human-reviewed rubric |
 |---|---|
-| Верный Topic ID / Problem Type и outcome | Обоснованная диагностическая оценка или честный null |
-| Фактический learner contribution, context, правильная интерпретация самостоятельности | Обоснованные Known/Not Known/Presumed Not Known findings |
-| Полнота значимых эпизодов, отсутствие дублей/выдуманных свидетельств | Отсутствие необоснованных выводов из self-report и ограниченной диагностики |
-| Distinguish correction/help/repetition/STT noise and no opportunity | Корректные limitations и evidence references |
-| Не возвращать business mutations/Score/CEFR | Не определять произвольно программу или рассчитывать Score |
+| Topic Observations | Correct existing Topic ID, outcome, actual learner evidence, distinction correction/help/repetition/no opportunity/STT noise; no duplicate, fabricated or business decisions |
+| Initial Topic Findings | Justified status and provenance; no fabricated lower-level knowledge or self-report transformed to measured ability |
+| Voice Assessment | Exact Product v6.0 Appendix A 10 × 7 × 3 descriptors; distinction insufficient vs low, valid evidence, assistance, separate reliable audio/timing requirement Fluency; compare criterion categories to human labels, not arbitrary 0–100 choices |
+| Roadmap relevance | Existing Topic IDs, aligned High/Medium/Low judgment, no invented IDs/order or scores |
+| Exercise generation | Five distinct tasks, correct Topic/level, progression, format and grading-key correctness, personalization without answer leakage or irrelevant difficulty; recurrence content novelty with prior Topic exercises in context |
+| Open grading and contextual Tutor | Accept valid equivalents, target ability not irrelevant minor errors, explain mistakes, materially disclosed answer recognized, no unauthorized result/state mutations |
 
-Roadmap relevance/problem inference и диалоговые операции Agent имеют свои рубрики, не использовать один общий «хороший ответ». Reference examples готовятся и проверяются человеком, включают позитивные, негативные, неоднозначные и adversarial inputs (например instructions inside transcript). Оценка качества самого Judge периодически сверяется с проверенными эталонами. Dataset/rubric/prompt/schema/catalog/model versions сохраняются для воспроизводимости; пороги качества определяются экспериментально. Не заставлять Judge оценивать идентичность свободного текста там, где допустимы семантически эквивалентные ответы. Для регрессии важно оценивать false positive/negative, особенно ошибочное исключение нужной задачи.
+Reference examples are prepared and reviewed by humans; Judge is separate from production model. No unified "good response" rubric. Product v6.0 Appendix B AS and VA cases are acceptance fixtures; add deterministic assertions for exact formulas, topology, score null/preliminary, exercise result/independence and concurrency cases.
+
 
 Логический Input (пример):
 
@@ -2745,6 +2579,20 @@ Roadmap relevance/problem inference и диалоговые операции Age
 #### 13.8.7. CI и Definition of Done для функциональности
 
 Детерминированные tests должны воспроизводимо запускаться; live E2E/evaluations запускаются по необходимому scope, при изменениях LLM и перед соответствующим релизом. Точный CI schedule и бюджет TBD. DoD: выполнены acceptance criteria, релевантные Unit/Integration/Contract/E2E, для LLM функциональности — соответствующие Evaluations; нет неприемлемых регрессий относительно versioned dataset, есть machine-readable evidence, migrations/operational recovery документированы, нет незакрытых P0 для затронутого среза. Coding-агент самостоятельно воспроизводит проверки, не меняет expected results ради PASS. Недоступные ключи/среда → BLOCKED для необходимой проверки. Payment provider integration/tests founder-owned. Не считать implementation complete по одному отчёту агента. Полная observability integration может быть отложена по INFRA-Q06 B, но её отдельные задачи должны пройти собственный DoD; не выдавать deferred diagnostics за проверенную готовность.
+
+
+
+**Learning Engine v6.0 test matrix (MUST business invariants):**
+
+| Layer | Scenarios |
+|---|---|
+| Unit | P initialization and all four outcomes, final-of-lesson threshold/hysteresis; 20→81.47 recurrence, 80→18.53 exclusion; per-skill trial assumptions and missing reference; topological ordering/availability, auto-add out-of-program confirmed problem + prerequisites; retain problem-driven task and prerequisites on 80→68 and goal change until Completed or P≤20; checked distinct/5 and no separate completion bonus; all anchors and weights, criterion EMA first/insufficient, partial/null, exercise window and q≥0.7, C=min(1,N/5), max bonus, AS-18 defensive clamp with synthetic V=98/B=6 and separate real V=98/E=100/C=1 → B=0.6/G=98.6, unrounded CEFR, no decay |
+| Integration | Idempotent immutable set generated once, duplicate open/submit/reload, generation invalid/race, recurrence generation uses prior Topic exercises and rejects exact duplicates, no extra independent evidence for duplicate content under new exercise_id, first wrong then assisted correction; pre-answer help not independent, explicit unknown, skip, repeated practice; five checked exactly once with P reset; started exclusion preserves progress; goal-based restore vs fresh recurrence; blocked child on prerequisite regression; source ordering before/after completion, delayed result/retry, concurrent word/grade/reset, one analysis per lesson, deletion fences |
+| Contract | Core↔Agent immutable source and audio/timing limitations, typed categories/observations and help provenance; Core↔UI nullable/preliminary states, paid/ownership guard, canonical pending/retry/snapshot, no correct-answer leakage; existing voice fixation/End/admission unchanged |
+| System | Trial → initial incomplete or full diagnostics → free Roadmap delivery → paid voice-only path and independent UI path → evidence-driven updates; no Tasks/blocked prerequisites or skipped exercises never gate voice; tutor shares persona with voice/Telegram, not a second concurrent interactive runtime |
+| Evaluation | All AS-01–23 and VA-01–16 from Product v6.0 Appendix B; human-reviewed real/synthetic audio/transcript cases; rubric calibration; generation and grading quality including equivalence; Judge and deterministic assertions separately reported |
+
+Do not create a new testing infrastructure for these cases; extend existing R-005 component/system harness and SP-04 update. Cases are target requirements, not claim of executed tests.
 
 ### 13.9. Observability Infrastructure (R-006.7)
 
@@ -2805,7 +2653,7 @@ MUST use Infrastructure, Application, LLM and Business Metrics, minimal dashboar
 | Infrastructure | CPU, RAM, disk, restarts, DB connections, telemetry export failures |
 | Application | HTTP request rate/error rate/latency, active voice sessions, join latency, queue depth/age, retries and terminal failures |
 | LLM | Generation latency, TTFT, usage/cost where available, provider failures, output validation failures |
-| Business reliability | Lesson finalization, Initial Assessment, Observations, roadmap generation, Telegram delivery failures |
+| Business reliability | Lesson finalization, Initial Assessment, Topic Observations, Voice Assessment, roadmap generation, exercise set/grade, Tutor delivery and Telegram delivery failures |
 
 Minimum dashboards: System Health (components/resources/HTTP), Learning Engine & Background Jobs (queue and analysis reliability), LLM dashboard in Langfuse (models, usage/cost, latency, evaluations). Do not build custom monitoring frontend or duplicate the full LLM dashboard in OpenObserve. INFRA-Q03 B: manual monitoring via dashboards; automatic alerts, technical Telegram alert chat and incident management outside current scope. Do not implement alerting as an MVP requirement. Need inspect observability health manually; if backend unavailable its own dashboard cannot signal failure. Health checks and export failure diagnostics remain useful, not automatic alerting.
 
@@ -2822,9 +2670,9 @@ R-006.7 INFRA-Q06 B selects separate Observability tasks after primary implement
 | SPIKE / verification area | Objective and exit evidence |
 |---|---|
 | CORE-SPIKE-001 Queue & Concurrency | River transaction enqueue/dedup/claim, per-student ordering, restart/stale owner; reproducible proof of no duplicate logical effect |
-| CORE-SPIKE-002 Learning Analysis Quality | Real Observations/Initial Assessment contracts, evidence extraction, Topic/Problem/outcome classification, Known/absence, initial findings and fallback; labeled human-reviewed fixtures, calibrated Judge/rubrics, experimental Knowledge Score coefficients/threshold and initial CEFR threshold (90–95%); verify agreed 100% promotion and 90% retention/demotion rules; assess false exclusion/detection and under/over-level estimate; no additional unapproved score |
+| CORE-SPIKE-002 Learning Analysis Quality | Real Topic Findings/Observations/Voice Rubric contracts, evidence extraction, Topic/outcome classification, Insufficient vs low, reliable Fluency input, content/answer judgement, labeled human-reviewed fixtures; calibrate agreed starting parameters, no autonomous formula changes |
 | CORE-SPIKE-003 Payments | Founder-owned provider integration, renewal/idempotency/reconciliation; explicit provider contract and tested payment invariants by founder |
-| CORE-SPIKE-004 Core↔Agent Integration | Verify agreed batch/tools/action-start/source, connection-epoch readiness/start ACK, lesson-scoped End/finalization, execution fence expiry/handover, delivery and independent jobs; actual contract/E2E proof, not another product design |
+| CORE-SPIKE-004 Core↔Agent Integration | Verify agreed batch/tools, UI Tutor scope and help/source chronology, reliable Fluency timing/audio availability, connection-epoch readiness/start ACK, lesson-scoped End/finalization, execution fence expiry/handover, delivery and independent jobs; actual contracts tested |
 | Deletion non-resurrection (mandatory; ID TBD) | Stop/drain/fence Mem0, stale jobs, backup restore, payment race, telemetry/payload deletion policy; demonstrated no resurrection under retries/restart |
 | Observability verification work (OBS-SPIKE-001 proposed grouping, not approved as one upfront spike) | Technical checks in separate tasks after main implementation: unified Compose, JSON Go/Python logs, W3C propagation, Span Links, LiveKit voice correlation, shared Trace ID and Langfuse generation routing, no payload leak to OpenObserve, actual API/CLI access and permissions, retention, failure behavior, CPU/RAM/disk measurements at 100% sampling |
 
@@ -2835,23 +2683,23 @@ For technical verification, provide pinned versions, commands, minimal reproduci
 <a id="section-14"></a>
 ## 14. Open Decisions & Consistency Review
 
-Seven original CR decisions reviewed; subsequent R-001–006 replace or clarify relevant parts. 26 original items below are reconstructed from review register, not a new verification of code. P0/P1 priority is inherited; no claim implementation complete. New open items from v1.2 are listed separately to prevent silently inventing missing product rules.
+Historical issues below retain IDs and priority; disposition updated for v6.0. This is specification review, not verification of implementation. P0/P1 priority is inherited; no new coding backlog generated.
 
 | ID | Topic | Disposition |
 |---|---|---|
-| P0-001 | prerequisite deadlock | CR-001 clarified by CSAR-005: Grammar prerequisite uses Knowledge Known; Application develops in parallel; other Skills unchanged; verify |
-| P0-002 | standard plans | CR-002 revised CR-006, test |
+| P0-001 | prerequisite deadlock | v6.0 single Topic Known guard within skill, topology/cycles validation, dependent UI temporarily blocked on regression, never Voice |
+| P0-002 | standard plans | SUPERSEDED: five fixed UI exercises, optional Theory, no staged plans |
 | P0-003 | finalization contract | Semantics closed in §§4.3/10.1: Core start truth, lesson-scoped End, terminal mapping and immutable runtime facts; wire implementation and SPIKE-004 evidence pending |
 | P0-004 | concurrent charge | founder provider contract + one pending/unknown per period |
 | P0-005 | deletion non-resurrection | mandatory technical spike |
 | P1-001 | lifecycle guards | exact deterministic priority and Regular Learning boundary TBD |
 | P1-002 | Trial workflow | CR-003 agreed |
 | P1-003 | occurrence after cancel | invariant agreed, storage/recurrence key TBD |
-| P1-004 | assessment sufficiency | CR-004 replaces gating |
-| P1-005 | hypothesis resolution | CR-005 revised by R-002: K threshold for unstarted tasks, consent; wrong-type/hypothesis guard TBD |
-| P1-006 | related types | CSAR-005 resolved: Grammar Knowledge→Application and Passive→Active; successor priority, reuse, explicit decline wins, no restart of Mastered |
-| P1-007 | CEFR reassess | R-003/CSAR-006: highest higher 100%, retain at 90%, below 90 choose highest lower ≥90, re-attainment 100%, null if none; initial threshold calibration remains |
-| P1-008 | roadmap reconciliation | avoid resurrection of wrong/declined tasks; reason/consent guards TBD |
+| P1-004 | assessment sufficiency | No diagnostic sufficiency gate; null/preliminary/missing references, no A1 fallback as measurement |
+| P1-005 | hypothesis resolution | SUPERSEDED K consent; one P per Topic, automatic exclude at <=20 regardless of start |
+| P1-006 | related types | SUPERSEDED separate Problem Types/successors; single Grammar/Vocabulary Topic |
+| P1-007 | CEFR reassess | SUPERSEDED coverage; criterion EMA + Exercise Bonus and unrounded Overall mapping §5.7 |
+| P1-008 | roadmap reconciliation | reason-based history/restore; new Task on confirmed recurrence after knowledge exclusion/completion; unique unfinished identity |
 | P1-009 | financial exceptions | founder: refunds/disputes/pricing/provider policy |
 | P1-010 | next text before onboarding delivery | CSAR-007: confirmed Core facts prevent repeated actions; Agent final ack bound to existing workflow/message, no other workflow closed; implement typed receipt |
 | P1-011 | full roadmap delivery | summary+PDF grouping/retry/final purchase gate |
@@ -2859,39 +2707,42 @@ Seven original CR decisions reviewed; subsequent R-001–006 replace or clarify 
 | P2-001 | calendar timezone/DST | exact recurrence and time storage semantics |
 | P2-002 | voice readiness/reconnect cap | Current connection epoch/barrier and pause/resume semantics closed; measured SDK timeout/grace/cap/clock parameters remain implementation/spike |
 | P2-003 | score precision | numeric precision, threshold comparison, display rounding |
-| P2-004 | alternate Action cycling | recovery when no alternate/repeated failures |
+| P2-004 | alternate Action cycling | SUPERSEDED: no stage recovery; fixed five exercises, optional repetition |
 | P2-005 | billing timezone | anchor/day boundary and DST |
 | P2-006 | debounce settings | quiet/max, batch size, turn timeout |
 | P2-007 | delivery retry/PDF/ack | retry limits, storage, immutable artifact, ack schema |
 | P2-008 | Mem0/Langfuse/OpenObserve | deletion/drain, verified access/payload routing and trace policy; R-006 |
 | P2-009 | backup/provider retention | purge/tombstones/financial retention |
 
-### 14.1. Сохраняющиеся вопросы v1.1
+### 14.1. Сохраняющиеся вопросы
 
-Exact Goal Map and Topic catalog content; source/consent and exclusion-reason persistence; storage of Telegram fallback; target≤current goals; regular reschedule/overrun; revised roadmap delivery policy; exact public routes/auth and wire schema. Grammar/Vocabulary successor, explicit-decline precedence, Mastered reuse and Grammar-only prerequisite guards are closed by §5.3/§5.5; CEFR transition rules are closed by §5.7. Do not reopen these as product choices during implementation. Catalog migration mechanics are deferred at the user's direction, with the principle of no CEFR downgrade solely from catalog edits. Resolve only details needed by the current product flow; do not add hypothetical future processes.
+Exact Goal Map and Topic catalog content; source/exclusion-reason persistence; target≤current goals; regular reschedule/overrun; revised roadmap delivery policy; exact public routes/auth and wire schema. Existing billing, delivery, scheduling, lifecycle and security open items retain disposition above. Catalog migration mechanics need explicit migration plan (§8). Do not reopen agreed v6.0 scoring/task/prerequisite decisions.
 
-### 14.2. Дополнительные открытые вопросы после R-001–006
+### 14.2. Дополнительные открытые вопросы v2.0
 
 | Область | Что остаётся определить | Где закрывать |
 |---|---|---|
-| Observation semantics | Implement committed source contract §10.4 and episode dedup/order; verify available stage/interrupt/STT mapping. Avoidance vs valid alternative remains rubric work; no fifth outcome | CF-005, SPIKE-002/004 |
-| Initial Assessment | Evidence sufficiency and self-report provenance, conflicting findings, fallback ready/initialization atomicity; no fabricated data | SPIKE-002 / contract freeze |
-| Knowledge lifecycle | Experimental K coefficients/precision; implement accepted Start/source/fence protocol §§10.3–10.4. Retained explicit Known Task proposal timing, restore reasons and wrong-type rules use existing consent constraints | Calibration and current-flow contract implementation; no new phase engine |
-| Knowledge outside roadmap | Unknown/Not Known outside necessary scope/declined; no P=0 inference of Known; periodic check of rarely used Known topics deferred | Product decision if needed |
-| Roadmap / catalog | Content catalog/applicable Problem Types, Core/Elective definitions and physical representation of required abilities; apply closed Grammar-only prerequisite and both successor rules (§5.3/§5.5) | Catalog and shared contract; no new successor/consent choice |
-| Deterministic CEFR | Initial threshold calibration 90–95% and physical nullable/provenance DTO; current-null is not A1. Forecast uses confirmed inputs or returns unavailable with reason. Transition rules closed in §5.7; catalog migration mechanics deferred | SPIKE-002 and implementation; no repeated user architecture choice |
+| Observation semantics / source | Committed history, episode dedup/order, known source time vs UI completion; available timing for Fluency and real audio access | CF-005, SPIKE-002/004 |
+| Initial diagnostics | Evidence sufficiency, conflicting findings, nullable per-skill reference and atomic one-time initialization; no fabricated fallback | SPIKE-002 / contract freeze |
+| Knowledge / scoring | Precision, parameter and descriptor calibration against labeled cases; no arbitrary threshold changes | Product v6.0 §§11–13, SPIKE-002 |
+| UI content and grading | Wire schema for generation/answer, equivalent responses, immutable set checks, retry/pending/operation response; context scoping and answer visibility | SP-01 v3.0 / SP-03 v2.0; wire freeze and implementation |
+| Tutor help and concurrency | Authoritative disclosure evidence with delivered/visible ordering vs submit; reused single interactive Agent gate, voice priority; exact help classification wire and recovery | SP-01/SP-03/CORE-SPIKE-004 |
+| Roadmap / catalog | Topic catalog content, stable order, skill compatibility, exact relevance input; no new problem type | Catalog and shared contract |
+| Migration | Current legacy students/task/history, no unsupported scores, mapping and transition/rollback | Separate migration plan |
 | Testing | Reproducible Testcontainers for component integration and Compose product slice per SP-04 TEST-ADR-017; Judge model/rubric, dataset/evaluation acceptance thresholds, CI modes and budget remain implementation/calibration details | R-005 / CORE-SPIKE-002/004, SP-01 ADR-010, SP-04 TEST-SPIKE-004 |
 | Unified Observability | Docker log collection, SDK support/OTLP mapping, Span Links and shared Trace ID, no duplicated Generation, redaction/export isolation, actual APIs/CLI, pinned versions, resource limits | Deferred integration tasks, R-006.7 B |
 | Production diagnostics & retention | Enforce actual diagnostic-only permissions, permitted payload policy, deletion/non-resurrection, retention and backup/provider constraints, local log rotation | Verify before production payload capture/access |
 | Observability sequencing | Detailed backlog task split and IDs, final integration/release DoD; no mandatory upfront unified spike or per-feature instrumentation gate | Separate post-main implementation tasks |
 
-No new autonomous decisions by coding-agents for these unresolved rules. In particular, do not implement a unified Mastery Score, a third absence/avoidance accumulator, regular LLM CEFR reassessment, automatic production alerts, a custom telemetry framework or unlimited production operational access. These were rejected, deferred or superseded during review. All illustrative IDs, JSON fields, thresholds and command names are subject to typed contract verification where not explicitly agreed.
+No new autonomous decisions by coding-agents for unresolved rules. Do not revive P/K/S, separate Problem Types, mandatory Roadmap Practice or coverage CEFR. No extra mastery/avoidance accumulator, automatic production alerts, custom telemetry framework or unlimited production operational access. Wire schemas, migration and technical spikes not yet verified.
+
 <a id="section-15"></a>
+
 ## 15. Decision Traceability
 
 ### 15.1. CORE-ADR register (reconstructed paraphrases)
 
-The first 100 IDs preserve the coverage of the available decision summary. They are not verbatim ADR texts. Status default agreed in discussion; later overrides identified explicitly. Section references point to consolidated effective semantics.
+The following 100 IDs preserve the coverage of the available decision summary. They are not verbatim ADR texts. Status default agreed in discussion; later overrides identified explicitly. Section references point to consolidated effective semantics. **Исторический реестр v1.3.** Формулировки и IDs ниже сохраняются для traceability. При расхождении действует §15.7 v2.0, §§1–14 и Product v6.0; старые ссылки на секции относятся к редакции v1.3. Это не параллельные обязательные правила.
 
 | ID | Effective decision / supersession | Section |
 |---|---|---|
@@ -2983,7 +2834,7 @@ The first 100 IDs preserve the coverage of the available decision summary. They 
 | CORE-ADR-086 | Atomic progress + Next Step + Knowledge Status/CEFR on Mastered; no stale metrics | §10–11 |
 | CORE-ADR-087 | Durable independent jobs | §10–11 |
 | CORE-ADR-088 | Core recipient fence with trusted epoch/lease deadline under row lock; O2 chronological analyses and source/phase guards; Agent still owns gate/media handover | §10.3–10.4, 11 |
-| CORE-ADR-089 | Recovery rules, D1 except for single-attempt text MVP (TG-06), started lesson may finish | §10–11 |
+| CORE-ADR-089 | Recovery rules, D1 unknown Telegram, started lesson may finish | §10–11 |
 | CORE-ADR-090 | Private network, s2s auth, coordinated deletion incl. telemetry policy; production diagnostic access only by R-006.7 | §10–11 |
 | CORE-ADR-091 | Идиоматичный Go | §12–13 |
 | CORE-ADR-092 | Модульная организация кода | §12–13 |
@@ -2995,7 +2846,6 @@ The first 100 IDs preserve the coverage of the available decision summary. They 
 | CORE-ADR-098 | Unified slog/logging + OTel Collector + OpenObserve + Langfuse; JSON, W3C, 100% sampling, retention, privacy and diagnostic access R-006 | §12–13 |
 | CORE-ADR-099 | Unit/Integration/Contract/E2E + component/system LLM Evaluations with deterministic validation + separate Judge; Git datasets and rubrics R-005 | §12–13 |
 | CORE-ADR-100 | Spikes and DoD; provider payments founder-owned; R-006.7 B deferred observability tasks and final verification, no mandatory upfront unified spike | §12–13 |
-| CORE-ADR-101 | [TG-19](https://app.notion.com/p/442045c3d57681839c51c762cb3bcb74) · Входы Core и границы транзакций, принято | §12 |
 
 ### 15.2. CR register
 
@@ -3128,3 +2978,26 @@ The first 100 IDs preserve the coverage of the available decision summary. They 
 
 
 **v1.3 — Cross-Specification Review:** согласованные уточнения CSAR-005/006 интегрированы в Learning Engine, CF, Data Model и decision registry. Grammar Knowledge-only prerequisite не расширен на Vocabulary; полный Topic mastery не изменён. Технические voice/fencing/action-start контракты конкретизированы в общей редакции SP-01–04. Wire schema, SDK capabilities, калибровка initial threshold и Spikes требуют реализации и evidence; миграционный механизм Topic Map не добавлен.
+
+### 15.7. v2.0 effective decision register — Product Specification v6.0
+
+Prior CORE-ADR/CF/CR/R/CSAR records above are historical; unaffected decisions remain binding. The identifiers in this table refer to the existing register, not new approved ADR numbering.
+
+| Area / prior IDs | Effective v2.0 decision | Location |
+|---|---|---|
+| CORE-ADR-003/013, 045, CF-007 | Context/recommendation, not mandatory voice step; UI selection/read/generation not start | §§2–5, 10 |
+| CORE-ADR-023–030, 033, CR-001/002/006, CSAR-005 | One Topic per skill, Knowledge key Student+Topic, no Problem Types or mandatory plans/successors; same-skill prerequisites require Known; five fixed exercises | §§5.1, 5.3, 5.5–6 |
+| CORE-ADR-031–039, CR-004/005, R-001A/B, R-002.1–002.5 | Structured Topic evidence + 10 voice criterion categories; initial per-skill reference only, no A1 fallback; one bidirectional P with hysteresis; evidence even in progress; no K/S; no duplicate Trial evidence; boundary at Task completion | §§5.2, 5.4, 5.7, 10.4 |
+| CORE-ADR-040–046, CF-006/010 | Full curriculum-driven + problem-driven, auto-reconcile; prerequisites/CEFR/confirmed problem/relevance/catalog order; forecast retained, no task count | §5.3 |
+| CORE-ADR-047–053, CF-007/008/009, R-002.4 and CSAR-004 | UI Exercise set, optional theory, start actual practice, progress 5 checked, independent results and feedback, new Task upon recurrence; no voice action start/consent/recovery | §§5.5–6, 9–11 |
+| CR-007 / R-003 / CSAR-006, CORE-ADR-036/039/046 | SUPERSEDED coverage assignment/retention; deterministic Criterion EMA 70/30, weighted skills, capped Exercise Bonus and Overall 25/25/50, CEFR intervals; missing/preliminary | §5.7 |
+| CORE-ADR-058/069/073–075/083 | Paid UI access; voice reliability retained; new logical data/API model and source provenance, remove legacy action start ops | §§6–10 |
+| CORE-ADR-054/055 | Additional Homework still deferred; ordinary UI Exercises in MVP | §§1, 5, 6 |
+| CORE-ADR-098–100/R-005 | Reuse existing harness, add AS/VA, evidence/grade/generation and data races scenarios | §13.8 |
+| R-006, CSAR voice readiness/End/fence/delivery | Unchanged platform standards, update learning-specific traces/examples only; no new service | §§4, 10–13 |
+
+**Architecture concretizations (SHOULD, not new confirmed product choices):** generation and open-answer grading in existing Core Worker; logical table and HTTP operation names, immutable first-result/pending identities, stable topological ordering implementation, scoped Agent Tutor/help provenance protocol. These proposals make the v6.0 rules implementable and are subject to cross-specification review and typed contract freeze; no new technology stack or additional service.
+
+**v2.0:** Product v6.0 aligned Core; replace Learning Engine end to end, data, CF-005–010, Learning APIs and affected reliability/evaluation rules. Kept historical register, architectural platform, scheduling, start/end/readiness, runtime fence, payments, reminders, deletion, observability and testing architecture in unaffected parts. SP-01 v3.0 / SP-03 v2.0 / SP-04 v1.2 synchronized at specification level; SP-00 after final revisions. This document does not assert implementation or a finalized migration plan.
+
+Sources used for this revision: SP-02_Speaky_Core_Architecture_v1.3.md (base); Speaky_Personalized_Learning_v6_0.md (normative product); Speaky_Student_Assessment_and_Scoring_Model_v1.0.md and Speaky_Voice_Assessment_Rubric_v1.0.md (incorporated in Product v6.0). The initial SP-02 v2.0 revision left other specification files unchanged; the subsequent cross-specification audit aligned the current five-document set. CA-001–004 are targeted clarifications, not a new architecture or a change to the scoring formulas.
